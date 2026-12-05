@@ -41,6 +41,12 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 .hist li{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
 .snap{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font:inherit;font-size:17px;font-weight:700;border:0;border-radius:999px;padding:14px 26px;background:var(--tag);color:#2b2100;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .cam:not(.on) .snap{display:none}
+.live{position:absolute;bottom:76px;inset-inline:12px;background:rgba(0,0,0,.72);color:#fff;border-radius:14px;padding:9px 14px;font-weight:700;font-size:16px;display:none;text-align:center}
+.cam.on .live:not(:empty){display:block}
+.top{position:absolute;top:10px;inset-inline-end:10px;display:none;gap:6px}
+.cam.on .top{display:flex}
+.top button{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:999px;padding:6px 12px;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
+.top button[aria-pressed="true"]{background:var(--brand)}
 .sk{height:14px;border-radius:6px;background:var(--chip);margin:8px 0}
 </style>
 </head>
@@ -52,7 +58,9 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
   <div class="ret"></div><div class="scan"></div>
   <div class="st" id="st" hidden></div>
   <button class="big" id="start">📷 התחל לסרוק</button>
-  <button class="snap" id="snap" hidden>📸 זהה מוצר</button>
+  <button class="snap" id="snap" hidden>📸 זהה עכשיו</button>
+  <div class="live" id="live" aria-live="polite"></div>
+  <div class="top"><button id="auto" aria-pressed="true">⚡ חי</button><button id="stopb" aria-label="סגור מצלמה">✕</button></div>
 </div>
 
 <div class="row">
@@ -77,6 +85,10 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 var WORKER_URL='https://live-prices.yestrin31.workers.dev';
 var $=function(x){return document.getElementById(x)};
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
+// Live mode: send a frame for recognition only when the camera holds still on something new.
+var auto=true,prevSig=null,sentSig=null,stableSince=0,inflight=false,lastSendAt=0,lastBarAt=0,sends=[];
+var STILL=10,NEW_SCENE=18,HOLD_MS=700,MAX_PER_MIN=12;
+var mc=document.createElement('canvas');mc.width=32;mc.height=24;var mx=mc.getContext('2d',{willReadFrequently:true});
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
 
 function status(t){var s=$('st');s.hidden=!t;s.textContent=t||''}
@@ -85,41 +97,66 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 
 async function start(){
   warn('');
-  if(!('BarcodeDetector' in window)){
-    warn('הדפדפן הזה לא תומך עדיין בסריקת ברקוד. נסה ב-Chrome באנדרואיד, או הקלד את הברקוד ידנית למטה.');
-    return;
-  }
+  det=null;
   try{
-    var ok=await BarcodeDetector.getSupportedFormats();
-    det=new BarcodeDetector({formats:FORMATS.filter(function(f){return ok.indexOf(f)>-1})});
+    if('BarcodeDetector' in window){
+      var ok=await BarcodeDetector.getSupportedFormats();
+      det=new BarcodeDetector({formats:FORMATS.filter(function(f){return ok.indexOf(f)>-1})});
+    }
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
   }catch(e){
     warn(e&&e.name==='NotAllowedError'?'לא ניתנה הרשאה למצלמה. אשר גישה למצלמה בהגדרות הדפדפן ונסה שוב.':'לא הצלחתי לפתוח את המצלמה. האתר חייב להיפתח בכתובת https.');
     return;
   }
   v.srcObject=stream;await v.play();
-  $('cam').classList.add('on');$('start').hidden=true;$('snap').hidden=false;status('מכוון לברקוד… או לחץ "זהה מוצר"');
+  $('cam').classList.add('on');$('start').hidden=true;$('snap').hidden=false;status(det?'מעבירים על מוצרים ועוצרים רגע על כל אחד':'עוצרים רגע על כל מוצר');
+  $('live').textContent='';prevSig=sentSig=null;stableSince=Date.now();
   loop();
 }
 
 function stop(){
   clearTimeout(timer);
   if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
-  $('cam').classList.remove('on');$('start').hidden=false;$('start').textContent='📷 סרוק שוב';status('');
+  $('cam').classList.remove('on');$('start').hidden=false;$('start').textContent='📷 התחל לסרוק';status('');$('live').textContent='';
 }
+
+function sig(){
+  mx.drawImage(v,0,0,32,24);
+  var d=mx.getImageData(0,0,32,24).data,g=new Uint8Array(768);
+  for(var i=0;i<768;i++)g[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  return g;
+}
+function diff(a,b){if(!a||!b)return 255;var t=0;for(var i=0;i<a.length;i++)t+=Math.abs(a[i]-b[i]);return t/a.length}
+function mean(a){var t=0;for(var i=0;i<a.length;i++)t+=a[i];return t/a.length}
 
 async function loop(){
   if(!stream)return;
   if(!busy&&v.readyState>=2){
     busy=true;
+    var now=Date.now();
+    if(det){
+      try{
+        var r=await det.detect(v);
+        if(r.length){
+          var code=r[0].rawValue;lastBarAt=now;
+          if(code!==last||now-lastAt>5000){
+            last=code;lastAt=now;
+            if(navigator.vibrate)navigator.vibrate(80);
+            lookup(code);
+          }
+        }
+      }catch(e){}
+    }
     try{
-      var r=await det.detect(v);
-      if(r.length){
-        var code=r[0].rawValue,now=Date.now();
-        if(code!==last||now-lastAt>3000){
-          last=code;lastAt=now;
-          if(navigator.vibrate)navigator.vibrate(80);
-          stop();lookup(code);
+      var g=sig(),m=diff(g,prevSig);prevSig=g;
+      if(m>STILL)stableSince=now;
+      else if(auto&&!inflight&&now-stableSince>HOLD_MS&&now-lastBarAt>2500&&now-lastSendAt>1500
+        &&mean(g)>20&&diff(g,sentSig)>NEW_SCENE){
+        sends=sends.filter(function(t){return now-t<60000});
+        if(sends.length>=MAX_PER_MIN){status('הגעת למגבלת זיהויים לדקה, ממשיך עוד רגע');}
+        else{
+          sentSig=g;lastSendAt=now;sends.push(now);
+          recognise(toJpeg(v,v.videoWidth,v.videoHeight),true);
         }
       }
     }catch(e){}
@@ -152,6 +189,7 @@ async function lookup(code){
   }
   h+='<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
   $('out').innerHTML=h;
+  $('live').textContent=name?'✓ '+name:'ברקוד '+code;
   save({code:code,name:name||'',t:Date.now()});
 }
 
@@ -177,13 +215,15 @@ function toJpeg(src,w,h){
   return c.toDataURL('image/jpeg',0.8).split(',')[1];
 }
 
-async function recognise(b64){
+async function recognise(b64,live){
   warn('');
   if(!WORKER_URL){
     $('out').innerHTML='<div class="card"><h2>הזיהוי מתמונה עוד לא מחובר</h2><p class="mute">התמונה צולמה, אבל שרת הזיהוי עוד לא הוגדר. זה השלב הבא בהתקנה.</p></div>';
     return;
   }
-  $('out').innerHTML='<div class="card"><p class="mute">🔎 מזהה את המוצר…</p><div class="sk" style="width:60%"></div><div class="sk"></div></div>';
+  if(live)$('live').textContent='🔎 מזהה…';
+  else $('out').innerHTML='<div class="card"><p class="mute">🔎 מזהה את המוצר…</p><div class="sk" style="width:60%"></div><div class="sk"></div></div>';
+  inflight=true;
   try{
     var res=await fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,media_type:'image/jpeg'})});
     var r=await res.json();
@@ -193,6 +233,7 @@ async function recognise(b64){
       return;
     }
     if(!r.found){
+      if(live){$('live').textContent='';return}
       $('out').innerHTML='<div class="card"><h2>לא זיהיתי מוצר</h2><p class="mute">נסה להתקרב, שהמוצר ימלא את רוב התמונה ושהלוגו או התווית ייראו.</p></div>';
       return;
     }
@@ -202,15 +243,18 @@ async function recognise(b64){
       +'<span class="pill">'+esc(CAT[r.category]||r.category||'')+'</span> <span class="pill">ביטחון '+conf+'%</span>'
       +(conf<60?'<p class="mute">הזיהוי לא בטוח. נסה תמונה קרובה יותר של התווית.</p>':'')
       +'<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
+    $('live').textContent='✓ '+(r.name_he||r.name_en)+(r.brand?' · '+r.brand:'');
+    if(live&&navigator.vibrate)navigator.vibrate(40);
     save({code:'p'+Date.now(),name:r.name_he||r.name_en||'',t:Date.now(),q:r.search_query||''});
   }catch(e){
+    if(live){$('live').textContent='';return}
     $('out').innerHTML='<div class="card"><h2>הזיהוי נכשל</h2><p class="mute">בדוק חיבור לאינטרנט ונסה שוב.</p></div>';
-  }
+  }finally{inflight=false}
 }
 
 $('snap').onclick=function(){
   if(!stream||v.readyState<2)return;
-  var b=toJpeg(v,v.videoWidth,v.videoHeight);stop();recognise(b);
+  sentSig=prevSig;lastSendAt=Date.now();recognise(toJpeg(v,v.videoWidth,v.videoHeight),true);
 };
 $('pic').onchange=function(){
   var f=this.files&&this.files[0];if(!f)return;
@@ -220,6 +264,8 @@ $('pic').onchange=function(){
 };
 
 $('start').onclick=start;
+$('stopb').onclick=stop;
+$('auto').onclick=function(){auto=!auto;this.setAttribute('aria-pressed',auto);this.textContent=auto?'⚡ חי':'⏸ ידני'};
 $('look').onclick=function(){lookup($('manual').value)};
 $('manual').onkeydown=function(e){if(e.key==='Enter')lookup(this.value)};
 document.addEventListener('visibilitychange',function(){if(document.hidden&&stream)stop()});
