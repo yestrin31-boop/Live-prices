@@ -257,7 +257,7 @@ function keyOf(x){
   return (x.key||x.q||x.name||'').toLowerCase().replace(/\s+/g,' ').trim();
 }
 function showProduct(x){
-  cur={x:x,prices:null,seen:null,state:'idle',err:'',reports:null,store:lastStore(),sent:false};
+  cur={x:x,prices:null,seen:null,state:'idle',err:'',reports:null,store:lastStore(),sent:false,abroad:null,abState:'idle',abErr:''};
   $('live').textContent='✓ '+x.name+(x.sub&&x.conf?' · '+x.sub.split(' · ')[0]:'');
   status('זוהה',true);
   save({code:x.code||('p'+Date.now()),name:x.name,q:x.q,key:x.key});
@@ -330,8 +330,50 @@ function draw(){
     });
     h+='<p class="note">המחירים נמצאו בחיפוש ברשת'+(P.cached?', נבדקו לאחרונה ב-'+new Date(P.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):'')+'. כדאי לוודא באתר החנות לפני קנייה.</p>';
   }else h+=priceArea();
+  h+=abroadArea();
   h+=resumeBtn();
   $('panel').innerHTML=h;bind();
+}
+
+// ---------- Ordering from abroad ----------
+function abroadArea(){
+  var h='<h3>🌍 להזמנה מחו״ל</h3>';
+  if(cur.abState==='loading')return h+'<p class="sub">🔎 מחפש באמזון, עלי אקספרס ו-eBay… (עד חצי דקה)</p><div class="sk"></div><div class="sk" style="width:60%"></div>';
+  var A=cur.abroad,o=A&&A.offers&&A.offers.length?A.offers:null;
+  if(!o){
+    if(cur.abState==='none')h+='<p class="sub">לא מצאתי את המוצר הזה באתרים בחו״ל.</p>'+(cur.abErr?'<p class="err">'+esc(cur.abErr)+'</p>':'');
+    if(cur.abState==='fail')h+='<p class="sub">החיפוש בחו״ל נכשל.</p><p class="err">'+esc(cur.abErr)+'</p>';
+    return h+'<button class="lk wide" id="findab">🌍 '+(cur.abState==='idle'?'בדוק מחיר באמזון, עלי אקספרס ו-eBay':'נסה שוב')+'</button>';
+  }
+  var local=bestOf();
+  o.forEach(function(a,k){
+    var parts=['מוצר '+money(a.price_ils)];
+    parts.push(a.shipping_ils==null?'משלוח לא ידוע':a.shipping_ils>0?'משלוח '+money(a.shipping_ils):'משלוח חינם');
+    if(a.vat_ils>0)parts.push('מע״מ '+money(a.vat_ils));
+    var cmp='';
+    if(local){var d=Math.round(local.price-a.total_ils);cmp=d>0?'<span style="color:var(--good);font-weight:600">זול ב-'+money(d)+' מהארץ</span>':d<0?'יקר ב-'+money(-d)+' מהארץ':'כמו בארץ'}
+    h+='<div class="store'+(k===0?' best':'')+'" style="align-items:flex-start"><div class="n">'+esc(a.site)+'<small style="white-space:normal">'+esc(a.title)+'</small>'
+      +'<small style="white-space:normal">'+parts.join(' + ')+(a.customs_possible?' + מכס אפשרי':'')+'</small>'
+      +(a.delivery||cmp?'<small style="white-space:normal">'+(a.delivery?'⏱ '+esc(a.delivery):'')+(a.delivery&&cmp?' · ':'')+cmp+'</small>':'')+'</div>'
+      +'<div style="text-align:center"><div class="p">'+money(a.total_ils)+'</div><small class="sub" style="margin:0;font-size:11px">עד הבית</small></div>'
+      +'<a class="'+(k===0?'go':'lk')+'" target="_blank" rel="noopener" href="'+esc(a.url)+'">להזמנה</a></div>';
+  });
+  h+='<p class="note">⚠ משלוח מחו״ל לוקח זמן, ובדרך כלל אין אחריות של יבואן רשמי. כדאי לוודא שהמוצר מתאים לישראל (שקע, שפה, תדרים).<br>המחיר עד הבית משוער: מע״מ 18% מעל $'+A.vat_free_usd+', לפי שער '+A.rate.toFixed(2)+' ₪ לדולר.</p>';
+  return h;
+}
+async function findAbroad(){
+  if(stream)setPaused(true);
+  cur.abState='loading';draw();
+  var mine=cur;
+  try{
+    var res=await fetch(WORKER_URL+'/abroad',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:mine.x.q})});
+    var r=await res.json();
+    if(!res.ok)throw new Error((r.error||res.status)+(r.detail?' · '+r.detail:''));
+    mine.abroad=r;mine.abErr=r.raw||'';
+    mine.abState=r.offers&&r.offers.length?'done':'none';
+    if(mine.abState==='done')buzz([40,60,40]);
+  }catch(e){mine.abState='fail';mine.abErr=e&&e.message||''}
+  if(cur===mine)draw();
 }
 
 function seenBox(){
@@ -354,6 +396,7 @@ function resumeBtn(){return stream&&paused?'<button class="lk wide" id="res2">�
 
 function bind(){
   var f=$('findp');if(f)f.onclick=findPrice;
+  var fa=$('findab');if(fa)fa.onclick=findAbroad;
   var s=$('say');if(s)s.onclick=speak;
   var r=$('res2');if(r)r.onclick=function(){setPaused(false);idle()};
   var i=$('seenIn');if(i)i.oninput=function(){var n=parseFloat(this.value);cur.seen=n>0?n:null};
