@@ -172,6 +172,107 @@ async function findPrices(env, request, origin, ctx) {
   return json(result, 200, origin);
 }
 
+// ---------- Ordering from abroad (Amazon, AliExpress, eBay) ----------
+// Israeli personal-import rules. They change often: update these numbers when the law changes.
+const VAT_FREE_USD = 150;   // no VAT on a parcel worth up to this (item + shipping)
+const CUSTOMS_FROM_USD = 500; // above this, customs may be added on top of VAT
+const VAT_RATE = 0.18;
+const FALLBACK_USD_ILS = 3.7;
+// Affiliate IDs: fill these in after joining each program, to earn a commission on orders.
+const AFFILIATE = { amazon: '' };
+
+const ABROAD_PROMPT = (q) => `Find this exact product on Amazon, AliExpress and eBay, for delivery to Israel: "${q}".
+For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
+Then answer with ONLY one JSON object, no comments, no markdown, never a " character inside a value:
+{"offers": [{"site": "Amazon", "title": "short listing title, up to 8 words", "price_usd": 19.99, "shipping_usd": 5.5, "url": "https://...", "delivery": "e.g. 10-20 days, or empty"}]}
+Use shipping_usd null when unknown. Up to 4 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If nothing reliable was found, return an empty offers list.`;
+
+async function usdIls(ctx) {
+  const cache = caches.default;
+  const key = new Request('https://cache.live-prices/usd-ils');
+  const hit = await cache.match(key);
+  if (hit) return Number(await hit.text()) || FALLBACK_USD_ILS;
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/USD');
+    const j = await r.json();
+    const rate = Number(j && j.rates && j.rates.ILS);
+    if (rate > 2 && rate < 6) {
+      ctx.waitUntil(cache.put(key, new Response(String(rate), { headers: { 'Cache-Control': 'max-age=43200' } })));
+      return rate;
+    }
+  } catch {}
+  return FALLBACK_USD_ILS;
+}
+
+function withAffiliate(url) {
+  try {
+    const u = new URL(url);
+    if (AFFILIATE.amazon && /(^|\.)amazon\./.test(u.hostname)) u.searchParams.set('tag', AFFILIATE.amazon);
+    return u.toString();
+  } catch { return url; }
+}
+
+async function findAbroad(env, request, origin, ctx) {
+  let q;
+  try { q = clean((await request.json()).query, 200); } catch { return json({ error: 'bad request' }, 400, origin); }
+  if (!q) return json({ error: 'query missing' }, 400, origin);
+
+  const cache = caches.default;
+  const key = new Request('https://cache.live-prices/abroad?q=' + encodeURIComponent(q.toLowerCase()));
+  const hit = await cache.match(key);
+  if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
+
+  const tool = {
+    type: 'web_search_20250305', name: 'web_search', max_uses: 4,
+    allowed_domains: ['amazon.com', 'aliexpress.com', 'ebay.com', 'amazon.co.uk', 'amazon.de'],
+  };
+  const messages = [{ role: 'user', content: ABROAD_PROMPT(q) }];
+  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 2500, tools: [t], messages });
+  let r = await ask(tool);
+  if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(tool); }
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+    messages.push({ role: 'assistant', content: r.data.content });
+    r = await ask(tool);
+  }
+  if (!r.ok) return json({ error: 'abroad search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
+
+  const blocks = (r.data && r.data.content) || [];
+  let lastTool = -1;
+  blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
+  const answer = blocks.slice(lastTool + 1).filter(b => b.type === 'text').map(b => b.text).join('') || textOf(r.data);
+  let parsed = readJson(answer);
+  if (!parsed) {
+    const found = [...answer.matchAll(/\{\s*"site"\s*:\s*"([^"]+)"\s*,\s*"title"\s*:\s*"([^"]*)"\s*,\s*"price_usd"\s*:\s*"?([\d.,]+)"?\s*,\s*"shipping_usd"\s*:\s*"?([\d.,]+|null)"?\s*,\s*"url"\s*:\s*"([^"]*)"/g)]
+      .map(m => ({ site: m[1], title: m[2], price_usd: m[3], shipping_usd: m[4], url: m[5] }));
+    if (found.length) parsed = { offers: found };
+  }
+
+  const rate = await usdIls(ctx);
+  const usd = (v) => { const x = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
+  const offers = ((parsed && parsed.offers) || []).map(o => {
+    const price = usd(o.price_usd);
+    const shipKnown = !(o.shipping_usd === null || o.shipping_usd === undefined || o.shipping_usd === 'null' || o.shipping_usd === '');
+    const ship = shipKnown ? usd(o.shipping_usd) : 0;
+    const total = price + ship;
+    const vat = total > VAT_FREE_USD ? total * VAT_RATE : 0;
+    const url = String(o.url || '');
+    return {
+      site: clean(o.site, 30), title: clean(o.title, 80), delivery: clean(o.delivery, 40),
+      url: /^https?:\/\//.test(url) ? withAffiliate(url) : 'https://www.google.com/search?q=' + encodeURIComponent(o.site + ' ' + q),
+      price_ils: Math.round(price * rate * 10) / 10,
+      shipping_ils: shipKnown ? Math.round(ship * rate * 10) / 10 : null,
+      vat_ils: Math.round(vat * rate * 10) / 10,
+      total_ils: Math.round((total + vat) * rate * 10) / 10,
+      customs_possible: total > CUSTOMS_FROM_USD,
+    };
+  }).filter(o => o.site && o.price_ils > 0).sort((a, b) => a.total_ils - b.total_ils).slice(0, 4);
+
+  const result = { offers, rate, vat_free_usd: VAT_FREE_USD, checked_at: new Date().toISOString() };
+  if (!offers.length) result.raw = 'stop ' + (r.data && r.data.stop_reason) + ' · ' + answer.slice(-250);
+  else ctx.waitUntil(cache.put(key, new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } })));
+  return json(result, 200, origin);
+}
+
 // ---------- Prices reported by users (shops with no online prices: kiosks, boutiques, local stores) ----------
 // Needs a Cloudflare D1 database bound to this Worker as DB. The table is created automatically.
 const REPORT_DAYS = 30;
@@ -276,6 +377,7 @@ export default {
 
     const path = new URL(request.url).pathname;
     if (path === '/price') return findPrices(env, request, origin, ctx);
+    if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
     return recognise(env, request, origin);
