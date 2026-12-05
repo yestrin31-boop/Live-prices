@@ -16,6 +16,13 @@ header{padding:10px 14px 4px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 h1{font-size:21px;font-weight:800;margin:0;display:flex;align-items:center;gap:8px}
 h1:before{content:"";width:14px;height:14px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px var(--chip)}
+.plan{background:var(--sheet);border-radius:20px;padding:14px 16px;margin-bottom:10px;border:2px solid transparent}
+.plan.hi{border-color:var(--brand)}
+.plan h3{margin:0;font-size:18px;color:var(--ink)}
+.plan .pr{font-size:22px;font-weight:800;margin:2px 0 6px}
+.plan ul{margin:0 0 8px;padding-inline-start:18px;font-size:15px}
+.plan li{margin:3px 0}
+.plan button[disabled]{opacity:.6;cursor:default}
 .hrow{display:flex;gap:6px;align-items:center}
 body.big .panel{zoom:1.22}
 body.big .live{font-size:20px}
@@ -163,7 +170,33 @@ var TPL={
   next:['הבא','Next','Далее','التالي'],
   skip:['דלג','Skip','Пропустить','تخطَّ'],
   go:['בואו נתחיל','Let us start','Начнём','لنبدأ'],
-  textSize:['גודל טקסט','Text size','Размер текста','حجم النص']
+  textSize:['גודל טקסט','Text size','Размер текста','حجم النص'],
+  left:['נותרו {0} בדיקות מחיר היום','{0} price checks left today','Осталось проверок цен сегодня: {0}','تبقى {0} عمليات فحص سعر اليوم'],
+  plansLink:['תוכניות','Plans','Тарифы','الخطط'],
+  limitMsg:['ניצלת את בדיקות המחיר החינמיות להיום. מחר יש שוב, או שאפשר לשדרג.','You used today\'s free price checks. More tomorrow, or upgrade.','Бесплатные проверки на сегодня закончились. Завтра будут снова, или можно перейти на тариф.','استخدمت عمليات الفحص المجانية لهذا اليوم. ستتوفر غدًا مجددًا، أو يمكنك الترقية.'],
+  plansTitle:['בחרו תוכנית','Choose a plan','Выберите тариф','اختر خطة'],
+  indep:['מחירון חי לא ממומן ולא מקבל עמלות מחנויות. רק המחיר האמיתי, בשבילכם.','Live Prices is not sponsored and takes no commission from stores. Just the real price, for you.','Мы не спонсируемся и не берём комиссию у магазинов. Только настоящая цена, для вас.','الأسعار مباشرة غير ممولة ولا تأخذ عمولة من المتاجر. فقط السعر الحقيقي، من أجلكم.'],
+  pFree:['חינם','Free','Бесплатно','مجاني'],
+  pFreeP:['0 ₪','₪0','0 ₪','0 ₪'],
+  pBasic:['בסיסי','Basic','Базовый','أساسي'],
+  pPrem:['פרימיום','Premium','Премиум','بريميوم'],
+  pPack:['חבילת בדיקות','Check pack','Пакет проверок','باقة فحوصات'],
+  perMonth:['לחודש','per month','в месяц','شهريًا'],
+  iScan:['סריקה וזיהוי ללא הגבלה','Unlimited scanning and recognition','Сканирование без ограничений','مسح وتعرف بلا حدود'],
+  iChecks:['5 בדיקות מחיר ביום','5 price checks a day','5 проверок цен в день','5 عمليات فحص سعر يوميًا'],
+  iShare:['מחירים שאנשים דיווחו ושיתוף מחיר','Prices people reported, and sharing prices','Цены от людей и обмен ценами','أسعار من الناس ومشاركة الأسعار'],
+  iUnlimited:['בדיקות מחיר ללא הגבלה','Unlimited price checks','Проверки цен без ограничений','فحوصات سعر بلا حدود'],
+  iAbroad:['הזמנה מחו״ל עם מחיר עד הבית','Ordering from abroad with delivered price','Заказ из-за границы с ценой доставки','الطلب من الخارج بالسعر حتى البيت'],
+  iAllBasic:['כל מה שבבסיסי','Everything in Basic','Всё из Базового','كل ما في الأساسي'],
+  iAlerts:['התראה כשהמחיר יורד','Alert when the price drops','Уведомление о снижении цены','تنبيه عند انخفاض السعر'],
+  iBasket:['סל קניות חכם: איפה כל הסל הכי זול','Smart basket: where your whole basket is cheapest','Умная корзина: где вся корзина дешевле','سلة ذكية: أين السلة كلها أرخص'],
+  iPack:['20 בדיקות מחיר, בלי תאריך תפוגה','20 price checks, no expiry','20 проверок цен без срока','20 عملية فحص سعر بلا انتهاء'],
+  iNoSub:['בלי מנוי ובלי התחייבות','No subscription, no commitment','Без подписки и обязательств','بلا اشتراك وبلا التزام'],
+  yearly:['💡 בתשלום שנתי: חודשיים במתנה','💡 Pay yearly: 2 months free','💡 При оплате за год: 2 месяца бесплатно','💡 بالدفع السنوي: شهران مجانًا'],
+  best:['הכי משתלם','Best value','Выгоднее всего','الأفضل قيمة'],
+  soon:['בקרוב','Coming soon','Скоро','قريبًا'],
+  current:['התוכנית שלך','Your plan','Ваш тариф','خطتك'],
+  close:['סגור','Close','Закрыть','إغلاق']
 };
 function F(k){var a=arguments,t=(TPL[k]||[k])[LI[lang]]||TPL[k][0];return t.replace(/\{(\d)\}/g,function(_,i){var v=a[+i+1];return v==null?'':v})}
 
@@ -481,6 +514,7 @@ function abroadArea(){
   if(!o){
     if(cur.abState==='none')h+='<p class="sub">לא מצאתי את המוצר הזה באתרים בחו״ל.</p>'+(cur.abErr?'<p class="err">'+esc(cur.abErr)+'</p>':'');
     if(cur.abState==='fail')h+='<p class="sub">החיפוש בחו״ל נכשל.</p><p class="err">'+esc(cur.abErr)+'</p>';
+    if(cur.abState==='limit')return h+limitBox();
     return h+'<button class="lk wide" id="findab">🌍 '+(cur.abState==='idle'?'בדוק מחיר באמזון, עלי אקספרס ו-eBay':'נסה שוב')+'</button>';
   }
   var local=bestOf();
@@ -504,9 +538,11 @@ async function findAbroad(){
   cur.abState='loading';draw();
   var mine=cur;
   try{
-    var res=await fetch(WORKER_URL+'/abroad',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:mine.x.q})});
+    var res=await fetch(WORKER_URL+'/abroad',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:mine.x.q,device:device(),owner:ownerCode()})});
     var r=await res.json();
+    if(res.status===429&&r.error==='limit'){mine.abState='limit';quota=0;if(cur===mine)draw();plans();return}
     if(!res.ok)throw new Error((r.error||res.status)+(r.detail?' · '+r.detail:''));
+    if(r.left!=null)quota=r.left;
     mine.abroad=r;mine.abErr=r.raw||'';
     mine.abState=r.offers&&r.offers.length?'done':'none';
     if(mine.abState==='done')buzz([40,60,40]);
@@ -532,8 +568,39 @@ function priceArea(){
   var h='';
   if(cur.state==='none')h+='<p class="sub" style="margin-top:8px">לא מצאתי מחיר באינטרנט למוצר הזה.</p><p class="err">חיפוש: '+esc(cur.x.q)+(cur.err?' · '+esc(cur.err):'')+'</p>';
   if(cur.state==='fail')h+='<p class="sub" style="margin-top:8px">החיפוש נכשל.</p><p class="err">'+esc(cur.err)+'</p>';
-  return h+'<button class="go wide" id="findp">💰 '+(cur.state==='idle'?'חפש מחיר בחנויות ובאתרים':'נסה שוב')+'</button>';
+  if(cur.state==='limit')return h+limitBox();
+  return h+'<button class="go wide" id="findp">💰 '+(cur.state==='idle'?'חפש מחיר בחנויות ובאתרים':'נסה שוב')+'</button>'+quotaLine();
 }
+// ---------- Free daily checks and plans ----------
+var quota=null; // price checks left today; null = no limit known
+function ownerCode(){try{return localStorage.getItem('lp_owner')||''}catch(e){return ''}}
+function quotaLine(){return quota==null?'':'<p class="sub" style="text-align:center;margin-top:6px">'+F('left',quota)+' · <a href="#" class="plansLink">'+F('plansLink')+'</a></p>'}
+function limitBox(){return '<div class="warn">'+F('limitMsg')+'</div><button class="go wide plansLink">⭐ '+F('plansLink')+'</button>'}
+async function loadQuota(){
+  try{
+    var res=await fetch(WORKER_URL+'/quota',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),owner:ownerCode()})});
+    var r=await res.json();quota=r.left;if(cur)draw();
+  }catch(e){}
+}
+function plans(){
+  var el=document.createElement('div');el.className='tour';el.id='plans';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');
+  function card(name,price,items,hi,btn){
+    return '<div class="plan'+(hi?' hi':'')+'"><div class="row"><h3>'+name+'</h3>'+(hi?'<span class="chip" style="background:var(--tag);color:var(--tagink)">'+F('best')+'</span>':'')+'</div>'
+      +'<div class="pr">'+price+'</div><ul>'+items.map(function(i){return '<li>'+i+'</li>'}).join('')+'</ul>'
+      +'<button class="'+(hi?'go':'lk')+' wide" '+(btn?'':'disabled')+'>'+(btn||F('soon'))+'</button></div>';
+  }
+  el.innerHTML='<h2>'+F('plansTitle')+'</h2><p>'+F('indep')+'</p>'
+    +card(F('pFree'),F('pFreeP'),[F('iScan'),F('iChecks'),F('iShare')],false,F('current'))
+    +card(F('pBasic'),'14.90 ₪ '+F('perMonth'),[F('iUnlimited'),F('iAbroad'),F('iScan')],false)
+    +card(F('pPrem'),'29.90 ₪ '+F('perMonth'),[F('iAllBasic'),F('iAlerts'),F('iBasket')],true)
+    +card(F('pPack'),'9.90 ₪',[F('iPack'),F('iNoSub')],false)
+    +'<p style="text-align:center;font-size:14px">'+F('yearly')+'</p>'
+    +'<button class="skip" id="plansClose">'+F('close')+'</button>';
+  document.body.appendChild(el);
+  $('plansClose').onclick=function(){el.remove()};
+}
+document.addEventListener('click',function(e){var a=e.target.closest('.plansLink');if(a){e.preventDefault();plans()}});
+
 function resumeBtn(){return stream&&paused?'<button class="lk wide" id="res2">▶ המשך לסרוק</button>':''}
 
 function bind(){
@@ -597,9 +664,11 @@ async function findPrice(){
   cur.state='loading';draw();
   var mine=cur;
   try{
-    var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:mine.x.q})});
+    var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:mine.x.q,device:device(),owner:ownerCode()})});
     var r=await res.json();
+    if(res.status===429&&r.error==='limit'){mine.state='limit';quota=0;if(cur===mine)draw();plans();return}
     if(!res.ok)throw new Error((r.error||res.status)+(r.status?' '+r.status:'')+(r.detail?' · '+r.detail:''));
+    if(r.left!=null)quota=r.left;
     mine.prices=r;mine.err=r.raw||'';
     mine.state=r.offers&&r.offers.length?'done':'none';
     if(mine.state==='done')buzz([40,60,40]);
@@ -626,6 +695,7 @@ function idle(msg,detail){
   var a=getHist(),h='';
   if(msg)h+='<div class="warn">'+esc(msg)+'</div>'+(detail?'<p class="err">'+esc(detail)+'</p>':'');
   else h+='<h2>סורקים הכול. מקבלים מחיר על הכול.</h2><p class="sub">מכוונים את המצלמה על כל מוצר שאפשר לקנות, ומקבלים את המחיר הכי זול ואיפה: ברשתות, באתרים, בבוטיקים, בקיוסקים ובחנויות השכונה.</p>';
+  h+=quotaLine();
   h+='<div class="manual"><input id="manual" inputmode="numeric" placeholder="או הקלד ברקוד" autocomplete="off"><button class="go" id="look">חפש</button></div>';
   if(a.length){
     h+='<h3>סריקות אחרונות</h3><ul class="hist">'+a.map(function(x,i){return '<li data-i="'+i+'"><span>'+esc(x.name||'מוצר')+'</span><span class="sub" style="margin:0">'+(/^\d+$/.test(x.code)?'<span class="code">'+esc(x.code)+'</span>':'📸')+'</span></li>'}).join('')+'</ul>';
@@ -712,7 +782,9 @@ $('pic').onchange=function(){
   img.src=u;this.value='';
 };
 document.addEventListener('visibilitychange',function(){if(document.hidden&&stream)stop()});
+try{var oc=new URLSearchParams(location.search).get('owner');if(oc){localStorage.setItem('lp_owner',oc);history.replaceState(null,'',location.pathname)}}catch(e){}
 applyLang();
+loadQuota().then(function(){if(!cur)idle()});
 try{if(!localStorage.getItem('lp_tour'))tour(0)}catch(e){}
 </script>
 </body>
