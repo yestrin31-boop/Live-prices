@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12a37f">
+<title>מחירון חי · סריקה</title>
+<style>
+:root{--bg:#e9f5f0;--sheet:#fff;--ink:#10302a;--mute:#56706a;--line:#dcebe5;--tag:#ffd24d;--good:#0a7f55;--chip:#e3f0ea;--brand:#12a37f;--bad:#c43b2f;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#08171a;--sheet:#102429;--ink:#ecf6f3;--mute:#93b0a8;--line:#1d3a40;--good:#4fd69a;--chip:#173238;--brand:#2fd3a8}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;padding:calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto}
+h1{font-size:22px;font-weight:800;margin:4px 0 10px;display:flex;align-items:center;gap:8px}
+h1:before{content:"";width:14px;height:14px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px var(--chip)}
+.cam{position:relative;aspect-ratio:3/4;max-height:60vh;width:100%;border-radius:24px;overflow:hidden;background:#1d3b40;display:flex;align-items:center;justify-content:center}
+video{width:100%;height:100%;object-fit:cover;display:none}
+.cam.on video{display:block}
+.ret{position:absolute;inset:32% 10%;border:3px solid rgba(255,255,255,.8);border-radius:16px;display:none}
+.cam.on .ret{display:block}
+.scan{position:absolute;inset-inline:10%;height:2px;background:var(--tag);box-shadow:0 0 14px var(--tag);top:50%;display:none;animation:sw 2s ease-in-out infinite}
+.cam.on .scan{display:block}
+@keyframes sw{0%,100%{top:34%}50%{top:66%}}
+@media (prefers-reduced-motion:reduce){.scan{animation:none}}
+.st{position:absolute;top:10px;inset-inline-start:10px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;padding:5px 12px;border-radius:999px}
+.big{font:inherit;font-size:18px;font-weight:700;border:0;border-radius:16px;padding:16px 26px;cursor:pointer;background:var(--brand);color:#fff}
+.row{display:flex;gap:8px;margin-top:10px}
+input{flex:1;font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--sheet);color:var(--ink);direction:ltr;text-align:left}
+.btn{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:12px;padding:12px 16px;cursor:pointer;background:var(--chip);color:var(--ink)}
+.btn.go{background:var(--brand);color:#fff}
+.card{background:var(--sheet);border-radius:22px;padding:16px;margin-top:12px;box-shadow:0 4px 18px rgba(16,48,42,.08)}
+.card h2{margin:0 0 4px;font-size:20px}
+.mute{color:var(--mute);font-size:14px;margin:2px 0}
+.code{font-family:ui-monospace,monospace;direction:ltr;display:inline-block}
+.prod{display:flex;gap:12px;align-items:center}
+.prod img{width:72px;height:72px;object-fit:contain;border-radius:12px;background:#fff}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--chip);margin-top:6px}
+.warn{background:var(--tag);color:#2b2100;border-radius:14px;padding:10px 12px;font-size:14px;margin-top:10px}
+h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.sk{height:14px;border-radius:6px;background:var(--chip);margin:8px 0}
+</style>
+</head>
+<body>
+<h1>מחירון חי · סריקה</h1>
+
+<div class="cam" id="cam">
+  <video id="v" playsinline muted></video>
+  <div class="ret"></div><div class="scan"></div>
+  <div class="st" id="st" hidden></div>
+  <button class="big" id="start">📷 התחל לסרוק</button>
+</div>
+
+<div class="row">
+  <input id="manual" inputmode="numeric" placeholder="או הקלד ברקוד" autocomplete="off">
+  <button class="btn go" id="look">חפש</button>
+</div>
+
+<div id="msg"></div>
+<div id="out"></div>
+
+<h3 id="hh" hidden>סריקות אחרונות</h3>
+<ul class="hist" id="hist"></ul>
+
+<script>
+var $=function(x){return document.getElementById(x)};
+var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
+var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
+
+function status(t){var s=$('st');s.hidden=!t;s.textContent=t||''}
+function warn(t){$('msg').innerHTML=t?'<div class="warn">'+t+'</div>':''}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+async function start(){
+  warn('');
+  if(!('BarcodeDetector' in window)){
+    warn('הדפדפן הזה לא תומך עדיין בסריקת ברקוד. נסה ב-Chrome באנדרואיד, או הקלד את הברקוד ידנית למטה.');
+    return;
+  }
+  try{
+    var ok=await BarcodeDetector.getSupportedFormats();
+    det=new BarcodeDetector({formats:FORMATS.filter(function(f){return ok.indexOf(f)>-1})});
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
+  }catch(e){
+    warn(e&&e.name==='NotAllowedError'?'לא ניתנה הרשאה למצלמה. אשר גישה למצלמה בהגדרות הדפדפן ונסה שוב.':'לא הצלחתי לפתוח את המצלמה. האתר חייב להיפתח בכתובת https.');
+    return;
+  }
+  v.srcObject=stream;await v.play();
+  $('cam').classList.add('on');$('start').hidden=true;status('מכוון לברקוד…');
+  loop();
+}
+
+function stop(){
+  clearTimeout(timer);
+  if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
+  $('cam').classList.remove('on');$('start').hidden=false;$('start').textContent='📷 סרוק שוב';status('');
+}
+
+async function loop(){
+  if(!stream)return;
+  if(!busy&&v.readyState>=2){
+    busy=true;
+    try{
+      var r=await det.detect(v);
+      if(r.length){
+        var code=r[0].rawValue,now=Date.now();
+        if(code!==last||now-lastAt>3000){
+          last=code;lastAt=now;
+          if(navigator.vibrate)navigator.vibrate(80);
+          stop();lookup(code);
+        }
+      }
+    }catch(e){}
+    busy=false;
+  }
+  timer=setTimeout(loop,150);
+}
+
+async function lookup(code){
+  code=String(code).replace(/\D/g,'')||String(code).trim();
+  if(!code)return;
+  warn('');
+  $('out').innerHTML='<div class="card"><div class="mute">ברקוד <span class="code">'+esc(code)+'</span></div><div class="sk" style="width:60%"></div><div class="sk"></div></div>';
+  var p=null;
+  try{
+    var res=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'.json?fields=product_name,product_name_he,brands,quantity,image_front_small_url');
+    var j=await res.json();
+    if(j&&j.status===1&&j.product)p=j.product;
+  }catch(e){}
+  var name=p&&(p.product_name_he||p.product_name);
+  var h='<div class="card">';
+  if(name){
+    h+='<div class="prod">'+(p.image_front_small_url?'<img alt="" src="'+esc(p.image_front_small_url)+'">':'')
+      +'<div><h2>'+esc(name)+'</h2><p class="mute">'+esc([p.brands,p.quantity].filter(Boolean).join(' · '))+'</p>'
+      +'<p class="mute">ברקוד <span class="code">'+esc(code)+'</span></p></div></div>'
+      +'<span class="pill">זוהה ✓</span>';
+  }else{
+    h+='<h2>ברקוד נסרק</h2><p class="mute"><span class="code">'+esc(code)+'</span></p>'
+      +'<p class="mute">עדיין אין לנו שם למוצר הזה. בשלב הבא נחבר מאגר מוצרים גדול יותר.</p>';
+  }
+  h+='<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
+  $('out').innerHTML=h;
+  save({code:code,name:name||'',t:Date.now()});
+}
+
+function getHist(){try{return JSON.parse(localStorage.getItem('lp_hist')||'[]')}catch(e){return []}}
+function save(x){
+  var a=getHist().filter(function(y){return y.code!==x.code});a.unshift(x);a=a.slice(0,15);
+  try{localStorage.setItem('lp_hist',JSON.stringify(a))}catch(e){}
+  drawHist(a);
+}
+function drawHist(a){
+  a=a||getHist();$('hh').hidden=!a.length;
+  $('hist').innerHTML=a.map(function(x){return '<li data-c="'+esc(x.code)+'"><span>'+esc(x.name||'מוצר לא מזוהה')+'</span><span class="code mute">'+esc(x.code)+'</span></li>'}).join('');
+}
+$('hist').onclick=function(e){var li=e.target.closest('li');if(li)lookup(li.getAttribute('data-c'))};
+
+$('start').onclick=start;
+$('look').onclick=function(){lookup($('manual').value)};
+$('manual').onkeydown=function(e){if(e.key==='Enter')lookup(this.value)};
+document.addEventListener('visibilitychange',function(){if(document.hidden&&stream)stop()});
+drawHist();
+</script>
+</body>
+</html>
