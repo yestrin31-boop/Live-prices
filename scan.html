@@ -39,6 +39,8 @@ input{flex:1;font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;bo
 h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 .hist{list-style:none;margin:0;padding:0}
 .hist li{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.snap{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font:inherit;font-size:17px;font-weight:700;border:0;border-radius:999px;padding:14px 26px;background:var(--tag);color:#2b2100;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.cam:not(.on) .snap{display:none}
 .sk{height:14px;border-radius:6px;background:var(--chip);margin:8px 0}
 </style>
 </head>
@@ -50,6 +52,13 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
   <div class="ret"></div><div class="scan"></div>
   <div class="st" id="st" hidden></div>
   <button class="big" id="start">📷 התחל לסרוק</button>
+  <button class="snap" id="snap" hidden>📸 זהה מוצר</button>
+</div>
+
+<div class="row">
+  <label class="btn go" style="flex:1;text-align:center">📸 צלם מוצר בלי ברקוד
+    <input type="file" id="pic" accept="image/*" capture="environment" hidden>
+  </label>
 </div>
 
 <div class="row">
@@ -64,6 +73,8 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 <ul class="hist" id="hist"></ul>
 
 <script>
+// Address of the recognition server (Cloudflare Worker). Empty until it is set up.
+var WORKER_URL='';
 var $=function(x){return document.getElementById(x)};
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
@@ -87,7 +98,7 @@ async function start(){
     return;
   }
   v.srcObject=stream;await v.play();
-  $('cam').classList.add('on');$('start').hidden=true;status('מכוון לברקוד…');
+  $('cam').classList.add('on');$('start').hidden=true;$('snap').hidden=false;status('מכוון לברקוד… או לחץ "זהה מוצר"');
   loop();
 }
 
@@ -152,9 +163,57 @@ function save(x){
 }
 function drawHist(a){
   a=a||getHist();$('hh').hidden=!a.length;
-  $('hist').innerHTML=a.map(function(x){return '<li data-c="'+esc(x.code)+'"><span>'+esc(x.name||'מוצר לא מזוהה')+'</span><span class="code mute">'+esc(x.code)+'</span></li>'}).join('');
+  $('hist').innerHTML=a.map(function(x){return '<li data-c="'+esc(x.code)+'"><span>'+esc(x.name||'מוצר לא מזוהה')+'</span><span class="code mute">'+(/^\d+$/.test(x.code)?esc(x.code):'📸')+'</span></li>'}).join('');
 }
-$('hist').onclick=function(e){var li=e.target.closest('li');if(li)lookup(li.getAttribute('data-c'))};
+$('hist').onclick=function(e){var li=e.target.closest('li');var c=li&&li.getAttribute('data-c');if(c&&/^\d+$/.test(c))lookup(c)};
+
+var CAT={electronics:'אלקטרוניקה',appliance:'מוצר חשמל',perfume:'בושם',cosmetics:'קוסמטיקה',food:'מזון',drink:'משקה',clothing:'ביגוד',shoes:'נעליים',home:'לבית',toys:'צעצועים',other:'אחר'};
+
+// Shrink a picture so it uploads fast and costs less to recognise.
+function toJpeg(src,w,h){
+  var m=1024,s=Math.min(1,m/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=Math.round(w*s);c.height=Math.round(h*s);
+  c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.8).split(',')[1];
+}
+
+async function recognise(b64){
+  warn('');
+  if(!WORKER_URL){
+    $('out').innerHTML='<div class="card"><h2>הזיהוי מתמונה עוד לא מחובר</h2><p class="mute">התמונה צולמה, אבל שרת הזיהוי עוד לא הוגדר. זה השלב הבא בהתקנה.</p></div>';
+    return;
+  }
+  $('out').innerHTML='<div class="card"><p class="mute">🔎 מזהה את המוצר…</p><div class="sk" style="width:60%"></div><div class="sk"></div></div>';
+  try{
+    var res=await fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,media_type:'image/jpeg'})});
+    var r=await res.json();
+    if(!res.ok)throw new Error(r.error||res.status);
+    if(!r.found){
+      $('out').innerHTML='<div class="card"><h2>לא זיהיתי מוצר</h2><p class="mute">נסה להתקרב, שהמוצר ימלא את רוב התמונה ושהלוגו או התווית ייראו.</p></div>';
+      return;
+    }
+    var conf=Math.round((r.confidence||0)*100);
+    $('out').innerHTML='<div class="card"><h2>'+esc(r.name_he||r.name_en)+'</h2>'
+      +'<p class="mute">'+esc([r.brand,r.model].filter(Boolean).join(' · '))+'</p>'
+      +'<span class="pill">'+esc(CAT[r.category]||r.category||'')+'</span> <span class="pill">ביטחון '+conf+'%</span>'
+      +(conf<60?'<p class="mute">הזיהוי לא בטוח. נסה תמונה קרובה יותר של התווית.</p>':'')
+      +'<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
+    save({code:'p'+Date.now(),name:r.name_he||r.name_en||'',t:Date.now(),q:r.search_query||''});
+  }catch(e){
+    $('out').innerHTML='<div class="card"><h2>הזיהוי נכשל</h2><p class="mute">בדוק חיבור לאינטרנט ונסה שוב.</p></div>';
+  }
+}
+
+$('snap').onclick=function(){
+  if(!stream||v.readyState<2)return;
+  var b=toJpeg(v,v.videoWidth,v.videoHeight);stop();recognise(b);
+};
+$('pic').onchange=function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  var img=new Image(),u=URL.createObjectURL(f);
+  img.onload=function(){var b=toJpeg(img,img.naturalWidth,img.naturalHeight);URL.revokeObjectURL(u);recognise(b)};
+  img.src=u;this.value='';
+};
 
 $('start').onclick=start;
 $('look').onclick=function(){lookup($('manual').value)};
