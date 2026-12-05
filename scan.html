@@ -92,7 +92,7 @@ var WORKER_URL='https://live-prices.yestrin31.workers.dev';
 var $=function(x){return document.getElementById(x)};
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
 // Live mode: send a frame for recognition only when the camera holds still on something new.
-var auto=true,prevSig=null,sentSig=null,stableSince=0,inflight=false,lastSendAt=0,lastBarAt=0,sends=[];
+var auto=true,priceBusy=false,prevSig=null,sentSig=null,stableSince=0,inflight=false,lastSendAt=0,lastBarAt=0,sends=[];
 var STILL=10,NEW_SCENE=18,HOLD_MS=700,MAX_PER_MIN=12;
 var mc=document.createElement('canvas');mc.width=32;mc.height=24;var mx=mc.getContext('2d',{willReadFrequently:true});
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
@@ -156,7 +156,7 @@ async function loop(){
     try{
       var g=sig(),m=diff(g,prevSig);prevSig=g;
       if(m>STILL)stableSince=now;
-      else if(auto&&!inflight&&now-stableSince>HOLD_MS&&now-lastBarAt>2500&&now-lastSendAt>1500
+      else if(auto&&!inflight&&!priceBusy&&now-stableSince>HOLD_MS&&now-lastBarAt>2500&&now-lastSendAt>1500
         &&mean(g)>20&&diff(g,sentSig)>NEW_SCENE){
         sends=sends.filter(function(t){return now-t<60000});
         if(sends.length>=MAX_PER_MIN){status('הגעת למגבלת זיהויים לדקה, ממשיך עוד רגע');}
@@ -276,8 +276,8 @@ function priceBox(q){
 function money(n){return '₪'+Number(n).toLocaleString('he-IL',{maximumFractionDigits:2})}
 async function findPrice(btn){
   var box=btn.parentNode,q=btn.getAttribute('data-q');
-  // Pause live recognition so the price result isn't replaced while reading it.
-  if(auto&&stream){auto=false;var ab=$('auto');ab.setAttribute('aria-pressed','false');ab.textContent='⏸ ידני'}
+  // Hold live recognition only while this price search runs, then carry on by itself.
+  priceBusy=true;
   box.innerHTML='<p class="mute">🔎 מחפש מחירים בחנויות… (עד חצי דקה)</p><div class="sk"></div><div class="sk" style="width:70%"></div>';
   try{
     var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
@@ -296,9 +296,10 @@ async function findPrice(btn){
     if(r.offers.length>1)h+='<p class="mute">הפרש בין הזול ליקר: '+money(r.offers[r.offers.length-1].price-r.offers[0].price)+'</p>';
     h+='<p class="mute" style="font-size:12px">המחירים נמצאו בחיפוש ברשת'+(r.cached?' (נבדק לאחרונה ב-'+new Date(r.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+')':'')+'. כדאי לוודא באתר החנות לפני קנייה.</p>';
     box.innerHTML=h;
+    if(navigator.vibrate)navigator.vibrate([40,60,40]);
   }catch(e){
     box.innerHTML='<p class="mute">החיפוש נכשל.</p><p class="mute code" style="font-size:11px;direction:ltr;text-align:left;word-break:break-all">'+esc(e&&e.message)+'</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
-  }
+  }finally{priceBusy=false;sentSig=prevSig;lastSendAt=Date.now()}
 }
 $('out').onclick=function(e){var b=e.target.closest('button[data-q]');if(b)findPrice(b)};
 
