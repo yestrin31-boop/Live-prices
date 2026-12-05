@@ -39,7 +39,7 @@ function readJson(text) {
 const PRICE_PROMPT = (q) => `Find where to buy this product in Israel right now and at what price: "${q}".
 Search Israeli price comparison sites (such as zap.co.il) and Israeli online stores (such as ksp.co.il, ivory.co.il, bug.co.il, lastprice.co.il, shufersal.co.il, super-pharm.co.il). Try a Hebrew search query as well as an English one. Prices must be in Israeli shekels (ILS) and for the same product, or the closest matching model if the exact one is not sold in Israel (say so in the note).
 Then answer with ONLY one JSON object, no comments, no markdown:
-{"product": "the product name you priced", "offers": [{"store": "store name", "price": 123.9, "url": "https://...", "note": "short note or empty"}], "summary_he": "one short Hebrew sentence about the cheapest option"}
+{"product": "the product name you priced", "offers": [{"store": "store name", "price": 123.9, "url": "https://...", "note": "up to 6 words, or empty"}], "summary_he": "one short Hebrew sentence about the cheapest option"}
 Never put the " character inside a value: write ש״ח, not ש"ח. Do not add any text before or after the JSON.
 List up to 5 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If you found no reliable price, return an empty offers list.`;
 
@@ -140,7 +140,13 @@ async function findPrices(env, request, origin, ctx) {
   blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
   const answer = blocks.slice(lastTool + 1).filter(b => b.type === 'text').map(b => b.text).join('') || textOf(r.data);
   const searches = ((r.data && r.data.content) || []).filter(b => b.type === 'server_tool_use').length;
-  const parsed = readJson(answer);
+  let parsed = readJson(answer);
+  // If the answer was cut off, still rescue every complete offer in it.
+  if (!parsed) {
+    const found = [...answer.matchAll(/\{\s*"store"\s*:\s*"([^"]+)"\s*,\s*"price"\s*:\s*"?([\d.,]+)"?\s*,\s*"url"\s*:\s*"([^"]*)"/g)]
+      .map(m => ({ store: m[1], price: m[2].replace(/,/g, ''), url: m[3] }));
+    if (found.length) parsed = { product: q, offers: found, summary_he: '' };
+  }
   if (!parsed) return json({ offers: [], error: 'could not read result', raw: `searches ${searches} · stop ${r.data && r.data.stop_reason} · ` + answer.slice(-300) }, 200, origin);
 
   // Accept prices written as text ("₪1,299.90") and offers without a link (fall back to a web search for the store).
