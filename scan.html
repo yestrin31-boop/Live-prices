@@ -74,7 +74,7 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 
 <script>
 // Address of the recognition server (Cloudflare Worker). Empty until it is set up.
-var WORKER_URL='';
+var WORKER_URL='https://live-prices.yestrin31.workers.dev';
 var $=function(x){return document.getElementById(x)};
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
