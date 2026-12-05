@@ -282,7 +282,7 @@ async function findPrice(btn){
   try{
     var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
     var r=await res.json();
-    if(!res.ok)throw new Error(r.error||res.status);
+    if(!res.ok)throw new Error((r.error||res.status)+(r.status?' '+r.status:'')+(r.detail?' · '+r.detail:''));
     if(!r.offers||!r.offers.length){
       box.innerHTML='<p class="mute">לא מצאתי מחיר אמין למוצר הזה. נסה לצלם קרוב יותר, כך שהדגם ייראה.</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
       return;
@@ -297,7 +297,7 @@ async function findPrice(btn){
     h+='<p class="mute" style="font-size:12px">המחירים נמצאו בחיפוש ברשת'+(r.cached?' (נבדק לאחרונה ב-'+new Date(r.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+')':'')+'. כדאי לוודא באתר החנות לפני קנייה.</p>';
     box.innerHTML=h;
   }catch(e){
-    box.innerHTML='<p class="mute">החיפוש נכשל. בדוק חיבור ונסה שוב.</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
+    box.innerHTML='<p class="mute">החיפוש נכשל.</p><p class="mute code" style="font-size:11px;direction:ltr;text-align:left;word-break:break-all">'+esc(e&&e.message)+'</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
   }
 }
 $('out').onclick=function(e){var b=e.target.closest('button[data-q]');if(b)findPrice(b)};
