@@ -93,11 +93,60 @@ async function recognise(env, request, origin) {
   return json({ found: false, error: 'could not read result', raw: text.slice(0, 300) }, 200, origin);
 }
 
+// ---------- Free daily limit on price checks ----------
+// Price checks search the web and cost money; recognition and cached answers are free.
+// Needs the D1 database (DB). Without it there is no limit.
+const FREE_DAILY = 5;      // price checks per phone per day
+const FREE_DAILY_IP = 20;  // per internet connection per day (stops easy workarounds)
+
+async function ensureUsage(db) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))').run();
+}
+function quotaIds(request, device) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  return { day: new Date().toISOString().slice(0, 10), dev: 'd:' + (clean(device, 40) || ip), ip: 'ip:' + ip };
+}
+async function counts(db, q) {
+  const get = async (who) => ((await db.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(q.day, who).first()) || { n: 0 }).n;
+  return { dev: await get(q.dev), ip: await get(q.ip) };
+}
+const isOwner = (env, owner) => !!(env.OWNER_CODE && owner && owner === env.OWNER_CODE);
+
+// Reserve one check. Returns { ok, left }.
+async function useQuota(env, request, device, owner) {
+  if (!env.DB || isOwner(env, owner)) return { ok: true, left: null };
+  await ensureUsage(env.DB);
+  const q = quotaIds(request, device);
+  const c = await counts(env.DB, q);
+  if (c.dev >= FREE_DAILY || c.ip >= FREE_DAILY_IP) return { ok: false, left: 0, q };
+  const up = 'INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1';
+  await env.DB.batch([env.DB.prepare(up).bind(q.day, q.dev), env.DB.prepare(up).bind(q.day, q.ip)]);
+  return { ok: true, left: Math.max(0, FREE_DAILY - c.dev - 1), q };
+}
+// Give the check back when the search itself failed.
+async function refundQuota(env, quota) {
+  if (!env.DB || !quota || !quota.q) return;
+  const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?';
+  await env.DB.batch([env.DB.prepare(down).bind(quota.q.day, quota.q.dev), env.DB.prepare(down).bind(quota.q.day, quota.q.ip)]);
+}
+const limitReply = (origin) => json({ error: 'limit', left: 0, limit: FREE_DAILY }, 429, origin);
+
+async function quotaLeft(env, request, origin) {
+  let b = {};
+  try { b = await request.json(); } catch {}
+  if (!env.DB) return json({ left: null, limit: null }, 200, origin);
+  if (isOwner(env, b.owner)) return json({ left: null, limit: null, owner: true }, 200, origin);
+  await ensureUsage(env.DB);
+  const c = await counts(env.DB, quotaIds(request, b.device));
+  return json({ left: Math.max(0, FREE_DAILY - c.dev), limit: FREE_DAILY }, 200, origin);
+}
+
 async function findPrices(env, request, origin, ctx) {
-  let q;
+  let q, device, owner;
   try {
     const body = await request.json();
     q = String(body.query || '').trim().slice(0, 200);
+    device = body.device; owner = body.owner;
   } catch {
     return json({ error: 'bad request' }, 400, origin);
   }
@@ -111,6 +160,8 @@ async function findPrices(env, request, origin, ctx) {
     const cached = await hit.json();
     return json({ ...cached, cached: true }, 200, origin);
   }
+  const quota = await useQuota(env, request, device, owner);
+  if (!quota.ok) return limitReply(origin);
 
   const tool = {
     type: 'web_search_20250305',
@@ -132,7 +183,7 @@ async function findPrices(env, request, origin, ctx) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask(tool);
   }
-  if (!r.ok) return json({ error: 'price search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
+  if (!r.ok) { await refundQuota(env, quota); return json({ error: 'price search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin); }
 
   // Read only the text written after the last search, where the final JSON answer is.
   const blocks = (r.data && r.data.content) || [];
@@ -147,7 +198,7 @@ async function findPrices(env, request, origin, ctx) {
       .map(m => ({ store: m[1], price: m[2].replace(/,/g, ''), url: m[3] }));
     if (found.length) parsed = { product: q, offers: found, summary_he: '' };
   }
-  if (!parsed) return json({ offers: [], error: 'could not read result', raw: `searches ${searches} · stop ${r.data && r.data.stop_reason} · ` + answer.slice(-300) }, 200, origin);
+  if (!parsed) return json({ offers: [], error: 'could not read result', left: quota.left, raw: `searches ${searches} · stop ${r.data && r.data.stop_reason} · ` + answer.slice(-300) }, 200, origin);
 
   // Accept prices written as text ("₪1,299.90") and offers without a link (fall back to a web search for the store).
   const toPrice = (v) => { const x = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(x) ? x : 0; };
@@ -163,13 +214,14 @@ async function findPrices(env, request, origin, ctx) {
     .sort((a, b) => a.price - b.price)
     .slice(0, 5);
   const result = { product: String(parsed.product || q), offers, summary_he: String(parsed.summary_he || ''), checked_at: new Date().toISOString() };
+  const left = quota.left;
   if (!offers.length) result.raw = `searches ${searches} · offers ${rawOffers.length} · ` + answer.slice(-250);
 
   if (offers.length) {
     const store = new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } });
     ctx.waitUntil(cache.put(key, store));
   }
-  return json(result, 200, origin);
+  return json({ ...result, left }, 200, origin);
 }
 
 // ---------- Ordering from abroad (Amazon, AliExpress, eBay) ----------
@@ -178,8 +230,6 @@ const VAT_FREE_USD = 150;   // no VAT on a parcel worth up to this (item + shipp
 const CUSTOMS_FROM_USD = 500; // above this, customs may be added on top of VAT
 const VAT_RATE = 0.18;
 const FALLBACK_USD_ILS = 3.7;
-// Affiliate IDs: fill these in after joining each program, to earn a commission on orders.
-const AFFILIATE = { amazon: '' };
 
 const ABROAD_PROMPT = (q) => `Find this exact product on Amazon, AliExpress and eBay, for delivery to Israel: "${q}".
 For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
@@ -204,23 +254,17 @@ async function usdIls(ctx) {
   return FALLBACK_USD_ILS;
 }
 
-function withAffiliate(url) {
-  try {
-    const u = new URL(url);
-    if (AFFILIATE.amazon && /(^|\.)amazon\./.test(u.hostname)) u.searchParams.set('tag', AFFILIATE.amazon);
-    return u.toString();
-  } catch { return url; }
-}
-
 async function findAbroad(env, request, origin, ctx) {
-  let q;
-  try { q = clean((await request.json()).query, 200); } catch { return json({ error: 'bad request' }, 400, origin); }
+  let q, device, owner;
+  try { const b = await request.json(); q = clean(b.query, 200); device = b.device; owner = b.owner; } catch { return json({ error: 'bad request' }, 400, origin); }
   if (!q) return json({ error: 'query missing' }, 400, origin);
 
   const cache = caches.default;
   const key = new Request('https://cache.live-prices/abroad?q=' + encodeURIComponent(q.toLowerCase()));
   const hit = await cache.match(key);
   if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
+  const quota = await useQuota(env, request, device, owner);
+  if (!quota.ok) return limitReply(origin);
 
   const tool = {
     type: 'web_search_20250305', name: 'web_search', max_uses: 4,
@@ -234,7 +278,7 @@ async function findAbroad(env, request, origin, ctx) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask(tool);
   }
-  if (!r.ok) return json({ error: 'abroad search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
+  if (!r.ok) { await refundQuota(env, quota); return json({ error: 'abroad search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin); }
 
   const blocks = (r.data && r.data.content) || [];
   let lastTool = -1;
@@ -258,7 +302,7 @@ async function findAbroad(env, request, origin, ctx) {
     const url = String(o.url || '');
     return {
       site: clean(o.site, 30), title: clean(o.title, 80), delivery: clean(o.delivery, 40),
-      url: /^https?:\/\//.test(url) ? withAffiliate(url) : 'https://www.google.com/search?q=' + encodeURIComponent(o.site + ' ' + q),
+      url: /^https?:\/\//.test(url) ? url : 'https://www.google.com/search?q=' + encodeURIComponent(o.site + ' ' + q),
       price_ils: Math.round(price * rate * 10) / 10,
       shipping_ils: shipKnown ? Math.round(ship * rate * 10) / 10 : null,
       vat_ils: Math.round(vat * rate * 10) / 10,
@@ -270,7 +314,7 @@ async function findAbroad(env, request, origin, ctx) {
   const result = { offers, rate, vat_free_usd: VAT_FREE_USD, checked_at: new Date().toISOString() };
   if (!offers.length) result.raw = 'stop ' + (r.data && r.data.stop_reason) + ' · ' + answer.slice(-250);
   else ctx.waitUntil(cache.put(key, new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } })));
-  return json(result, 200, origin);
+  return json({ ...result, left: quota.left }, 200, origin);
 }
 
 // ---------- Prices reported by users (shops with no online prices: kiosks, boutiques, local stores) ----------
@@ -378,6 +422,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
+    if (path === '/quota') return quotaLeft(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
     return recognise(env, request, origin);
