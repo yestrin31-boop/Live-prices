@@ -111,7 +111,7 @@ async function findPrices(env, request, origin, ctx) {
     type: 'web_search_20250305',
     name: 'web_search',
     max_uses: 3,
-    user_location: { type: 'approximate', country: 'IL', timezone: 'Asia/Jerusalem' },
+    // No user_location: the API does not support country IL. The prompt asks for Israeli prices instead.
   };
   const messages = [{ role: 'user', content: PRICE_PROMPT(q) }];
   const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 1200, tools: [t], messages });
