@@ -16,6 +16,19 @@ header{padding:10px 14px 4px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 h1{font-size:21px;font-weight:800;margin:0;display:flex;align-items:center;gap:8px}
 h1:before{content:"";width:14px;height:14px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px var(--chip)}
+.hrow{display:flex;gap:6px;align-items:center}
+body.big .panel{zoom:1.22}
+body.big .live{font-size:20px}
+body.big .ctl button{font-size:15px;padding:9px 14px}
+.tour{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;padding:calc(22px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom));overflow-y:auto}
+.tour h2{font-size:26px;font-weight:800;margin:6px 0}
+.tour p{color:var(--mute);font-size:17px;margin:0 0 10px;line-height:1.5}
+.tour .ill{flex:1;min-height:170px;border-radius:28px;background:linear-gradient(180deg,#1d3b40,#2b5359 64%,#5b4a3a 64%,#6b5846);display:flex;align-items:center;justify-content:center;font-size:72px;margin-bottom:18px}
+.tour .lgb{display:block;width:100%;font-size:20px;padding:16px;margin-bottom:10px;border-radius:16px}
+.dots{display:flex;gap:6px;justify-content:center;margin:12px 0}.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--brand);width:22px;border-radius:999px}
+.skip{display:block;margin:8px auto 0;background:none;border:0;color:var(--mute);font:inherit;font-size:15px;text-decoration:underline;cursor:pointer}
+.fix{display:flex;gap:6px;margin:6px 0}
+.fix input{flex:1;font:inherit;font-size:16px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--sheet);color:var(--ink)}
 .hbtn{font:inherit;font-size:13px;background:var(--chip);color:var(--ink);border:0;border-radius:999px;padding:6px 12px;cursor:pointer}
 
 /* Camera */
@@ -82,8 +95,12 @@ h3{font-size:13px;margin:14px 0 4px;color:var(--mute);font-weight:600}
 <body>
 <header>
   <div class="row">
-    <h1>מחירון חי</h1>
-    <button class="hbtn" id="simple" aria-pressed="false">מצב פשוט</button>
+    <h1 id="title">מחירון חי</h1>
+    <div class="hrow">
+      <button class="hbtn" id="big" aria-pressed="false" aria-label="גודל טקסט">Aa</button>
+      <button class="hbtn" id="simple" aria-pressed="false">מצב פשוט</button>
+      <select class="hbtn" id="lang" aria-label="Language"><option value="he">עברית</option><option value="en">English</option><option value="ru">Русский</option><option value="ar">العربية</option></select>
+    </div>
   </div>
 </header>
 
@@ -98,7 +115,7 @@ h3{font-size:13px;margin:14px 0 4px;color:var(--mute);font-weight:600}
     <button id="auto" aria-pressed="true">⚡ חי</button>
     <button class="main" id="snap">📸 זהה עכשיו</button>
     <button class="main" id="resume" hidden>▶ המשך לסרוק</button>
-    <label class="lk" style="background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer">🖼 תמונה<input type="file" id="pic" accept="image/*" capture="environment" hidden></label>
+    <label class="lk" style="background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer">🖼 <span id="picT">תמונה</span><input type="file" id="pic" accept="image/*" capture="environment" hidden></label>
   </div>
 </div>
 
@@ -108,6 +125,124 @@ h3{font-size:13px;margin:14px 0 4px;color:var(--mute);font-weight:600}
 // Address of the recognition server (Cloudflare Worker).
 var WORKER_URL='https://live-prices.yestrin31.workers.dev';
 var $=function(x){return document.getElementById(x)};
+// ---------- Languages ----------
+var LI={he:0,en:1,ru:2,ar:3},SPEECH={he:'he-IL',en:'en-US',ru:'ru-RU',ar:'ar-SA'};
+var lang=(function(){try{return localStorage.getItem('lp_lang')||''}catch(e){return ''}})()||'he';
+if(!(lang in LI))lang='he';
+// Sentences with values in them: {0}, {1} are filled in.
+var TPL={
+  save:['אפשר לחסוך {0} ב{1}','You could save {0} at {1}','Можно сэкономить {0} в {1}','يمكنك توفير {0} في {1}'],
+  thanks:['✓ תודה! המחיר {0} ב{1} נשמר ויעזור לאחרים','✓ Thanks! The price {0} at {1} was saved and will help others','✓ Спасибо! Цена {0} в {1} сохранена и поможет другим','✓ شكرًا! تم حفظ السعر {0} في {1} وسيساعد الآخرين'],
+  say:['הכי זול: {0} שקלים ב{1}','Cheapest: {0} shekels at {1}','Дешевле всего: {0} шекелей в {1}','الأرخص: {0} شيكل في {1}'],
+  min:['לפני {0} דק׳','{0} min ago','{0} мин назад','قبل {0} دقيقة'],
+  hr:['לפני {0} שע׳','{0} h ago','{0} ч назад','قبل {0} ساعة'],
+  day:['לפני {0} ימים','{0} days ago','{0} дн. назад','قبل {0} أيام'],
+  km:['{0} ק״מ','{0} km','{0} км','{0} كم'],
+  kmYou:['{0} ק״מ ממך','{0} km from you','{0} км от вас','{0} كم منك'],
+  webNote:['המחירים נמצאו בחיפוש ברשת{0}. כדאי לוודא באתר החנות לפני קנייה.','Prices found by searching the web{0}. Check the store site before buying.','Цены найдены в интернете{0}. Проверьте на сайте магазина перед покупкой.','تم العثور على الأسعار عبر البحث في الإنترنت{0}. تحقق من موقع المتجر قبل الشراء.'],
+  checkedAt:[', נבדקו לאחרונה ב-{0}',', last checked at {0}',', проверено в {0}',', آخر تحقق {0}'],
+  cheaper:['זול ב-{0} מהארץ','{0} cheaper than in Israel','на {0} дешевле, чем в Израиле','أرخص بـ {0} من البلاد'],
+  dearer:['יקר ב-{0} מהארץ','{0} more than in Israel','на {0} дороже, чем в Израиле','أغلى بـ {0} من البلاد'],
+  same:['כמו בארץ','Same as in Israel','Как в Израиле','مثل البلاد'],
+  item:['מוצר {0}','Item {0}','Товар {0}','المنتج {0}'],
+  ship:['משלוח {0}','Shipping {0}','Доставка {0}','الشحن {0}'],
+  shipFree:['משלוח חינם','Free shipping','Бесплатная доставка','شحن مجاني'],
+  shipUnknown:['משלוח לא ידוע','Shipping unknown','Доставка неизвестна','الشحن غير معروف'],
+  vat:['מע״מ {0}','VAT {0}','НДС {0}','ضريبة {0}'],
+  customs:['מכס אפשרי','possible customs','возможна пошлина','جمارك محتملة'],
+  abroadNote:['⚠ משלוח מחו״ל לוקח זמן, ובדרך כלל אין אחריות של יבואן רשמי. כדאי לוודא שהמוצר מתאים לישראל (שקע, שפה, תדרים).<br>המחיר עד הבית משוער: מע״מ 18% מעל ${0}, לפי שער {1} ₪ לדולר.','⚠ Shipping from abroad takes time and usually has no official Israeli warranty. Check the product suits Israel (plug, language, frequencies).<br>Delivered price is an estimate: 18% VAT above ${0}, at {1} ₪ per dollar.','⚠ Доставка из-за границы занимает время и обычно без официальной гарантии в Израиле. Проверьте, подходит ли товар для Израиля (вилка, язык, частоты).<br>Цена с доставкой примерная: НДС 18% свыше ${0}, курс {1} ₪ за доллар.','⚠ الشحن من الخارج يستغرق وقتًا وغالبًا بدون ضمان وكيل رسمي. تأكد أن المنتج مناسب لإسرائيل (القابس، اللغة، الترددات).<br>السعر حتى البيت تقديري: ضريبة 18% فوق ${0}، بسعر {1} ₪ للدولار.'],
+  cheapestAt:['הכי זול · {0}','Cheapest · {0}','Дешевле всего · {0}','الأرخص · {0}'],
+  barcode:['ברקוד {0}','Barcode {0}','Штрихкод {0}','باركود {0}'],
+  online:['אונליין','Online','Онлайн','أونلاين'],
+  t1:['מכוונים על כל מוצר','Point at any product','Наведите на любой товар','وجّه نحو أي منتج'],
+  t1s:['סורקים כל דבר שאפשר לקנות: על המדף, בבית או בחלון ראווה.','Scan anything you can buy: on the shelf, at home or in a shop window.','Сканируйте всё, что можно купить: на полке, дома или в витрине.','امسح أي شيء يمكن شراؤه: على الرف أو في البيت أو في واجهة متجر.'],
+  t2:['רואים איפה הכי זול','See where it is cheapest','Узнайте, где дешевле','اعرف أين الأرخص'],
+  t2s:['חנויות ואתרים, מחירים שאנשים דיווחו, והזמנה מחו״ל עם המחיר עד הבית.','Stores and websites, prices people reported, and ordering from abroad with the delivered price.','Магазины и сайты, цены от людей и заказ из-за границы с ценой доставки.','متاجر ومواقع، أسعار أبلغ عنها الناس، والطلب من الخارج بالسعر حتى البيت.'],
+  t3:['נוסעים או מזמינים','Go there or order','Езжайте или закажите','اذهب أو اطلب'],
+  t3s:['ניווט לחנות או קישור להזמנה. ומי שמשתף מחיר עוזר לכולם לחסוך.','Navigate to the store or order online. Sharing a price helps everyone save.','Маршрут к магазину или заказ онлайн. Делясь ценой, вы помогаете всем экономить.','انتقل إلى المتجر أو اطلب عبر الإنترنت. مشاركة السعر تساعد الجميع على التوفير.'],
+  next:['הבא','Next','Далее','التالي'],
+  skip:['דלג','Skip','Пропустить','تخطَّ'],
+  go:['בואו נתחיל','Let us start','Начнём','لنبدأ'],
+  textSize:['גודל טקסט','Text size','Размер текста','حجم النص']
+};
+function F(k){var a=arguments,t=(TPL[k]||[k])[LI[lang]]||TPL[k][0];return t.replace(/\{(\d)\}/g,function(_,i){var v=a[+i+1];return v==null?'':v})}
+
+// Fixed Hebrew phrases of the interface and their translations (English, Russian, Arabic).
+var PH=[
+ ['מכוונים את המצלמה על כל מוצר שאפשר לקנות, ומקבלים את המחיר הכי זול ואיפה: ברשתות, באתרים, בבוטיקים, בקיוסקים ובחנויות השכונה.','Point the camera at anything you can buy and get the cheapest price and where: chains, websites, boutiques, kiosks and neighborhood shops.','Наведите камеру на любой товар и узнайте самую низкую цену и где: сети, сайты, бутики, киоски и магазины у дома.','وجّه الكاميرا نحو أي منتج يمكن شراؤه واحصل على أرخص سعر وأين: السلاسل والمواقع والبوتيكات والأكشاك ومتاجر الحي.'],
+ ['סורקים הכול. מקבלים מחיר על הכול.','Scan anything. Get a price for everything.','Сканируйте всё. Цена на всё.','امسح أي شيء. احصل على سعر لكل شيء.'],
+ ['לא זיהיתי מוצר. נסה להתקרב, כך שהמוצר ימלא את רוב התמונה והלוגו או התווית ייראו.','No product recognized. Move closer so the product fills most of the picture and the logo or label shows.','Товар не распознан. Подойдите ближе, чтобы товар занимал большую часть кадра и был виден логотип или этикетка.','لم يتم التعرف على منتج. اقترب حتى يملأ المنتج معظم الصورة ويظهر الشعار أو الملصق.'],
+ ['לא ניתנה הרשאה למצלמה. אשר גישה למצלמה בהגדרות הדפדפן ונסה שוב.','Camera permission was not given. Allow camera access in the browser settings and try again.','Нет доступа к камере. Разрешите доступ в настройках браузера и попробуйте снова.','لم يتم منح إذن الكاميرا. اسمح بالوصول إلى الكاميرا في إعدادات المتصفح وحاول مجددًا.'],
+ ['לא הצלחתי לפתוח את המצלמה. אפשר להשתמש בכפתור "תמונה" או להקליד ברקוד.','Could not open the camera. Use the "Photo" button or type a barcode.','Не удалось открыть камеру. Используйте кнопку «Фото» или введите штрихкод.','تعذر فتح الكاميرا. استخدم زر "صورة" أو اكتب الباركود.'],
+ ['הזיהוי נכשל. בדוק חיבור לאינטרנט ונסה שוב.','Recognition failed. Check your internet connection and try again.','Распознавание не удалось. Проверьте интернет и попробуйте снова.','فشل التعرف. تحقق من الاتصال بالإنترنت وحاول مجددًا.'],
+ ['עדיין אין לנו שם למוצר הזה, אבל אפשר לחפש לו מחיר','We do not have a name for this product yet, but you can still search its price','У нас пока нет названия этого товара, но можно найти его цену','ليس لدينا اسم لهذا المنتج بعد، لكن يمكنك البحث عن سعره'],
+ ['הגעת למגבלת זיהויים לדקה, ממשיך עוד רגע','Too many scans this minute, continuing shortly','Слишком много сканов за минуту, продолжим через мгновение','عدد كبير من عمليات المسح هذه الدقيقة، سنتابع بعد قليل'],
+ ['🔎 מחפש באמזון, עלי אקספרס ו-eBay… (עד חצי דקה)','🔎 Searching Amazon, AliExpress and eBay… (up to 30 seconds)','🔎 Ищем на Amazon, AliExpress и eBay… (до 30 секунд)','🔎 نبحث في أمازون وعلي إكسبرس وإيباي… (حتى 30 ثانية)'],
+ ['🔎 מחפש מחירים בחנויות ובאתרים… (עד חצי דקה)','🔎 Searching stores and websites… (up to 30 seconds)','🔎 Ищем цены в магазинах и на сайтах… (до 30 секунд)','🔎 نبحث عن الأسعار في المتاجر والمواقع… (حتى 30 ثانية)'],
+ ['בדוק מחיר באמזון, עלי אקספרס ו-eBay','Check Amazon, AliExpress and eBay','Проверить Amazon, AliExpress и eBay','تحقق من أمازون وعلي إكسبرس وإيباي'],
+ ['כמה זה עולה כאן? שתף ועזור לאחרים לחסוך','How much is it here? Share it and help others save','Сколько это стоит здесь? Поделитесь и помогите другим сэкономить','كم سعره هنا؟ شارك وساعد الآخرين على التوفير'],
+ ['מצב ידני: לוחצים "זהה עכשיו"','Manual mode: tap "Identify now"','Ручной режим: нажмите «Распознать»','الوضع اليدوي: اضغط "تعرّف الآن"'],
+ ['מעבירים על מוצרים ועוצרים רגע על כל אחד','Move over products and pause on each one','Наводите на товары и задерживайтесь на каждом','مرّر على المنتجات وتوقف لحظة عند كل منتج'],
+ ['לא מצאתי את המוצר הזה באתרים בחו״ל.','This product was not found on sites abroad.','Товар не найден на зарубежных сайтах.','لم يتم العثور على هذا المنتج في المواقع الخارجية.'],
+ ['לא מצאתי מחיר באינטרנט למוצר הזה.','No online price was found for this product.','Цена в интернете для этого товара не найдена.','لم يتم العثور على سعر لهذا المنتج على الإنترنت.'],
+ ['מחירים שאנשים דיווחו בחנויות','Prices people reported in shops','Цены, о которых сообщили люди','أسعار أبلغ عنها الناس في المتاجر'],
+ ['הקלד את שם החנות, כדי שאחרים ידעו איפה','Type the store name so others know where','Введите название магазина, чтобы другие знали где','اكتب اسم المتجر ليعرف الآخرون أين'],
+ ['שמירת מחירים עוד לא הופעלה בשרת','Saving prices is not switched on in the server yet','Сохранение цен ещё не включено на сервере','حفظ الأسعار غير مفعّل في الخادم بعد'],
+ ['יותר מדי דיווחים בשעה האחרונה','Too many reports in the last hour','Слишком много сообщений за последний час','عدد كبير من البلاغات في الساعة الأخيرة'],
+ ['חפש מחיר בחנויות ובאתרים','Search stores and websites','Искать цены в магазинах и на сайтах','ابحث عن السعر في المتاجر والمواقع'],
+ ['שווה לקנות כאן','Good deal here','Выгодно купить здесь','صفقة جيدة هنا'],
+ ['אפשר, אבל יש זול יותר','OK, but cheaper exists','Можно, но есть дешевле','مقبول، لكن يوجد أرخص'],
+ ['עדיף לא לקנות כאן','Better not buy here','Лучше не покупать здесь','الأفضل ألا تشتري هنا'],
+ ['הקלד את המחיר שראית','Type the price you saw','Введите цену, которую вы видели','اكتب السعر الذي رأيته'],
+ ['החיפוש בחו״ל נכשל.','The search abroad failed.','Поиск за границей не удался.','فشل البحث في الخارج.'],
+ ['🔎 מזהה את המוצר…','🔎 Identifying the product…','🔎 Распознаём товар…','🔎 جارٍ التعرف على المنتج…'],
+ ['⏸ הסריקה מושהית','⏸ Scanning paused','⏸ Сканирование приостановлено','⏸ المسح متوقف مؤقتًا'],
+ ['השווה ושתף מחיר','Compare and share price','Сравнить и поделиться','قارن وشارك السعر'],
+ ['הכי זול שמצאנו','Cheapest we found','Дешевле всего','الأرخص الذي وجدناه'],
+ ['להזמנה מחו״ל','Order from abroad','Заказ из-за границы','الطلب من الخارج'],
+ ['לחנות הכי זולה','To the cheapest store','В самый дешёвый магазин','إلى أرخص متجر'],
+ ['זה לא המוצר?','Not this product?','Не тот товар?','ليس هذا المنتج؟'],
+ ['השמירה נכשלה','Saving failed','Не удалось сохранить','فشل الحفظ'],
+ ['סריקות אחרונות','Recent scans','Последние сканы','عمليات المسح الأخيرة'],
+ ['חנויות ואתרים','Stores and websites','Магазины и сайты','متاجر ومواقع'],
+ ['התאמה מדויקת','Exact match','Точное совпадение','تطابق دقيق'],
+ ['זיהוי לא בטוח','Not sure','Не уверены','غير متأكد'],
+ ['זיהוי קרוב','Close match','Похожий товар','تطابق قريب'],
+ ['החיפוש נכשל.','The search failed.','Поиск не удался.','فشل البحث.'],
+ ['המחיר שראית','Price you saw','Цена, которую вы видели','السعر الذي رأيته'],
+ ['או הקלד ברקוד','or type a barcode','или введите штрихкод','أو اكتب الباركود'],
+ ['המשך לסרוק','Continue scanning','Продолжить сканирование','متابعة المسح'],
+ ['התחל לסרוק','Start scanning','Начать сканирование','ابدأ المسح'],
+ ['מוכן לסריקה','Ready to scan','Готово к сканированию','جاهز للمسح'],
+ ['נווט לחנות','Navigate to store','Маршрут к магазину','انتقل إلى المتجر'],
+ ['זהה עכשיו','Identify now','Распознать','تعرّف الآن'],
+ ['מצב פשוט','Simple mode','Простой режим','الوضع البسيط'],
+ ['מצב מלא','Full mode','Полный режим','الوضع الكامل'],
+ ['עד הבית','delivered','с доставкой','حتى البيت'],
+ ['שם החנות','Store name','Название магазина','اسم المتجر'],
+ ['חיפוש: ','Search: ','Поиск: ','بحث: '],
+ ['נסה שוב','Try again','Попробовать снова','حاول مجددًا'],
+ ['להזמנה','Order','Заказать','اطلب'],
+ ['📍 נווט','📍 Go','📍 Маршрут','📍 انتقل'],
+ ['לחנות','Store','В магазин','المتجر'],
+ ['עדכן','Update','Обновить','تحديث'],
+ ['שומר…','Saving…','Сохраняем…','جارٍ الحفظ…'],
+ ['מזהה…','Identifying…','Распознаём…','جارٍ التعرف…'],
+ ['🔎 מזהה…','🔎 Identifying…','🔎 Распознаём…','🔎 جارٍ التعرف…'],
+ ['הקרא','Read aloud','Озвучить','اقرأ'],
+ ['תמונה','Photo','Фото','صورة'],
+ ['זוהה','Found','Найдено','تم التعرف'],
+ ['✋ ידני','✋ Manual','✋ Вручную','✋ يدوي'],
+ ['>חפש<','>Search<','>Найти<','>ابحث<'],
+ ['⚡ חי','⚡ Live','⚡ Live','⚡ مباشر']
+];
+PH.sort(function(a,b){return b[0].length-a[0].length});
+function L(t){
+  if(lang==='he'||!t)return t;
+  var i=LI[lang];
+  for(var k=0;k<PH.length;k++){if(t.indexOf(PH[k][0])>-1)t=t.split(PH[k][0]).join(PH[k][i])}
+  return t;
+}
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
 // Live mode: send a frame for recognition only when the camera holds still on something new.
@@ -117,11 +252,13 @@ var mc=document.createElement('canvas');mc.width=32;mc.height=24;var mx=mc.getCo
 // The product now on screen and its price results.
 var cur=null;
 
-var CAT={electronics:'אלקטרוניקה',appliance:'מוצר חשמל',perfume:'בושם',cosmetics:'קוסמטיקה',food:'מזון',drink:'משקה',clothing:'ביגוד',shoes:'נעליים',home:'לבית',toys:'צעצועים',other:'אחר'};
+var CAT={electronics:['אלקטרוניקה','Electronics','Электроника','إلكترونيات'],appliance:['מוצר חשמל','Appliance','Бытовая техника','جهاز كهربائي'],perfume:['בושם','Perfume','Парфюм','عطر'],cosmetics:['קוסמטיקה','Cosmetics','Косметика','مستحضرات تجميل'],food:['מזון','Food','Еда','طعام'],drink:['משקה','Drink','Напиток','مشروب'],clothing:['ביגוד','Clothing','Одежда','ملابس'],shoes:['נעליים','Shoes','Обувь','أحذية'],home:['לבית','Home','Для дома','للمنزل'],toys:['צעצועים','Toys','Игрушки','ألعاب'],other:['אחר','Other','Другое','أخرى'],barcode:['ברקוד','Barcode','Штрихкод','باركود']};
+function catName(c){var a=CAT[c];return a?a[LI[lang]]:c}
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function money(n){return Number(n).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪'}
-function status(t,ok){var s=$('st');s.textContent=t;s.className='st'+(ok?' ok':'')}
+function liveT(t){$('live').textContent=L(t)}
+function status(t,ok){var s=$('st');s.textContent=L(t);s.className='st'+(ok?' ok':'')}
 function mapUrl(store){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(store)}
 function buzz(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
 
@@ -146,14 +283,14 @@ async function start(){
 function stop(){
   clearTimeout(timer);
   if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
-  $('cam').classList.remove('on','paused');$('live').textContent='';status('מוכן לסריקה');
+  $('cam').classList.remove('on','paused');liveT('');status('מוכן לסריקה');
 }
 function setPaused(on){
   paused=on;
   $('cam').classList.toggle('paused',on);
   $('resume').hidden=!on;$('snap').hidden=on;
   if(on)status('⏸ הסריקה מושהית');
-  else{status(auto?'מעבירים על מוצרים ועוצרים רגע על כל אחד':'מצב ידני: לוחצים "זהה עכשיו"');sentSig=prevSig;lastSendAt=lastBarAt=Date.now();last='';$('live').textContent=''}
+  else{status(auto?'מעבירים על מוצרים ועוצרים רגע על כל אחד':'מצב ידני: לוחצים "זהה עכשיו"');sentSig=prevSig;lastSendAt=lastBarAt=Date.now();last='';liveT('')}
 }
 
 function sig(){
@@ -203,11 +340,11 @@ function toJpeg(src,w,h){
 
 // ---------- Recognition ----------
 function loading(t){
-  $('panel').innerHTML='<p class="sub">'+t+'</p><div class="sk" style="width:55%"></div><div class="sk"></div><div class="sk" style="width:70%"></div>';
+  $('panel').innerHTML='<p class="sub">'+L(t)+'</p><div class="sk" style="width:55%"></div><div class="sk"></div><div class="sk" style="width:70%"></div>';
 }
 
 async function recognise(b64,live){
-  if(live)$('live').textContent='🔎 מזהה…';else loading('🔎 מזהה את המוצר…');
+  if(live)liveT('🔎 מזהה…');else loading('🔎 מזהה את המוצר…');
   status('מזהה…');
   inflight=true;
   try{
@@ -215,19 +352,19 @@ async function recognise(b64,live){
     var r=await res.json();
     if(!res.ok)throw new Error((r.error||res.status)+(r.detail?' · '+r.detail:''));
     if(!r.found){
-      if(live){$('live').textContent='';status('מעבירים על מוצרים ועוצרים רגע על כל אחד');return}
+      if(live){liveT('');status('מעבירים על מוצרים ועוצרים רגע על כל אחד');return}
       idle('לא זיהיתי מוצר. נסה להתקרב, כך שהמוצר ימלא את רוב התמונה והלוגו או התווית ייראו.',r.raw);
       return;
     }
     buzz(40);
     showProduct({
-      name:r.name_he||r.name_en||'מוצר',sub:[r.brand,r.model].filter(Boolean).join(' · '),
-      cat:CAT[r.category]||r.category||'',conf:Math.round((r.confidence||0)*100),
+      name:(lang==='he'?r.name_he||r.name_en:r.name_en||r.name_he)||['מוצר','Product','Товар','منتج'][LI[lang]],sub:[r.brand,r.model].filter(Boolean).join(' · '),
+      cat:r.category||'',conf:Math.round((r.confidence||0)*100),
       key:[r.brand,r.model||r.name_en].filter(Boolean).join(' ')||r.name_he,
       q:r.search_query||[r.brand,r.model,r.name_en].filter(Boolean).join(' ')||r.name_he
     });
   }catch(e){
-    if(live){$('live').textContent='';return}
+    if(live){liveT('');return}
     idle('הזיהוי נכשל. בדוק חיבור לאינטרנט ונסה שוב.',e&&e.message);
   }finally{inflight=false}
 }
@@ -235,7 +372,7 @@ async function recognise(b64,live){
 async function lookup(code){
   code=String(code).replace(/\D/g,'')||String(code).trim();
   if(!code)return;
-  loading('ברקוד '+code+'…');
+  loading(F('barcode',code)+'…');
   var p=null;
   try{
     var res=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'.json?fields=product_name,product_name_he,brands,quantity,image_front_small_url');
@@ -244,8 +381,8 @@ async function lookup(code){
   }catch(e){}
   var name=p&&(p.product_name_he||p.product_name);
   showProduct({
-    name:name||'ברקוד '+code,sub:name?[p.brands,p.quantity].filter(Boolean).join(' · '):'עדיין אין לנו שם למוצר הזה, אבל אפשר לחפש לו מחיר',
-    cat:'ברקוד',conf:name?100:0,code:code,img:p&&p.image_front_small_url,
+    name:name||F('barcode',code),sub:name?[p.brands,p.quantity].filter(Boolean).join(' · '):'עדיין אין לנו שם למוצר הזה, אבל אפשר לחפש לו מחיר',
+    cat:'barcode',conf:name?100:0,code:code,img:p&&p.image_front_small_url,
     q:name?[p.brands,name,p.quantity].filter(Boolean).join(' '):code
   });
 }
@@ -258,7 +395,7 @@ function keyOf(x){
 }
 function showProduct(x){
   cur={x:x,prices:null,seen:null,state:'idle',err:'',reports:null,store:lastStore(),sent:false,abroad:null,abState:'idle',abErr:''};
-  $('live').textContent='✓ '+x.name+(x.sub&&x.conf?' · '+x.sub.split(' · ')[0]:'');
+  liveT('✓ '+x.name+(x.sub&&x.conf?' · '+x.sub.split(' · ')[0]:''));
   status('זוהה',true);
   save({code:x.code||('p'+Date.now()),name:x.name,q:x.q,key:x.key});
   draw();
@@ -271,13 +408,13 @@ function verdict(seen,best){
 }
 function ago(t){
   var m=Math.round((Date.now()-t)/60000);
-  return m<60?'לפני '+Math.max(1,m)+' דק׳':m<1440?'לפני '+Math.round(m/60)+' שע׳':'לפני '+Math.round(m/1440)+' ימים';
+  return m<60?F('min',Math.max(1,m)):m<1440?F('hr',Math.round(m/60)):F('day',Math.round(m/1440));
 }
 // Cheapest across online stores and prices people reported.
 function bestOf(){
   var all=[];
-  ((cur.prices&&cur.prices.offers)||[]).forEach(function(o){all.push({store:o.store,price:o.price,url:o.url,where:'אונליין'})});
-  (cur.reports||[]).forEach(function(r){all.push({store:r.store,price:r.price,url:r.lat!=null?'https://www.google.com/maps/search/?api=1&query='+r.lat+','+r.lng:mapUrl(r.store),where:'דווח '+ago(r.at)+(r.km!=null?' · '+r.km+' ק״מ':''),local:true})});
+  ((cur.prices&&cur.prices.offers)||[]).forEach(function(o){all.push({store:o.store,price:o.price,url:o.url,where:F('online')})});
+  (cur.reports||[]).forEach(function(r){all.push({store:r.store,price:r.price,url:r.lat!=null?'https://www.google.com/maps/search/?api=1&query='+r.lat+','+r.lng:mapUrl(r.store),where:ago(r.at)+(r.km!=null?' · '+F('km',r.km):''),local:true})});
   all.sort(function(a,b){return a.price-b.price});
   return all[0]||null;
 }
@@ -288,25 +425,26 @@ function draw(){
   var speakBtn='<button class="lk" id="say">🔊 הקרא</button>';
 
   if(simple){
-    h='<div class="row"><h2>'+esc(x.name)+'</h2>'+speakBtn+'</div>';
+    h='<div class="row"><h2>'+esc(x.name)+'</h2>'+speakBtn+'</div>'+fixArea();
     if(b){
       if(cur.seen)h+=verdict(cur.seen,b.price);
-      h+='<div class="bigp">'+money(b.price)+'</div><p class="sub">הכי זול · '+esc(b.store)+' · '+esc(b.where)+'</p>'
+      h+='<div class="bigp">'+money(b.price)+'</div><p class="sub">'+F('cheapestAt',esc(b.store))+' · '+esc(b.where)+'</p>'
         +'<a class="go wide" style="font-size:20px;padding:16px" target="_blank" rel="noopener" href="'+esc(b.url)+'">'+(b.local?'נווט לחנות':'לחנות הכי זולה')+'</a>';
     }
     if(!o)h+=priceArea();
     h+=resumeBtn();
-    $('panel').innerHTML=h;bind();return;
+    $('panel').innerHTML=L(h);bind();return;
   }
 
   h='<div class="row"><h2>'+esc(x.name)+'</h2>'+speakBtn+'</div>';
   if(x.sub)h+='<p class="sub">'+esc(x.sub)+'</p>';
-  h+='<div class="chips">'+(x.cat?'<span class="chip">'+esc(x.cat)+'</span>':'')+(x.conf?'<span class="chip">'+(x.conf>=85?'התאמה מדויקת':x.conf>=60?'זיהוי קרוב':'זיהוי לא בטוח')+' · '+x.conf+'%</span>':'')+'</div>';
+  h+=fixArea();
+  h+='<div class="chips">'+(x.cat?'<span class="chip">'+esc(catName(x.cat))+'</span>':'')+(x.conf?'<span class="chip">'+(x.conf>=85?'התאמה מדויקת':x.conf>=60?'זיהוי קרוב':'זיהוי לא בטוח')+' · '+x.conf+'%</span>':'')+'</div>';
 
   if(b){
     if(cur.seen)h+=verdict(cur.seen,b.price);
     h+='<div class="top"><div><small>המחיר שראית</small><strong>'+(cur.seen?money(cur.seen):'—')+'</strong></div><div class="best"><small>הכי זול שמצאנו</small><strong>'+money(b.price)+'</strong></div></div>';
-    if(cur.seen&&cur.seen>b.price)h+='<p class="sv">אפשר לחסוך '+money(cur.seen-b.price)+' ב'+esc(b.store)+'</p>';
+    if(cur.seen&&cur.seen>b.price)h+='<p class="sv">'+F('save',money(cur.seen-b.price),esc(b.store))+'</p>';
     else if(P&&P.summary_he)h+='<p class="sv">'+esc(P.summary_he)+'</p>';
   }
   h+=seenBox();
@@ -315,7 +453,7 @@ function draw(){
     h+='<h3>👥 מחירים שאנשים דיווחו בחנויות</h3>';
     R.forEach(function(r,k){
       var nav=r.lat!=null?'https://www.google.com/maps/search/?api=1&query='+r.lat+','+r.lng:mapUrl(r.store);
-      h+='<div class="store'+(b&&b.local&&b.price===r.price&&b.store===r.store?' best':'')+'"><div class="n">'+esc(r.store)+'<small>'+ago(r.at)+(r.km!=null?' · '+r.km+' ק״מ ממך':'')+'</small></div><div class="p">'+money(r.price)+'</div>'
+      h+='<div class="store'+(b&&b.local&&b.price===r.price&&b.store===r.store?' best':'')+'"><div class="n">'+esc(r.store)+'<small>'+ago(r.at)+(r.km!=null?' · '+F('kmYou',r.km):'')+'</small></div><div class="p">'+money(r.price)+'</div>'
         +'<a class="lk" target="_blank" rel="noopener" href="'+nav+'">📍 נווט</a></div>';
     });
   }
@@ -326,13 +464,13 @@ function draw(){
       var host='';try{host=new URL(s.url).hostname.replace(/^www\./,'')}catch(e){}
       h+='<div class="store'+(b&&!b.local&&b.url===s.url?' best':'')+'"><div class="n">'+esc(s.store)+'<small>'+esc(s.note||host)+'</small></div><div class="p">'+money(s.price)+'</div>'
         +'<a class="'+(b&&b.url===s.url?'go':'lk')+'" target="_blank" rel="noopener" href="'+esc(s.url)+'">לחנות</a>'
-        +'<a class="lk" target="_blank" rel="noopener" href="'+mapUrl(s.store)+'" aria-label="נווט ל'+esc(s.store)+'">📍</a></div>';
+        +'<a class="lk" target="_blank" rel="noopener" href="'+mapUrl(s.store)+'" aria-label="📍 '+esc(s.store)+'">📍</a></div>';
     });
-    h+='<p class="note">המחירים נמצאו בחיפוש ברשת'+(P.cached?', נבדקו לאחרונה ב-'+new Date(P.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):'')+'. כדאי לוודא באתר החנות לפני קנייה.</p>';
+    h+='<p class=\"note\">'+F('webNote',P.cached?F('checkedAt',new Date(P.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})):'')+'</p>';
   }else h+=priceArea();
   h+=abroadArea();
   h+=resumeBtn();
-  $('panel').innerHTML=h;bind();
+  $('panel').innerHTML=L(h);bind();
 }
 
 // ---------- Ordering from abroad ----------
@@ -347,18 +485,18 @@ function abroadArea(){
   }
   var local=bestOf();
   o.forEach(function(a,k){
-    var parts=['מוצר '+money(a.price_ils)];
-    parts.push(a.shipping_ils==null?'משלוח לא ידוע':a.shipping_ils>0?'משלוח '+money(a.shipping_ils):'משלוח חינם');
-    if(a.vat_ils>0)parts.push('מע״מ '+money(a.vat_ils));
+    var parts=[F('item',money(a.price_ils))];
+    parts.push(a.shipping_ils==null?F('shipUnknown'):a.shipping_ils>0?F('ship',money(a.shipping_ils)):F('shipFree'));
+    if(a.vat_ils>0)parts.push(F('vat',money(a.vat_ils)));
     var cmp='';
-    if(local){var d=Math.round(local.price-a.total_ils);cmp=d>0?'<span style="color:var(--good);font-weight:600">זול ב-'+money(d)+' מהארץ</span>':d<0?'יקר ב-'+money(-d)+' מהארץ':'כמו בארץ'}
+    if(local){var d=Math.round(local.price-a.total_ils);cmp=d>0?'<span style="color:var(--good);font-weight:600">'+F('cheaper',money(d))+'</span>':d<0?F('dearer',money(-d)):F('same')}
     h+='<div class="store'+(k===0?' best':'')+'" style="align-items:flex-start"><div class="n">'+esc(a.site)+'<small style="white-space:normal">'+esc(a.title)+'</small>'
-      +'<small style="white-space:normal">'+parts.join(' + ')+(a.customs_possible?' + מכס אפשרי':'')+'</small>'
+      +'<small style="white-space:normal">'+parts.join(' + ')+(a.customs_possible?' + '+F('customs'):'')+'</small>'
       +(a.delivery||cmp?'<small style="white-space:normal">'+(a.delivery?'⏱ '+esc(a.delivery):'')+(a.delivery&&cmp?' · ':'')+cmp+'</small>':'')+'</div>'
       +'<div style="text-align:center"><div class="p">'+money(a.total_ils)+'</div><small class="sub" style="margin:0;font-size:11px">עד הבית</small></div>'
       +'<a class="'+(k===0?'go':'lk')+'" target="_blank" rel="noopener" href="'+esc(a.url)+'">להזמנה</a></div>';
   });
-  h+='<p class="note">⚠ משלוח מחו״ל לוקח זמן, ובדרך כלל אין אחריות של יבואן רשמי. כדאי לוודא שהמוצר מתאים לישראל (שקע, שפה, תדרים).<br>המחיר עד הבית משוער: מע״מ 18% מעל $'+A.vat_free_usd+', לפי שער '+A.rate.toFixed(2)+' ₪ לדולר.</p>';
+  h+='<p class="note">'+F('abroadNote',A.vat_free_usd,A.rate.toFixed(2))+'</p>';
   return h;
 }
 async function findAbroad(){
@@ -376,8 +514,12 @@ async function findAbroad(){
   if(cur===mine)draw();
 }
 
+function fixArea(){
+  if(!cur.fixing)return '<button class="chip" id="fixBtn" style="margin:2px 0 4px;cursor:pointer">✏️ זה לא המוצר?</button>';
+  return '<div class="fix"><input id="fixIn" value="'+esc(cur.x.name)+'" aria-label="זה לא המוצר?"><button class="go" id="fixGo">עדכן</button></div>';
+}
 function seenBox(){
-  if(cur.sent)return '<div class="seen"><label>✓ תודה! המחיר '+money(cur.seen)+' ב'+esc(cur.store)+' נשמר ויעזור לאחרים</label></div>';
+  if(cur.sent)return '<div class="seen"><label>'+F('thanks',money(cur.seen),esc(cur.store))+'</label></div>';
   return '<div class="seen" style="flex-wrap:wrap"><label for="seenIn" style="flex-basis:100%">כמה זה עולה כאן? שתף ועזור לאחרים לחסוך</label>'
     +'<input id="seenIn" type="number" inputmode="decimal" placeholder="₪" value="'+(cur.seen||'')+'">'
     +'<input id="storeIn" list="stores" placeholder="שם החנות" value="'+esc(cur.store||'')+'" style="flex:1;width:auto;direction:rtl;text-align:right">'
@@ -397,6 +539,9 @@ function resumeBtn(){return stream&&paused?'<button class="lk wide" id="res2">�
 function bind(){
   var f=$('findp');if(f)f.onclick=findPrice;
   var fa=$('findab');if(fa)fa.onclick=findAbroad;
+  var fb=$('fixBtn');if(fb)fb.onclick=function(){cur.fixing=true;draw();var i=$('fixIn');if(i){i.focus();i.select()}};
+  var fg=$('fixGo');if(fg)fg.onclick=fixProduct;
+  var fi=$('fixIn');if(fi)fi.onkeydown=function(e){if(e.key==='Enter')fixProduct()};
   var s=$('say');if(s)s.onclick=speak;
   var r=$('res2');if(r)r.onclick=function(){setPaused(false);idle()};
   var i=$('seenIn');if(i)i.oninput=function(){var n=parseFloat(this.value);cur.seen=n>0?n:null};
@@ -434,7 +579,7 @@ async function share(){
   if(!cur.seen){cur.shareErr='הקלד את המחיר שראית';draw();return}
   if(!st){cur.shareErr='הקלד את שם החנות, כדי שאחרים ידעו איפה';draw();return}
   var c=cur;
-  $('share').textContent='שומר…';
+  $('share').textContent=L('שומר…');
   try{
     var l=await getLoc();
     var res=await fetch(WORKER_URL+'/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({product_key:keyOf(c.x),product_name:c.x.name,price:c.seen,store:st,lat:l&&l.lat,lng:l&&l.lng,device:device()})});
@@ -465,8 +610,8 @@ async function findPrice(){
 function speak(){
   try{
     var x=cur.x,o=cur.prices&&cur.prices.offers&&cur.prices.offers[0];
-    var t=x.name+(o?'. הכי זול: '+Math.round(o.price)+' שקלים ב'+o.store:'');
-    var u=new SpeechSynthesisUtterance(t);u.lang='he-IL';speechSynthesis.cancel();speechSynthesis.speak(u);
+    var t=x.name+(o?'. '+F('say',Math.round(o.price),o.store):'');
+    var u=new SpeechSynthesisUtterance(t);u.lang=SPEECH[lang];speechSynthesis.cancel();speechSynthesis.speak(u);
   }catch(e){}
 }
 
@@ -486,7 +631,7 @@ function idle(msg,detail){
     h+='<h3>סריקות אחרונות</h3><ul class="hist">'+a.map(function(x,i){return '<li data-i="'+i+'"><span>'+esc(x.name||'מוצר')+'</span><span class="sub" style="margin:0">'+(/^\d+$/.test(x.code)?'<span class="code">'+esc(x.code)+'</span>':'📸')+'</span></li>'}).join('')+'</ul>';
   }
   h+=resumeBtn();
-  $('panel').innerHTML=h;
+  $('panel').innerHTML=L(h);
   $('look').onclick=function(){lookup($('manual').value)};
   $('manual').onkeydown=function(e){if(e.key==='Enter')lookup(this.value)};
   var ul=document.querySelector('.hist');
@@ -499,6 +644,58 @@ function idle(msg,detail){
 }
 
 // ---------- Buttons ----------
+// ---------- Language, text size, first-run tour ----------
+function applyLang(){
+  var rtl=lang==='he'||lang==='ar';
+  document.documentElement.lang=lang;document.documentElement.dir=rtl?'rtl':'ltr';
+  $('lang').value=lang;
+  $('title').textContent=L('מחירון חי').replace('מחירון חי',['מחירון חי','Live Prices','Цены онлайн','الأسعار مباشرة'][LI[lang]]);
+  document.title=$('title').textContent;
+  $('simple').textContent=L(simple?'מצב מלא':'מצב פשוט');
+  $('start').textContent='📷 '+L('התחל לסרוק');
+  $('snap').textContent='📸 '+L('זהה עכשיו');
+  $('resume').textContent='▶ '+L('המשך לסרוק');
+  $('auto').textContent=L(auto?'⚡ חי':'✋ ידני');
+  $('picT').textContent=L('תמונה');
+  $('big').setAttribute('aria-label',F('textSize'));
+  if(!stream)status('מוכן לסריקה');
+  if(cur)draw();else idle();
+}
+function setLang(l){lang=l;try{localStorage.setItem('lp_lang',l)}catch(e){}applyLang()}
+$('lang').onchange=function(){setLang(this.value)};
+
+function setBig(on){document.body.classList.toggle('big',on);$('big').setAttribute('aria-pressed',on);try{localStorage.setItem('lp_big',on?'1':'')}catch(e){}}
+$('big').onclick=function(){setBig(!document.body.classList.contains('big'))};
+try{if(localStorage.getItem('lp_big'))setBig(true)}catch(e){}
+
+function tour(step){
+  var el=$('tour');
+  if(!el){el=document.createElement('div');el.id='tour';el.className='tour';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el)}
+  var h;
+  if(step===0){
+    h='<div class="ill">🌐</div><h2>עברית · English · Русский · العربية</h2>'
+      +[['he','עברית'],['en','English'],['ru','Русский'],['ar','العربية']].map(function(x){return '<button class="lk lgb" data-l="'+x[0]+'">'+x[1]+'</button>'}).join('');
+  }else{
+    var icon=['','📷','💰','📍'][step];
+    h='<div class="ill">'+icon+'</div><h2>'+F('t'+step)+'</h2><p>'+F('t'+step+'s')+'</p>'
+      +'<div class="dots">'+[1,2,3].map(function(k){return '<i'+(k===step?' class="on"':'')+'></i>'}).join('')+'</div>'
+      +'<button class="go lgb" id="tnext">'+(step===3?F('go'):F('next'))+'</button>'
+      +(step<3?'<button class="skip" id="tskip">'+F('skip')+'</button>':'');
+  }
+  el.innerHTML=h;
+  el.querySelectorAll('[data-l]').forEach(function(b){b.onclick=function(){setLang(b.getAttribute('data-l'));tour(1)}});
+  var n=$('tnext');if(n)n.onclick=function(){step===3?endTour():tour(step+1)};
+  var k=$('tskip');if(k)k.onclick=endTour;
+}
+function endTour(){var el=$('tour');if(el)el.remove();try{localStorage.setItem('lp_tour','1')}catch(e){}}
+
+// ---------- "Not this product?" ----------
+function fixProduct(){
+  var v=($('fixIn').value||'').trim();if(!v)return;
+  var x=cur.x;x.name=v;x.q=v;x.key=v.toLowerCase();x.code=null;x.conf=0;x.sub='';
+  showProduct(x);
+}
+
 $('start').onclick=start;
 $('stopb').onclick=stop;
 $('snap').onclick=function(){
@@ -506,8 +703,8 @@ $('snap').onclick=function(){
   sentSig=prevSig;lastSendAt=Date.now();recognise(toJpeg(v,v.videoWidth,v.videoHeight),true);
 };
 $('resume').onclick=function(){setPaused(false);idle()};
-$('auto').onclick=function(){auto=!auto;this.setAttribute('aria-pressed',auto);this.textContent=auto?'⚡ חי':'✋ ידני';if(!paused)setPaused(false)};
-$('simple').onclick=function(){simple=!simple;this.setAttribute('aria-pressed',simple);this.textContent=simple?'מצב מלא':'מצב פשוט';if(cur)draw()};
+$('auto').onclick=function(){auto=!auto;this.setAttribute('aria-pressed',auto);this.textContent=L(auto?'⚡ חי':'✋ ידני');if(!paused)setPaused(false)};
+$('simple').onclick=function(){simple=!simple;this.setAttribute('aria-pressed',simple);this.textContent=L(simple?'מצב מלא':'מצב פשוט');if(cur)draw()};
 $('pic').onchange=function(){
   var f=this.files&&this.files[0];if(!f)return;
   var img=new Image(),u=URL.createObjectURL(f);
@@ -515,7 +712,8 @@ $('pic').onchange=function(){
   img.src=u;this.value='';
 };
 document.addEventListener('visibilitychange',function(){if(document.hidden&&stream)stop()});
-idle();
+applyLang();
+try{if(!localStorage.getItem('lp_tour'))tour(0)}catch(e){}
 </script>
 </body>
 </html>
