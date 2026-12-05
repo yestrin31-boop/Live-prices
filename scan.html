@@ -188,6 +188,10 @@ async function recognise(b64){
     var res=await fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,media_type:'image/jpeg'})});
     var r=await res.json();
     if(!res.ok)throw new Error(r.error||res.status);
+    if(!r.found&&r.error){
+      $('out').innerHTML='<div class="card"><h2>תקלה בקריאת התשובה</h2><p class="mute">נסה שוב. אם זה חוזר, צלם את המסך הזה.</p><p class="mute code" style="font-size:11px">'+esc(r.raw||r.error)+'</p></div>';
+      return;
+    }
     if(!r.found){
       $('out').innerHTML='<div class="card"><h2>לא זיהיתי מוצר</h2><p class="mute">נסה להתקרב, שהמוצר ימלא את רוב התמונה ושהלוגו או התווית ייראו.</p></div>';
       return;
