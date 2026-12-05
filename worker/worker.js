@@ -146,6 +146,82 @@ async function findPrices(env, request, origin, ctx) {
   return json(result, 200, origin);
 }
 
+// ---------- Prices reported by users (shops with no online prices: kiosks, boutiques, local stores) ----------
+// Needs a Cloudflare D1 database bound to this Worker as DB. The table is created automatically.
+const REPORT_DAYS = 30;
+
+async function ensureTable(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_key TEXT NOT NULL,
+    product_name TEXT,
+    price REAL NOT NULL,
+    store TEXT NOT NULL,
+    lat REAL, lng REAL,
+    device TEXT,
+    created_at INTEGER NOT NULL)`).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS reports_key ON reports (product_key, created_at)').run();
+}
+
+const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+
+function km(aLat, aLng, bLat, bLng) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+async function addReport(env, request, origin) {
+  if (!env.DB) return json({ error: 'db missing' }, 501, origin);
+  let b;
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const key = clean(b.product_key, 120).toLowerCase();
+  const price = num(b.price);
+  const store = clean(b.store, 60);
+  const device = clean(b.device, 40);
+  let lat = num(b.lat), lng = num(b.lng);
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) { lat = null; lng = null; }
+  if (!key || !store || !(price > 0 && price < 200000)) return json({ error: 'missing fields' }, 400, origin);
+
+  await ensureTable(env.DB);
+  // Simple abuse guard: at most 40 reports per device per hour.
+  const hourAgo = Date.now() - 3600_000;
+  const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE device = ? AND created_at > ?').bind(device, hourAgo).first();
+  if (n >= 40) return json({ error: 'too many reports' }, 429, origin);
+
+  await env.DB.prepare('INSERT INTO reports (product_key, product_name, price, store, lat, lng, device, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(key, clean(b.product_name, 120), price, store, lat, lng, device, Date.now()).run();
+  return json({ ok: true }, 200, origin);
+}
+
+async function listReports(env, request, origin) {
+  if (!env.DB) return json({ error: 'db missing', reports: [] }, 200, origin);
+  let b;
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const key = clean(b.product_key, 120).toLowerCase();
+  if (!key) return json({ reports: [] }, 200, origin);
+  const lat = num(b.lat), lng = num(b.lng);
+
+  await ensureTable(env.DB);
+  const since = Date.now() - REPORT_DAYS * 86400_000;
+  const { results } = await env.DB.prepare(
+    'SELECT store, price, lat, lng, created_at FROM reports WHERE product_key = ? AND created_at > ? ORDER BY created_at DESC LIMIT 200'
+  ).bind(key, since).all();
+
+  // Keep the newest report per store, then cheapest first.
+  const seen = new Map();
+  for (const r of results) {
+    const k = r.store.toLowerCase() + '|' + (r.lat === null ? '' : r.lat.toFixed(3) + ',' + r.lng.toFixed(3));
+    if (!seen.has(k)) seen.set(k, r);
+  }
+  const reports = [...seen.values()].map(r => ({
+    store: r.store, price: r.price, lat: r.lat, lng: r.lng, at: r.created_at,
+    km: lat !== null && lng !== null && r.lat !== null ? Math.round(km(lat, lng, r.lat, r.lng) * 10) / 10 : null,
+  })).sort((a, c) => a.price - c.price).slice(0, 20);
+  return json({ reports }, 200, origin);
+}
+
 function cors(origin) {
   const ok = ALLOWED_ORIGINS.includes(origin);
   return {
@@ -174,6 +250,8 @@ export default {
 
     const path = new URL(request.url).pathname;
     if (path === '/price') return findPrices(env, request, origin, ctx);
+    if (path === '/report') return addReport(env, request, origin);
+    if (path === '/reports') return listReports(env, request, origin);
     return recognise(env, request, origin);
   },
 };
