@@ -8,19 +8,28 @@ const ALLOWED_ORIGINS = [
 const MODEL = 'claude-haiku-5-5';
 const MAX_IMAGE_BYTES = 4_000_000; // ~3 MB image after base64
 
-const PROMPT = `You identify retail products from a single photo taken in a store in Israel.
-Return ONLY a JSON object, no other text, with these keys:
-{
-  "found": true or false,          // false if no clear product is visible
-  "name_he": "short product name in Hebrew",
-  "name_en": "short product name in English",
-  "brand": "brand or empty string",
-  "model": "model, size or volume if visible, else empty string",
-  "category": "one of: electronics, appliance, perfume, cosmetics, food, drink, clothing, shoes, home, toys, other",
-  "confidence": number from 0 to 1,
-  "search_query": "best query to search this exact product's price online"
+const PROMPT = `You identify retail products from a single photo taken in a store or at home in Israel.
+Answer with ONLY one JSON object and nothing else. No comments, no markdown.
+Keys:
+found: true if any product or object is visible, false only if the photo is empty or completely unclear.
+name_he: short product name in Hebrew.
+name_en: short product name in English.
+brand: brand name, or "" if unknown.
+model: model, size or volume if visible, or "".
+category: one of electronics, appliance, perfume, cosmetics, food, drink, clothing, shoes, home, toys, other.
+confidence: number from 0 to 1.
+search_query: best query to search this product's price online.
+Read any visible text, logos and labels. If you are not sure of the exact product, still give your best guess with a lower confidence. Do not invent a model number you cannot see.`;
+
+// Pull the first JSON object out of the model's answer, tolerating code fences and comments.
+function readJson(text) {
+  const start = text.indexOf('{'), end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  const body = text.slice(start, end + 1);
+  try { return JSON.parse(body); } catch {}
+  try { return JSON.parse(body.replace(/\/\/[^\n"]*$/gm, '').replace(/,\s*([}\]])/g, '$1')); } catch {}
+  return null;
 }
-Read any visible text, logos and labels. Do not invent a model number you cannot see.`;
 
 function cors(origin) {
   const ok = ALLOWED_ORIGINS.includes(origin);
@@ -85,11 +94,8 @@ export default {
 
     const data = await res.json();
     const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-    const match = text.match(/\{[\s\S]*\}/);
-    try {
-      return json(JSON.parse(match ? match[0] : text), 200, origin);
-    } catch {
-      return json({ found: false, error: 'could not read result' }, 200, origin);
-    }
+    const parsed = readJson(text);
+    if (parsed) return json(parsed, 200, origin);
+    return json({ found: false, error: 'could not read result', raw: text.slice(0, 300) }, 200, origin);
   },
 };
