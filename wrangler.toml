@@ -1,0 +1,16 @@
+# Cloudflare Worker settings. GitHub deploys this automatically on every change to worker/.
+name = "live-prices"
+main = "worker/worker.js"
+compatibility_date = "2025-09-01"
+account_id = "3eed910c3d6914ce639a234d31ce6d3a"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "live-prices-db"
+database_id = "9950833f-e39e-4e4f-be95-57a20d58b59d"
+
+# The secret ANTHROPIC_API_KEY is stored in Cloudflare and is kept on every deploy.
