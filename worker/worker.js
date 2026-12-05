@@ -7,6 +7,7 @@ const ALLOWED_ORIGINS = [
 ];
 const MODEL = 'claude-haiku-5-5';
 const MAX_IMAGE_BYTES = 4_000_000; // ~3 MB image after base64
+const PRICE_CACHE_SECONDS = 6 * 60 * 60; // reuse a price answer for 6 hours to save money
 
 const PROMPT = `You identify retail products from a single photo taken in a store or at home in Israel.
 Answer with ONLY one JSON object and nothing else. No comments, no markdown.
@@ -31,6 +32,120 @@ function readJson(text) {
   return null;
 }
 
+const PRICE_PROMPT = (q) => `Find where to buy this product in Israel right now and at what price: "${q}".
+Search Israeli price comparison sites (such as zap.co.il) and Israeli online stores. Prices must be in Israeli shekels (ILS) and for the same product (same model and size when given).
+Then answer with ONLY one JSON object, no comments, no markdown:
+{"product": "the product name you priced", "offers": [{"store": "store name", "price": 123.9, "url": "https://...", "note": "short note or empty"}], "summary_he": "one short Hebrew sentence about the cheapest option"}
+List up to 5 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If you found no reliable price, return an empty offers list.`;
+
+async function callClaude(env, body) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch {}
+  return { ok: res.ok, status: res.status, data, text };
+}
+
+function textOf(data) {
+  return ((data && data.content) || []).filter(b => b.type === 'text').map(b => b.text).join('');
+}
+
+async function recognise(env, request, origin) {
+  let image, mediaType;
+  try {
+    const body = await request.json();
+    image = String(body.image || '');
+    mediaType = body.media_type === 'image/png' ? 'image/png' : 'image/jpeg';
+  } catch {
+    return json({ error: 'bad request' }, 400, origin);
+  }
+  if (!image || image.length > MAX_IMAGE_BYTES) return json({ error: 'image missing or too large' }, 400, origin);
+
+  const r = await callClaude(env, {
+    model: MODEL,
+    max_tokens: 400,
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+        { type: 'text', text: PROMPT },
+      ],
+    }],
+  });
+  if (!r.ok) return json({ error: 'recognition failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
+
+  const text = textOf(r.data);
+  const parsed = readJson(text);
+  if (parsed) return json(parsed, 200, origin);
+  return json({ found: false, error: 'could not read result', raw: text.slice(0, 300) }, 200, origin);
+}
+
+async function findPrices(env, request, origin, ctx) {
+  let q;
+  try {
+    const body = await request.json();
+    q = String(body.query || '').trim().slice(0, 200);
+  } catch {
+    return json({ error: 'bad request' }, 400, origin);
+  }
+  if (!q) return json({ error: 'query missing' }, 400, origin);
+
+  // Same product asked again within a few hours: answer from cache, no new cost.
+  const cache = caches.default;
+  const key = new Request('https://cache.live-prices/price?q=' + encodeURIComponent(q.toLowerCase()));
+  const hit = await cache.match(key);
+  if (hit) {
+    const cached = await hit.json();
+    return json({ ...cached, cached: true }, 200, origin);
+  }
+
+  const tool = {
+    type: 'web_search_20250305',
+    name: 'web_search',
+    max_uses: 3,
+    user_location: { type: 'approximate', country: 'IL', timezone: 'Asia/Jerusalem' },
+  };
+  const messages = [{ role: 'user', content: PRICE_PROMPT(q) }];
+  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 1200, tools: [t], messages });
+
+  let r = await ask(tool);
+  // Some models need web search called directly; retry once with that setting.
+  if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) {
+    tool.allowed_callers = ['direct'];
+    r = await ask(tool);
+  }
+  // Long searches can pause; let it continue up to twice.
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+    messages.push({ role: 'assistant', content: r.data.content });
+    r = await ask(tool);
+  }
+  if (!r.ok) return json({ error: 'price search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
+
+  const parsed = readJson(textOf(r.data));
+  if (!parsed) return json({ offers: [], error: 'could not read result' }, 200, origin);
+
+  const offers = (Array.isArray(parsed.offers) ? parsed.offers : [])
+    .map(o => ({ store: String(o.store || ''), price: Number(o.price), url: String(o.url || ''), note: String(o.note || '') }))
+    .filter(o => o.store && o.price > 0 && /^https?:\/\//.test(o.url))
+    .sort((a, b) => a.price - b.price)
+    .slice(0, 5);
+  const result = { product: String(parsed.product || q), offers, summary_he: String(parsed.summary_he || ''), checked_at: new Date().toISOString() };
+
+  if (offers.length) {
+    const store = new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } });
+    ctx.waitUntil(cache.put(key, store));
+  }
+  return json(result, 200, origin);
+}
+
 function cors(origin) {
   const ok = ALLOWED_ORIGINS.includes(origin);
   return {
@@ -49,7 +164,7 @@ function json(body, status, origin) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
 
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(origin) });
@@ -57,45 +172,8 @@ export default {
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: 'origin not allowed' }, 403, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
-    let image, mediaType;
-    try {
-      const body = await request.json();
-      image = String(body.image || '');
-      mediaType = body.media_type === 'image/png' ? 'image/png' : 'image/jpeg';
-    } catch {
-      return json({ error: 'bad request' }, 400, origin);
-    }
-    if (!image || image.length > MAX_IMAGE_BYTES) return json({ error: 'image missing or too large' }, 400, origin);
-
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 400,
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
-            { type: 'text', text: PROMPT },
-          ],
-        }],
-      }),
-    });
-
-    if (!res.ok) {
-      const detail = await res.text();
-      return json({ error: 'recognition failed', status: res.status, detail: detail.slice(0, 300) }, 502, origin);
-    }
-
-    const data = await res.json();
-    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-    const parsed = readJson(text);
-    if (parsed) return json(parsed, 200, origin);
-    return json({ found: false, error: 'could not read result', raw: text.slice(0, 300) }, 200, origin);
+    const path = new URL(request.url).pathname;
+    if (path === '/price') return findPrices(env, request, origin, ctx);
+    return recognise(env, request, origin);
   },
 };

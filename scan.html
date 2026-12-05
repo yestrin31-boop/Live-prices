@@ -47,6 +47,12 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
 .cam.on .top{display:flex}
 .top button{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:999px;padding:6px 12px;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
 .top button[aria-pressed="true"]{background:var(--brand)}
+.offer{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.offer .n{flex:1;font-size:15px}.offer .n small{display:block;color:var(--mute);font-size:12px}
+.offer .p{font-weight:800;font-size:17px}
+.offer.best .p{color:var(--good)}
+.offer a{font-size:13px;font-weight:600;padding:7px 12px;border-radius:10px;text-decoration:none;background:var(--chip);color:var(--ink)}
+.offer.best a{background:var(--brand);color:#fff}
 .sk{height:14px;border-radius:6px;background:var(--chip);margin:8px 0}
 </style>
 </head>
@@ -187,7 +193,7 @@ async function lookup(code){
     h+='<h2>ברקוד נסרק</h2><p class="mute"><span class="code">'+esc(code)+'</span></p>'
       +'<p class="mute">עדיין אין לנו שם למוצר הזה. בשלב הבא נחבר מאגר מוצרים גדול יותר.</p>';
   }
-  h+='<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
+  h+=priceBox(name||code)+'</div>';
   $('out').innerHTML=h;
   $('live').textContent=name?'✓ '+name:'ברקוד '+code;
   save({code:code,name:name||'',t:Date.now()});
@@ -242,7 +248,7 @@ async function recognise(b64,live){
       +'<p class="mute">'+esc([r.brand,r.model].filter(Boolean).join(' · '))+'</p>'
       +'<span class="pill">'+esc(CAT[r.category]||r.category||'')+'</span> <span class="pill">ביטחון '+conf+'%</span>'
       +(conf<60?'<p class="mute">הזיהוי לא בטוח. נסה תמונה קרובה יותר של התווית.</p>':'')
-      +'<p class="mute" style="margin-top:10px">💰 השוואת מחירים תגיע בשלב הבא.</p></div>';
+      +priceBox(r.search_query||[r.brand,r.model,r.name_en].filter(Boolean).join(' ')||r.name_he)+'</div>';
     $('live').textContent='✓ '+(r.name_he||r.name_en)+(r.brand?' · '+r.brand:'');
     if(live&&navigator.vibrate)navigator.vibrate(40);
     save({code:'p'+Date.now(),name:r.name_he||r.name_en||'',t:Date.now(),q:r.search_query||''});
@@ -262,6 +268,39 @@ $('pic').onchange=function(){
   img.onload=function(){var b=toJpeg(img,img.naturalWidth,img.naturalHeight);URL.revokeObjectURL(u);recognise(b)};
   img.src=u;this.value='';
 };
+
+// ---- Price search ----
+function priceBox(q){
+  return '<div class="pricebox" style="margin-top:12px"><button class="btn go" style="width:100%" data-q="'+esc(q)+'">💰 מצא את המחיר הכי זול</button></div>';
+}
+function money(n){return '₪'+Number(n).toLocaleString('he-IL',{maximumFractionDigits:2})}
+async function findPrice(btn){
+  var box=btn.parentNode,q=btn.getAttribute('data-q');
+  // Pause live recognition so the price result isn't replaced while reading it.
+  if(auto&&stream){auto=false;var ab=$('auto');ab.setAttribute('aria-pressed','false');ab.textContent='⏸ ידני'}
+  box.innerHTML='<p class="mute">🔎 מחפש מחירים בחנויות… (עד חצי דקה)</p><div class="sk"></div><div class="sk" style="width:70%"></div>';
+  try{
+    var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
+    var r=await res.json();
+    if(!res.ok)throw new Error(r.error||res.status);
+    if(!r.offers||!r.offers.length){
+      box.innerHTML='<p class="mute">לא מצאתי מחיר אמין למוצר הזה. נסה לצלם קרוב יותר, כך שהדגם ייראה.</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
+      return;
+    }
+    var h='<h3 style="margin-top:4px">איפה הכי זול</h3>';
+    if(r.summary_he)h+='<p class="mute" style="color:var(--good);font-weight:600">'+esc(r.summary_he)+'</p>';
+    r.offers.forEach(function(o,k){
+      var host='';try{host=new URL(o.url).hostname.replace(/^www\./,'')}catch(e){}
+      h+='<div class="offer'+(k===0?' best':'')+'"><div class="n">'+esc(o.store)+'<small>'+esc(o.note||host)+'</small></div><div class="p">'+money(o.price)+'</div><a target="_blank" rel="noopener" href="'+esc(o.url)+'">לחנות</a></div>';
+    });
+    if(r.offers.length>1)h+='<p class="mute">הפרש בין הזול ליקר: '+money(r.offers[r.offers.length-1].price-r.offers[0].price)+'</p>';
+    h+='<p class="mute" style="font-size:12px">המחירים נמצאו בחיפוש ברשת'+(r.cached?' (נבדק לאחרונה ב-'+new Date(r.checked_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+')':'')+'. כדאי לוודא באתר החנות לפני קנייה.</p>';
+    box.innerHTML=h;
+  }catch(e){
+    box.innerHTML='<p class="mute">החיפוש נכשל. בדוק חיבור ונסה שוב.</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
+  }
+}
+$('out').onclick=function(e){var b=e.target.closest('button[data-q]');if(b)findPrice(b)};
 
 $('start').onclick=start;
 $('stopb').onclick=stop;
