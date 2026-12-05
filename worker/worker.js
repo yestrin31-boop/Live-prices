@@ -33,7 +33,7 @@ function readJson(text) {
 }
 
 const PRICE_PROMPT = (q) => `Find where to buy this product in Israel right now and at what price: "${q}".
-Search Israeli price comparison sites (such as zap.co.il) and Israeli online stores. Prices must be in Israeli shekels (ILS) and for the same product (same model and size when given).
+Search Israeli price comparison sites (such as zap.co.il) and Israeli online stores (such as ksp.co.il, ivory.co.il, bug.co.il, lastprice.co.il, shufersal.co.il, super-pharm.co.il). Try a Hebrew search query as well as an English one. Prices must be in Israeli shekels (ILS) and for the same product, or the closest matching model if the exact one is not sold in Israel (say so in the note).
 Then answer with ONLY one JSON object, no comments, no markdown:
 {"product": "the product name you priced", "offers": [{"store": "store name", "price": 123.9, "url": "https://...", "note": "short note or empty"}], "summary_he": "one short Hebrew sentence about the cheapest option"}
 List up to 5 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If you found no reliable price, return an empty offers list.`;
@@ -110,7 +110,7 @@ async function findPrices(env, request, origin, ctx) {
   const tool = {
     type: 'web_search_20250305',
     name: 'web_search',
-    max_uses: 3,
+    max_uses: 4,
     // No user_location: the API does not support country IL. The prompt asks for Israeli prices instead.
   };
   const messages = [{ role: 'user', content: PRICE_PROMPT(q) }];
@@ -130,7 +130,7 @@ async function findPrices(env, request, origin, ctx) {
   if (!r.ok) return json({ error: 'price search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
 
   const parsed = readJson(textOf(r.data));
-  if (!parsed) return json({ offers: [], error: 'could not read result' }, 200, origin);
+  if (!parsed) return json({ offers: [], error: 'could not read result', raw: textOf(r.data).slice(-300) }, 200, origin);
 
   const offers = (Array.isArray(parsed.offers) ? parsed.offers : [])
     .map(o => ({ store: String(o.store || ''), price: Number(o.price), url: String(o.url || ''), note: String(o.note || '') }))

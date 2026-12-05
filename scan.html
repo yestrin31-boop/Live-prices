@@ -65,6 +65,7 @@ h3{font-size:14px;color:var(--mute);margin:18px 0 6px}
   <div class="st" id="st" hidden></div>
   <button class="big" id="start">📷 התחל לסרוק</button>
   <button class="snap" id="snap" hidden>📸 זהה עכשיו</button>
+  <button class="snap" id="resume" hidden>▶ המשך לסרוק</button>
   <div class="live" id="live" aria-live="polite"></div>
   <div class="top"><button id="auto" aria-pressed="true">⚡ חי</button><button id="stopb" aria-label="סגור מצלמה">✕</button></div>
 </div>
@@ -92,7 +93,7 @@ var WORKER_URL='https://live-prices.yestrin31.workers.dev';
 var $=function(x){return document.getElementById(x)};
 var v=$('v'),stream=null,det=null,busy=false,last='',lastAt=0,timer=null;
 // Live mode: send a frame for recognition only when the camera holds still on something new.
-var auto=true,priceBusy=false,prevSig=null,sentSig=null,stableSince=0,inflight=false,lastSendAt=0,lastBarAt=0,sends=[];
+var auto=true,priceBusy=false,paused=false,prevSig=null,sentSig=null,stableSince=0,inflight=false,lastSendAt=0,lastBarAt=0,sends=[];
 var STILL=10,NEW_SCENE=18,HOLD_MS=700,MAX_PER_MIN=12;
 var mc=document.createElement('canvas');mc.width=32;mc.height=24;var mx=mc.getContext('2d',{willReadFrequently:true});
 var FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
@@ -116,7 +117,7 @@ async function start(){
   }
   v.srcObject=stream;await v.play();
   $('cam').classList.add('on');$('start').hidden=true;$('snap').hidden=false;status(det?'מעבירים על מוצרים ועוצרים רגע על כל אחד':'עוצרים רגע על כל מוצר');
-  $('live').textContent='';prevSig=sentSig=null;stableSince=Date.now();
+  $('live').textContent='';prevSig=sentSig=null;stableSince=Date.now();paused=false;$('resume').hidden=true;
   loop();
 }
 
@@ -140,7 +141,7 @@ async function loop(){
   if(!busy&&v.readyState>=2){
     busy=true;
     var now=Date.now();
-    if(det){
+    if(det&&!paused){
       try{
         var r=await det.detect(v);
         if(r.length){
@@ -156,7 +157,7 @@ async function loop(){
     try{
       var g=sig(),m=diff(g,prevSig);prevSig=g;
       if(m>STILL)stableSince=now;
-      else if(auto&&!inflight&&!priceBusy&&now-stableSince>HOLD_MS&&now-lastBarAt>2500&&now-lastSendAt>1500
+      else if(auto&&!paused&&!inflight&&!priceBusy&&now-stableSince>HOLD_MS&&now-lastBarAt>2500&&now-lastSendAt>1500
         &&mean(g)>20&&diff(g,sentSig)>NEW_SCENE){
         sends=sends.filter(function(t){return now-t<60000});
         if(sends.length>=MAX_PER_MIN){status('הגעת למגבלת זיהויים לדקה, ממשיך עוד רגע');}
@@ -277,14 +278,14 @@ function money(n){return '₪'+Number(n).toLocaleString('he-IL',{maximumFraction
 async function findPrice(btn){
   var box=btn.parentNode,q=btn.getAttribute('data-q');
   // Hold live recognition only while this price search runs, then carry on by itself.
-  priceBusy=true;
+  priceBusy=true;pause(true);
   box.innerHTML='<p class="mute">🔎 מחפש מחירים בחנויות… (עד חצי דקה)</p><div class="sk"></div><div class="sk" style="width:70%"></div>';
   try{
     var res=await fetch(WORKER_URL+'/price',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
     var r=await res.json();
     if(!res.ok)throw new Error((r.error||res.status)+(r.status?' '+r.status:'')+(r.detail?' · '+r.detail:''));
     if(!r.offers||!r.offers.length){
-      box.innerHTML='<p class="mute">לא מצאתי מחיר אמין למוצר הזה. נסה לצלם קרוב יותר, כך שהדגם ייראה.</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
+      box.innerHTML='<p class="mute">לא מצאתי מחיר אמין למוצר הזה. נסה לצלם קרוב יותר, כך שהדגם ייראה.</p>'+(r.summary_he?'<p class="mute">'+esc(r.summary_he)+'</p>':'')+'<p class="mute code" style="font-size:11px;direction:ltr;text-align:left">חיפוש: '+esc(q)+(r.raw?' · '+esc(r.raw):'')+'</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
       return;
     }
     var h='<h3 style="margin-top:4px">איפה הכי זול</h3>';
@@ -299,9 +300,19 @@ async function findPrice(btn){
     if(navigator.vibrate)navigator.vibrate([40,60,40]);
   }catch(e){
     box.innerHTML='<p class="mute">החיפוש נכשל.</p><p class="mute code" style="font-size:11px;direction:ltr;text-align:left;word-break:break-all">'+esc(e&&e.message)+'</p><button class="btn" data-q="'+esc(q)+'">נסה שוב</button>';
-  }finally{priceBusy=false;sentSig=prevSig;lastSendAt=Date.now()}
+  }finally{priceBusy=false}
 }
 $('out').onclick=function(e){var b=e.target.closest('button[data-q]');if(b)findPrice(b)};
+
+// Freeze scanning while the person checks a product's price, until they tap "continue".
+function pause(on){
+  paused=on;
+  if(!stream)return;
+  $('resume').hidden=!on;$('snap').hidden=on;
+  status(on?'⏸ הסריקה מושהית':'מעבירים על מוצרים ועוצרים רגע על כל אחד');
+  if(!on){sentSig=prevSig;lastSendAt=Date.now();lastBarAt=Date.now();last='';$('live').textContent=''}
+}
+$('resume').onclick=function(){pause(false)};
 
 $('start').onclick=start;
 $('stopb').onclick=stop;
