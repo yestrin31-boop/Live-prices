@@ -129,15 +129,26 @@ async function findPrices(env, request, origin, ctx) {
   }
   if (!r.ok) return json({ error: 'price search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin);
 
-  const parsed = readJson(textOf(r.data));
-  if (!parsed) return json({ offers: [], error: 'could not read result', raw: textOf(r.data).slice(-300) }, 200, origin);
+  const answer = textOf(r.data);
+  const searches = ((r.data && r.data.content) || []).filter(b => b.type === 'server_tool_use').length;
+  const parsed = readJson(answer);
+  if (!parsed) return json({ offers: [], error: 'could not read result', raw: `searches ${searches} · ` + answer.slice(-300) }, 200, origin);
 
-  const offers = (Array.isArray(parsed.offers) ? parsed.offers : [])
-    .map(o => ({ store: String(o.store || ''), price: Number(o.price), url: String(o.url || ''), note: String(o.note || '') }))
-    .filter(o => o.store && o.price > 0 && /^https?:\/\//.test(o.url))
+  // Accept prices written as text ("₪1,299.90") and offers without a link (fall back to a web search for the store).
+  const toPrice = (v) => { const x = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(x) ? x : 0; };
+  const rawOffers = Array.isArray(parsed.offers) ? parsed.offers : [];
+  const offers = rawOffers
+    .map(o => {
+      const store = String(o.store || '');
+      let url = String(o.url || '');
+      if (!/^https?:\/\//.test(url)) url = 'https://www.google.com/search?q=' + encodeURIComponent(store + ' ' + q);
+      return { store, price: toPrice(o.price), url, note: String(o.note || '') };
+    })
+    .filter(o => o.store && o.price > 0)
     .sort((a, b) => a.price - b.price)
     .slice(0, 5);
   const result = { product: String(parsed.product || q), offers, summary_he: String(parsed.summary_he || ''), checked_at: new Date().toISOString() };
+  if (!offers.length) result.raw = `searches ${searches} · offers ${rawOffers.length} · ` + answer.slice(-250);
 
   if (offers.length) {
     const store = new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } });
