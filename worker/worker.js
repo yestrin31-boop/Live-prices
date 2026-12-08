@@ -413,7 +413,7 @@ function json(body, status, origin) {
 
 // ---------- Chipi app: general AI endpoint ----------
 // The Chipi page sends its own prompt (and sometimes a photo) and gets the JSON answer back.
-const CHIPI_MODEL = 'claude-sonnet-5-5';
+const CHIPI_MODEL = 'claude-haiku-5-5'; // fast and cheap; 'claude-sonnet-5-5' is slower but more thorough
 const CHIPI_DAILY_IP = 60; // AI answers per internet connection per day
 
 async function chipiQuota(env, request) {
@@ -439,16 +439,27 @@ async function chipiIdentify(env, request, origin) {
   }
   if (!prompt) return json({ error: 'prompt missing' }, 400, origin);
   if (image.length > MAX_IMAGE_BYTES) return json({ error: 'image too large' }, 413, origin);
+  // Same text search again within a few hours: answer from cache, instantly and for free.
+  let cacheKey = null;
+  if (!image) {
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(prompt)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    cacheKey = new Request('https://cache.chipi/identify/' + hash);
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return json(await hit.json(), 200, origin);
+  }
   const q = await chipiQuota(env, request);
   if (!q.ok) return json({ error: 'limit' }, 429, origin);
 
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
   content.push({ type: 'text', text: prompt });
-  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 4000, messages: [{ role: 'user', content }] });
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] });
   if (!r.ok) return json({ error: 'ai failed', status: r.status }, 502, origin);
   const parsed = readJson(textOf(r.data));
   if (!parsed) return json({ error: 'could not read result' }, 502, origin);
+  if (cacheKey && parsed.name) {
+    try { await caches.default.put(cacheKey, new Response(JSON.stringify(parsed), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + PRICE_CACHE_SECONDS } })); } catch {}
+  }
   return json(parsed, 200, origin);
 }
 
