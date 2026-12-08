@@ -618,7 +618,7 @@ async function checkPage(o, q, he) {
     const finalUrl = r.url || o.url;
     // Sent back to the home page: the product page is gone.
     try { if (new URL(finalUrl).pathname.replace(/\//g, '') === '' && new URL(o.url).pathname.length > 2) { res.status = 'gone'; return res; } } catch {}
-    const html = (await r.text()).slice(0, 2_000_000);
+    const html = (await r.text()).slice(0, 900_000);
     const p = readPagePrice(html);
     res.page_name = p.name || p.title;
     let lvl = false;
@@ -662,7 +662,7 @@ async function chipiLive(env, request, origin, ctx) {
 
   const key = new Request('https://cache.chipi/live5/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
-  if (hit) { const c = await hit.json(); await addBranches(env, ctx, c.verified || [], lat, lng); return json({ ...c, cached: true }, 200, origin); }
+  if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
   if (env.DB) {
     await ensureUsage(env.DB);
@@ -706,7 +706,7 @@ async function chipiLive(env, request, origin, ctx) {
 
   const result = { q: query, verified, unverified, abroad: ab && !ab.error ? ab.offers : [], usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
   const toCache = JSON.stringify(result);
-  await addBranches(env, ctx, verified, lat, lng);
+  try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(toCache, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
   return json(result, 200, origin);
 }
@@ -757,16 +757,19 @@ function namesOf(o) {
 const wordRe = (a) => new RegExp('(^|[^a-z0-9א-ת])' + reEsc(a) + '($|[^a-z0-9א-ת])', 'i');
 
 async function overpass(q) {
+  let done = false;
   const ask = (url, wait) => new Promise((resolve, reject) => setTimeout(async () => {
+    if (done) return reject(new Error('not needed'));
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(16000) });
       if (!r.ok) return reject(new Error(String(r.status)));
       const j = await r.json();
       if (!Array.isArray(j.elements)) return reject(new Error('bad'));
+      done = true;
       resolve(j.elements);
     } catch (e) { reject(e); }
   }, wait));
-  try { return await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 400, 1500, 3000][i]))); } catch { return []; }
+  try { return await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 2500, 6000, 10000][i]))); } catch { return []; }
 }
 async function geocode(addr) {
   try {
@@ -801,11 +804,12 @@ async function addBranches(env, ctx, offers, lat, lng) {
     const a = `(around:40000,${me[0]},${me[1]})`;
     return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`);
   })() : Promise.resolve([]);
-  const listP = Promise.all(offers.slice(0, 6).map(o => storeBranches(env, ctx, o).catch(() => [])));
+  const listP = Promise.all(offers.map((o, i) => i < 4 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
   const [els, lists] = await Promise.all([osmP, listP]);
   const jobs = [];
   offers.forEach((o, i) => {
     const res = [];
+    const geoOk = i < 6;
     const al = namesOf(o).map(wordRe);
     (els || []).forEach(e => {
       const t = e.tags || {}, la = e.lat || (e.center || {}).lat, lo = e.lon || (e.center || {}).lon;
@@ -823,8 +827,8 @@ async function addBranches(env, ctx, offers, lat, lng) {
     const seen = new Set();
     o.branches = res.filter(b => { const k = (b.address || b.name).replace(/\s/g, ''); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
     const best = o.branches[0];
-    if (best && best.src === 'map' && !best.address) jobs.push(reverse(best.lat, best.lon).then(a => { best.address = a; }));
-    if (best && best.src === 'site' && best.address) jobs.push(geocode(best.address).then(ll => { if (ll) { best.lat = ll[0]; best.lon = ll[1]; if (me) { best.km = km(me[0], me[1], ll[0], ll[1]); best.approx = false; } } }));
+    if (geoOk && best && best.src === 'map' && !best.address) jobs.push(reverse(best.lat, best.lon).then(a => { best.address = a; }));
+    if (geoOk && best && best.src === 'site' && best.address) jobs.push(geocode(best.address).then(ll => { if (ll) { best.lat = ll[0]; best.lon = ll[1]; if (me) { best.km = km(me[0], me[1], ll[0], ll[1]); best.approx = false; } } }));
   });
   // Nominatim allows about one request a second: space them out.
   for (let i = 0; i < jobs.length; i++) { await jobs[i]; }
