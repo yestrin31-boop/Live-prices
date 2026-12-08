@@ -483,13 +483,13 @@ Search in Hebrew and in English. You may use price-comparison sites such as zap.
 I need the PRODUCT PAGE of this product on each store's own website: the page of this one product with its price and a buy button.
 Never give a search-results page, a category page, Google, Facebook, Instagram or zap.co.il.
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
-{"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9,"branches":[{"name":"short branch name","address":"street and number, city"}]}]}
-Up to 8 offers, from different stores. "branches": the store's physical shops in Israel (from its branches or contact page), up to 12, written in Hebrew; [] if it sells online only or you did not see them. Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
+{"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9}]}
+Up to 8 offers, from different stores. Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
 async function searchJson(env, prompt, maxUses) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
-  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 4000, tools: [tool], messages });
+  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 2500, tools: [tool], messages });
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
@@ -654,7 +654,7 @@ async function chipiLive(env, request, origin, ctx) {
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
   }
 
-  const s = await searchJson(env, LIVE_PROMPT(query, he, hint), 5);
+  const s = await searchJson(env, LIVE_PROMPT(query, he, hint), 4);
   if (s.error) return json({ error: 'search failed', status: s.error }, 502, origin);
   const raw = (s.parsed && Array.isArray(s.parsed.offers)) ? s.parsed.offers : [];
 
@@ -684,6 +684,35 @@ async function chipiLive(env, request, origin, ctx) {
 
   const result = { q: query, verified, unverified, checked_at: new Date().toISOString(), tried: cand.length };
   if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
+  return json(result, 200, origin);
+}
+
+// ---------- Chipi app: the physical branches of one store (asked once, kept for 30 days) ----------
+const BR_PROMPT = (store, host) => `List every physical shop (branch) in Israel of the store "${store}"${host ? ` (website ${host})` : ''}. Look at its branches, stores or contact page.
+Answer with ONLY one JSON object, no markdown, never a " character inside a value:
+{"branches":[{"name":"short branch name, e.g. קניון הזהב","address":"street and number, city"}]}
+Up to 40 branches, in Hebrew. Use only branches you saw. If it sells online only, return an empty list.`;
+async function chipiBranches(env, request, origin, ctx) {
+  let b = {};
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const store = clean(b.store, 40), host = clean(b.host, 60).replace(/^www\./, '');
+  if (!store && !host) return json({ branches: [] }, 200, origin);
+  const key = new Request('https://cache.chipi/branches/' + encodeURIComponent((host || store).toLowerCase()));
+  const hit = await caches.default.match(key);
+  if (hit) return json(await hit.json(), 200, origin);
+  if (env.DB) {
+    await ensureUsage(env.DB);
+    const who = 'br:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
+    const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first();
+    if (row && row.n >= 60) return json({ error: 'limit', branches: [] }, 429, origin);
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
+  }
+  const s = await searchJson(env, BR_PROMPT(store, host), 2);
+  if (s.error) return json({ error: 'search failed', branches: [] }, 502, origin);
+  const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
+    .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
+  const result = { store, host, branches };
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + 30 * 86400 } })));
   return json(result, 200, origin);
 }
 
@@ -760,6 +789,7 @@ export default {
     if (path === '/feedback') return chipiFeedback(env, request, origin);
     if (path === '/identify') return chipiIdentify(env, request, origin);
     if (path === '/live') return chipiLive(env, request, origin, ctx);
+    if (path === '/branches') return chipiBranches(env, request, origin, ctx);
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
