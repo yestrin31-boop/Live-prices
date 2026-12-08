@@ -410,6 +410,48 @@ function json(body, status, origin) {
   });
 }
 
+
+// ---------- Chipi app: general AI endpoint ----------
+// The Chipi page sends its own prompt (and sometimes a photo) and gets the JSON answer back.
+const CHIPI_MODEL = 'claude-sonnet-5-5';
+const CHIPI_DAILY_IP = 60; // AI answers per internet connection per day
+
+async function chipiQuota(env, request) {
+  if (!env.DB) return { ok: true };
+  await ensureUsage(env.DB);
+  const ip = 'chipi:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, ip).first();
+  if (row && row.n >= CHIPI_DAILY_IP) return { ok: false };
+  await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, ip).run();
+  return { ok: true };
+}
+
+async function chipiIdentify(env, request, origin) {
+  let prompt, image, mime;
+  try {
+    const b = await request.json();
+    prompt = String(b.prompt || '').slice(0, 12000);
+    image = b.image ? String(b.image) : '';
+    mime = /^image\/(png|jpeg|webp|gif)$/.test(b.mime || '') ? b.mime : 'image/jpeg';
+  } catch {
+    return json({ error: 'bad request' }, 400, origin);
+  }
+  if (!prompt) return json({ error: 'prompt missing' }, 400, origin);
+  if (image.length > MAX_IMAGE_BYTES) return json({ error: 'image too large' }, 413, origin);
+  const q = await chipiQuota(env, request);
+  if (!q.ok) return json({ error: 'limit' }, 429, origin);
+
+  const content = [];
+  if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
+  content.push({ type: 'text', text: prompt });
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 4000, messages: [{ role: 'user', content }] });
+  if (!r.ok) return json({ error: 'ai failed', status: r.status }, 502, origin);
+  const parsed = readJson(textOf(r.data));
+  if (!parsed) return json({ error: 'could not read result' }, 502, origin);
+  return json(parsed, 200, origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -420,6 +462,7 @@ export default {
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     const path = new URL(request.url).pathname;
+    if (path === '/identify') return chipiIdentify(env, request, origin);
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
