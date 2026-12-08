@@ -264,7 +264,7 @@ async function abroadCore(env, ctx, q) {
     allowed_domains: ['amazon.com', 'aliexpress.com', 'ebay.com', 'amazon.co.uk', 'amazon.de'],
   };
   const messages = [{ role: 'user', content: ABROAD_PROMPT(q) }];
-  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 2500, tools: [t], messages });
+  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 4000, tools: [t], messages });
   let r = await ask(tool);
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(tool); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
@@ -282,6 +282,7 @@ async function abroadCore(env, ctx, q) {
       .map(m => ({ site: m[1], title: m[2], price_usd: m[3], shipping_usd: m[4], url: m[5] }));
     if (found.length) parsed = { offers: found };
   }
+  if (!parsed) { const sv = salvage(answer); if (sv && sv.offers.length) parsed = sv; }
   const rate = await usdIls(ctx);
   const usd = (v) => { const x = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
   const offers = ((parsed && parsed.offers) || []).map(o => {
@@ -495,10 +496,22 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 {"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
 Up to 10 offers from different stores. Use only URLs you saw in the search results.`;
 
+// A cut-off answer: keep every complete {...} object in it.
+function salvage(text) {
+  const items = [];
+  for (const m of String(text || '').matchAll(/\{[^{}]*\}/g)) {
+    let o = null;
+    try { o = JSON.parse(m[0]); } catch { try { o = JSON.parse(m[0].replace(/([\u0590-\u05FF])"(?=[\u0590-\u05FF])/g, '$1״')); } catch {} }
+    if (o && typeof o === 'object') items.push(o);
+  }
+  const offers = items.filter(o => o.url), branches = items.filter(o => !o.url && (o.address || o.name));
+  return offers.length || branches.length ? { offers, branches } : null;
+}
+
 async function searchJson(env, prompt, maxUses) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
-  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 2500, tools: [tool], messages });
+  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages });
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
@@ -513,7 +526,7 @@ async function searchJson(env, prompt, maxUses) {
   let lastTool = -1;
   blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
   const answer = blocks.slice(lastTool + 1).filter(b => b.type === 'text').map(b => b.text).join('') || textOf(r.data);
-  return { parsed: readJson(answer), seen, answer };
+  return { parsed: readJson(answer) || salvage(answer), seen, answer };
 }
 
 function normUrl(u) {
@@ -625,7 +638,8 @@ async function checkPage(o, q, he) {
     let lvl = false;
     const nm = (p.name || '') + ' ' + (p.title || '');
     try { lvl = samePro(q, he, nm + ' ' + decodeURIComponent(o.url), nm); } catch { lvl = samePro(q, he, nm, nm); }
-    if (!lvl) { res.status = 'other_product'; return res; }
+    // A page with no product details and without the model in its name is a list or category page.
+    if (!lvl || (lvl === 'similar' && !p.name)) { res.status = 'other_product'; return res; }
     res.match = lvl === 'exact' && o.match !== 'similar' ? 'exact' : 'similar';
     res.out = p.out; res.stock = p.stock;
     const claim = toNum(o.price);
@@ -662,7 +676,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live6/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live8/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
@@ -706,7 +720,14 @@ async function chipiLive(env, request, origin, ctx) {
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
 
-  const result = { q: query, verified, unverified, abroad: ab && !ab.error ? ab.offers : [], usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
+  // Far cheaper than every normal price = probably fake, used, or a part: drop it.
+  let abroad = ab && !ab.error ? ab.offers : [];
+  {
+    const ref = verified.filter(v => v.match === 'exact').map(v => v.price).concat(verified.length ? [] : abroad.map(a => a.total_ils)).sort((x, y) => x - y);
+    const med = ref.length ? ref[Math.floor(ref.length / 2)] : 0;
+    if (med) abroad = abroad.filter(a => a.total_ils >= med * 0.4);
+  }
+  const result = { q: query, verified, unverified, abroad, usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
   if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), s2: s2.error || String(s2.answer || '').slice(-300), raw: raw.length, ab: ab ? (ab.error || String(ab.answer || '').slice(-200)) : null };
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
