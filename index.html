@@ -300,7 +300,6 @@ body.split .about{display:none}
 .xrow{display:flex;gap:8px;margin:10px 12px 0}.xb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:var(--sheet);box-shadow:var(--sh);border-radius:16px;padding:10px;min-height:48px;font-weight:600;font-size:14px;color:var(--ink);cursor:pointer;text-align:center}
 body.split .xrow{display:none}
 .tryl{display:block;margin:14px auto 4px;border:0;background:none;color:var(--mute);font-size:14px;cursor:pointer;min-height:44px}.tryl u{color:var(--brand);text-decoration:none;font-weight:700}
-.vgal{position:absolute;bottom:14px;inset-inline-end:14px;background:rgba(255,255,255,.92);color:#14284a;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.15)}
 .vf.busy .vgal,.vf.frz .vgal,.vf[data-m=txt] .vgal,.vf[data-m=voc] .vgal{display:none}
 .vf .hint2{position:absolute;bottom:18px;inset-inline-start:16px;color:#fff;font-size:13px;font-weight:500;opacity:.9}
 .mh{margin:2px 12px 0;font-size:14px;min-height:0}
@@ -903,6 +902,11 @@ async function realLive(st){const my=++tok,bar=vf.dataset.m=='bar';vfReset();str
  let dz=1;const trk=st.getVideoTracks&&st.getVideoTracks()[0];let cz=null,torch=false;try{const cp=trk&&trk.getCapabilities&&trk.getCapabilities();if(cp&&cp.zoom&&cp.zoom.max>1)cz=cp.zoom;torch=!!(cp&&cp.torch)}catch(e){}
  /* flash: the phone's torch, when the browser lets us switch it */
  {const fb=$('vfl');let on=false;fb.setAttribute('aria-pressed','false');fb.classList.remove('on');fb.hidden=!torch;
+  const chk=async()=>{if(my!==tok||!fb.hidden||!trk||trk.readyState!='live')return;let ok=false;try{const c=trk.getCapabilities&&trk.getCapabilities();ok=!!(c&&c.torch)}catch(e){}
+   if(!ok&&window.ImageCapture){try{const pc=await new ImageCapture(trk).getPhotoCapabilities();ok=!!(pc&&pc.fillLightMode&&pc.fillLightMode.some(m=>m=='flash'||m=='torch'))}catch(e){}}
+   if(ok&&my===tok&&vf.classList.contains('cam-on'))fb.hidden=false};
+  /* many phones report the flash only after the picture starts, so look again */
+  v.addEventListener('playing',chk,{once:true});[400,1200,2500].forEach(t=>setTimeout(chk,t));
   fb.onclick=async e=>{e.stopPropagation();on=!on;try{await trk.applyConstraints({advanced:[{torch:on}]});fb.setAttribute('aria-pressed',String(on));fb.classList.toggle('on',on);if(S.narr)speak(tr(on?'פלאש פועל':'פלאש כבוי'))}catch(err){on=false;fb.hidden=true;toast(tr('הפלאש לא זמין במכשיר הזה. אפשר לצלם עם מצלמת הטלפון.'))}}}
  const setZoom=z=>{z=Math.max(1,Math.min(4,z));if(cz){const hz=Math.max(cz.min||1,Math.min(cz.max,z));try{trk.applyConstraints({advanced:[{zoom:hz}]})}catch(e){}dz=1;v.style.transform='';if(z>cz.max){dz=z/cz.max;v.style.transform='scale('+dz+')'}}else{dz=z;v.style.transform=z>1?'scale('+z+')':''}
   vf.dataset.z=z;$('vzoom').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Math.abs(+b.dataset.z-z)<.25)))};
