@@ -466,6 +466,27 @@ async function chipiIdentify(env, request, origin) {
   return json(parsed, 200, origin);
 }
 
+// ---------- Chipi app: ideas and feedback from users ----------
+async function chipiFeedback(env, request, origin) {
+  if (!env.DB) return json({ error: 'db missing' }, 501, origin);
+  let b = {};
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const text = String(b.text || '').trim().slice(0, 1000);
+  const stars = Math.max(0, Math.min(5, parseInt(b.stars, 10) || 0));
+  const lang = /^(he|en|ru|ar)$/.test(b.lang) ? b.lang : '';
+  if (!text && !stars) return json({ error: 'empty' }, 400, origin);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT, stars INTEGER, lang TEXT, created_at TEXT NOT NULL)').run();
+  await ensureUsage(env.DB);
+  const ip = 'fb:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, ip).first();
+  if (row && row.n >= 10) return json({ error: 'limit' }, 429, origin);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, ip),
+    env.DB.prepare('INSERT INTO feedback (text, stars, lang, created_at) VALUES (?, ?, ?, ?)').bind(text, stars, lang, new Date().toISOString()),
+  ]);
+  return json({ ok: true }, 200, origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -476,6 +497,7 @@ export default {
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     const path = new URL(request.url).pathname;
+    if (path === '/feedback') return chipiFeedback(env, request, origin);
     if (path === '/identify') return chipiIdentify(env, request, origin);
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
