@@ -483,8 +483,8 @@ Search in Hebrew and in English. You may use price-comparison sites such as zap.
 I need the PRODUCT PAGE of this product on each store's own website: the page of this one product with its price and a buy button.
 Never give a search-results page, a category page, Google, Facebook, Instagram or zap.co.il.
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
-{"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9}]}
-Up to 8 offers, from different stores. Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
+{"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
+Up to 8 offers, from different stores. Look hard for the EXACT same product (same brand, model, size, colour). Only if a store does not sell the exact one, you may give its closest similar product with match "similar". Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
 async function searchJson(env, prompt, maxUses) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
@@ -578,14 +578,18 @@ function readPagePrice(html) {
 // Is the page about the product we asked for? Lenient: one strong word is enough, but a model number must match.
 function samePro(q, he, pageText) {
   const P = (pageText || '').toLowerCase();
-  if (!P) return true;
+  if (!P) return 'exact';
   const words = (s) => String(s || '').toLowerCase().split(/[^0-9a-z֐-׿]+/).filter(w => w.length >= 3 || /\d/.test(w));
   const all = [...new Set([...words(q), ...words(he)])];
   const models = all.filter(w => /\d/.test(w) && /[a-z]/.test(w));
-  if (models.length && !models.some(m => P.replace(/[\s-]/g, '').includes(m.replace(/-/g, '')))) return false;
   const strong = all.filter(w => !/^(the|and|for|with|של|עם|את|לכל|new|חדש)$/.test(w));
-  if (!strong.length) return true;
-  return strong.some(w => P.includes(w));
+  const anyWord = !strong.length || strong.some(w => P.includes(w));
+  if (models.length) {
+    const flat = P.replace(/[\s-]/g, '');
+    if (models.every(m => flat.includes(m.replace(/-/g, '')))) return 'exact';
+    return anyWord || models.some(m => flat.includes(m.replace(/-/g, ''))) ? 'similar' : false;
+  }
+  return anyWord ? 'exact' : false;
 }
 
 async function checkPage(o, q, he) {
@@ -607,7 +611,10 @@ async function checkPage(o, q, he) {
     const html = (await r.text()).slice(0, 2_000_000);
     const p = readPagePrice(html);
     res.page_name = p.name || p.title;
-    if (!samePro(q, he, (p.name || '') + ' ' + (p.title || '') + ' ' + decodeURIComponent(o.url))) { res.status = 'other_product'; return res; }
+    let lvl = false;
+    try { lvl = samePro(q, he, (p.name || '') + ' ' + (p.title || '') + ' ' + decodeURIComponent(o.url)); } catch { lvl = samePro(q, he, (p.name || '') + ' ' + (p.title || '')); }
+    if (!lvl) { res.status = 'other_product'; return res; }
+    res.match = lvl === 'exact' && o.match !== 'similar' ? 'exact' : 'similar';
     res.out = p.out; res.stock = p.stock;
     const claim = toNum(o.price);
     const near = (a, b) => Math.abs(a - b) <= Math.max(1, b * 0.01);
@@ -638,13 +645,14 @@ async function chipiLive(env, request, origin, ctx) {
   let b = {};
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
   const q = clean(b.q, 160), he = clean(b.he, 160);
+  const lat = num(b.lat), lng = num(b.lng);
   const hint = (Array.isArray(b.stores) ? b.stores : []).map(s => clean(s, 40)).filter(Boolean).slice(0, 10).join(', ');
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live2/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live3/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
-  if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
+  if (hit) { const c = await hit.json(); await addBranches(env, ctx, c.verified || [], lat, lng); return json({ ...c, cached: true }, 200, origin); }
 
   if (env.DB) {
     await ensureUsage(env.DB);
@@ -670,20 +678,22 @@ async function chipiLive(env, request, origin, ctx) {
     if (byHost.has(host)) continue;
     byHost.add(host);
     const branches = (Array.isArray(o.branches) ? o.branches : []).filter(x => x && (x.address || x.name)).slice(0, 12).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
-    cand.push({ store: clean(o.store, 40) || host, store_en: clean(o.store_en, 40), url, host, price: toNum(o.price) || null, branches });
+    cand.push({ store: clean(o.store, 40) || host, store_en: clean(o.store_en, 40), url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60) });
     if (cand.length >= 8) break;
   }
 
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he)));
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
-    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), branches: o.branches }))
-    .sort((a, c) => (a.out - c.out) || (a.price - c.price));
+    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '' }))
+    .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   // Found on the store's site but the page did not let us read the price.
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
 
   const result = { q: query, verified, unverified, checked_at: new Date().toISOString(), tried: cand.length };
-  if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
+  const toCache = JSON.stringify(result);
+  await addBranches(env, ctx, verified, lat, lng);
+  if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(toCache, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
   return json(result, 200, origin);
 }
 
@@ -714,6 +724,97 @@ async function chipiBranches(env, request, origin, ctx) {
   const result = { store, host, branches };
   ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + 30 * 86400 } })));
   return json(result, 200, origin);
+}
+
+// ---------- Branches near the shopper, found on the server so the app gets one finished answer ----------
+const CITY_LL = {"תל אביב": [32.0853, 34.7818], "tel aviv": [32.0853, 34.7818], "ירושלים": [31.7683, 35.2137], "jerusalem": [31.7683, 35.2137], "חיפה": [32.794, 34.9896], "haifa": [32.794, 34.9896], "ראשון לציון": [31.973, 34.7925], "rishon": [31.973, 34.7925], "פתח תקווה": [32.0871, 34.8875], "petah tikva": [32.0871, 34.8875], "אשדוד": [31.8014, 34.6435], "ashdod": [31.8014, 34.6435], "נתניה": [32.3215, 34.8532], "netanya": [32.3215, 34.8532], "באר שבע": [31.252, 34.7915], "beer sheva": [31.252, 34.7915], "חולון": [32.0158, 34.7874], "holon": [32.0158, 34.7874], "בני ברק": [32.0807, 34.8338], "bnei brak": [32.0807, 34.8338], "רמת גן": [32.0684, 34.8248], "ramat gan": [32.0684, 34.8248], "אשקלון": [31.6688, 34.5743], "ashkelon": [31.6688, 34.5743], "רחובות": [31.8928, 34.8113], "rehovot": [31.8928, 34.8113], "בת ים": [32.0171, 34.7454], "bat yam": [32.0171, 34.7454], "הרצליה": [32.1624, 34.8447], "herzliya": [32.1624, 34.8447], "כפר סבא": [32.1782, 34.9076], "kfar saba": [32.1782, 34.9076], "חדרה": [32.434, 34.9196], "hadera": [32.434, 34.9196], "מודיעין": [31.898, 35.0104], "modiin": [31.898, 35.0104], "רעננה": [32.1848, 34.8713], "raanana": [32.1848, 34.8713], "לוד": [31.9516, 34.8953], "lod": [31.9516, 34.8953], "רמלה": [31.9293, 34.8656], "ramla": [31.9293, 34.8656], "נצרת": [32.6996, 35.3035], "nazareth": [32.6996, 35.3035], "עפולה": [32.6078, 35.2897], "afula": [32.6078, 35.2897], "אילת": [29.5577, 34.9519], "eilat": [29.5577, 34.9519], "טבריה": [32.7959, 35.531], "tiberias": [32.7959, 35.531], "קריית גת": [31.61, 34.7642], "kiryat gat": [31.61, 34.7642], "נהריה": [33.0089, 35.0981], "nahariya": [33.0089, 35.0981], "עכו": [32.9281, 35.082], "acre": [32.9281, 35.082], "כרמיאל": [32.9171, 35.295], "karmiel": [32.9171, 35.295], "קריית שמונה": [33.2073, 35.5697], "kiryat shmona": [33.2073, 35.5697], "דימונה": [31.07, 35.0333], "dimona": [31.07, 35.0333], "גבעתיים": [32.0722, 34.8125], "givatayim": [32.0722, 34.8125], "הוד השרון": [32.15, 34.888], "hod hasharon": [32.15, 34.888], "ראש העין": [32.0956, 34.9566], "rosh haayin": [32.0956, 34.9566], "יבנה": [31.8781, 34.7381], "yavne": [31.8781, 34.7381], "נס ציונה": [31.9293, 34.7987], "ness ziona": [31.9293, 34.7987], "אום אל פחם": [32.5194, 35.1536], "umm al-fahm": [32.5194, 35.1536], "טייבה": [32.2667, 35.0103], "sderot": [31.525, 34.5961], "שדרות": [31.525, 34.5961], "אופקים": [31.3141, 34.6203], "נתיבות": [31.4231, 34.5886], "בית שמש": [31.747, 34.9881], "beit shemesh": [31.747, 34.9881], "צפת": [32.9646, 35.496], "safed": [32.9646, 35.496], "זכרון יעקב": [32.5719, 34.9522], "יוקנעם": [32.6594, 35.11], "קריית אתא": [32.809, 35.106], "קריית ביאליק": [32.827, 35.086], "קריית מוצקין": [32.835, 35.078], "נשר": [32.77, 35.04], "מעלות": [33.017, 35.271], "שפרעם": [32.8056, 35.1694]};
+function cityLL(t) {
+  t = String(t || '').toLowerCase().replace(/[׳'"״\-]/g, ' ').replace(/\s+/g, ' ');
+  let best = null;
+  for (const k in CITY_LL) if (k.length > 2 && t.includes(k) && (!best || k.length > best.length)) best = k;
+  return best ? CITY_LL[best] : null;
+}
+const reEsc = (a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function namesOf(o) {
+  const out = new Set([o.store, o.store_en].filter(Boolean).map(String));
+  if (o.host) { const h = o.host.replace(/^(www|shop|m)\./, '').split('.')[0]; if (h.length > 2) out.add(h); }
+  return [...out].map(x => x.trim()).filter(x => x.length > 1);
+}
+const wordRe = (a) => new RegExp('(^|[^a-z0-9א-ת])' + reEsc(a) + '($|[^a-z0-9א-ת])', 'i');
+
+async function overpass(q) {
+  const ask = (url, wait) => new Promise((resolve, reject) => setTimeout(async () => {
+    try {
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(16000) });
+      if (!r.ok) return reject(new Error(String(r.status)));
+      const j = await r.json();
+      if (!Array.isArray(j.elements)) return reject(new Error('bad'));
+      resolve(j.elements);
+    } catch (e) { reject(e); }
+  }, wait));
+  try { return await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 400, 1500, 3000][i]))); } catch { return []; }
+}
+async function geocode(addr) {
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=il&limit=1&accept-language=he&q=' + encodeURIComponent(addr), { headers: { 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(6000) });
+    const j = await r.json();
+    return j && j[0] ? [+j[0].lat, +j[0].lon] : null;
+  } catch { return null; }
+}
+async function reverse(lat, lon) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=he&lat=${lat}&lon=${lon}`, { headers: { 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(6000) });
+    const j = await r.json(), a = j.address || {};
+    return [[a.road, a.house_number].filter(Boolean).join(' '), a.city || a.town || a.village || a.suburb].filter(Boolean).join(', ');
+  } catch { return ''; }
+}
+async function storeBranches(env, ctx, o) {
+  const key = new Request('https://cache.chipi/branches/' + encodeURIComponent((o.host || o.store).toLowerCase()));
+  const hit = await caches.default.match(key);
+  if (hit) return (await hit.json()).branches || [];
+  const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2);
+  const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
+    .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
+  if (!s.error) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify({ branches }), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + 30 * 86400 } })));
+  return branches;
+}
+// For every store: its branches sorted by distance from the shopper, with an exact address when we can get one.
+async function addBranches(env, ctx, offers, lat, lng) {
+  if (!offers.length) return;
+  const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
+  const RE = [...new Set(offers.flatMap(namesOf))].map(n => reEsc(n).replace(/"/g, '\\"')).join('|');
+  const osmP = me ? (() => {
+    const a = `(around:40000,${me[0]},${me[1]})`;
+    return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`);
+  })() : Promise.resolve([]);
+  const listP = Promise.all(offers.slice(0, 6).map(o => storeBranches(env, ctx, o).catch(() => [])));
+  const [els, lists] = await Promise.all([osmP, listP]);
+  const jobs = [];
+  offers.forEach((o, i) => {
+    const res = [];
+    const al = namesOf(o).map(wordRe);
+    (els || []).forEach(e => {
+      const t = e.tags || {}, la = e.lat || (e.center || {}).lat, lo = e.lon || (e.center || {}).lon;
+      if (!la || ![t.name, t.brand, t['name:en'], t['name:he']].filter(Boolean).some(n => al.some(r => r.test(n)))) return;
+      const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+      res.push({ name: t['addr:place'] || '', address: [street, t['addr:city']].filter(Boolean).join(', '), lat: la, lon: lo, km: km(me[0], me[1], la, lo), src: 'map' });
+    });
+    (lists[i] || []).forEach(b => {
+      const ll = cityLL(b.address + ' ' + b.name);
+      // skip a listed branch that the map already has in the same city
+      res.push({ name: b.name, address: b.address, lat: null, lon: null, km: me && ll ? km(me[0], me[1], ll[0], ll[1]) : null, approx: true, src: 'site' });
+    });
+    res.sort((a, c) => (a.km ?? 1e9) - (c.km ?? 1e9));
+    // drop duplicates (same address)
+    const seen = new Set();
+    o.branches = res.filter(b => { const k = (b.address || b.name).replace(/\s/g, ''); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
+    const best = o.branches[0];
+    if (best && best.src === 'map' && !best.address) jobs.push(reverse(best.lat, best.lon).then(a => { best.address = a; }));
+    if (best && best.src === 'site' && best.address) jobs.push(geocode(best.address).then(ll => { if (ll) { best.lat = ll[0]; best.lon = ll[1]; if (me) { best.km = km(me[0], me[1], ll[0], ll[1]); best.approx = false; } } }));
+  });
+  // Nominatim allows about one request a second: space them out.
+  for (let i = 0; i < jobs.length; i++) { await jobs[i]; }
+  offers.forEach(o => { o.nearest = o.branches && o.branches[0] || null; });
 }
 
 // ---------- Chipi app: ideas and feedback from users ----------
