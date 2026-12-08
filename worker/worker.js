@@ -257,18 +257,8 @@ async function usdIls(ctx) {
   return FALLBACK_USD_ILS;
 }
 
-async function findAbroad(env, request, origin, ctx) {
-  let q, device, owner;
-  try { const b = await request.json(); q = clean(b.query, 200); device = b.device; owner = b.owner; } catch { return json({ error: 'bad request' }, 400, origin); }
-  if (!q) return json({ error: 'query missing' }, 400, origin);
-
-  const cache = caches.default;
-  const key = new Request('https://cache.live-prices/abroad?q=' + encodeURIComponent(q.toLowerCase()));
-  const hit = await cache.match(key);
-  if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
-  const quota = await useQuota(env, request, device, owner);
-  if (!quota.ok) return limitReply(origin);
-
+// Search Amazon, AliExpress and eBay; total to Israel with shipping and VAT. Used by /abroad and by /live.
+async function abroadCore(env, ctx, q) {
   const tool = {
     type: 'web_search_20250305', name: 'web_search', max_uses: 4,
     allowed_domains: ['amazon.com', 'aliexpress.com', 'ebay.com', 'amazon.co.uk', 'amazon.de'],
@@ -281,8 +271,7 @@ async function findAbroad(env, request, origin, ctx) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask(tool);
   }
-  if (!r.ok) { await refundQuota(env, quota); return json({ error: 'abroad search failed', status: r.status, detail: r.text.slice(0, 300) }, 502, origin); }
-
+  if (!r.ok) return { error: r.status, text: r.text };
   const blocks = (r.data && r.data.content) || [];
   let lastTool = -1;
   blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
@@ -293,7 +282,6 @@ async function findAbroad(env, request, origin, ctx) {
       .map(m => ({ site: m[1], title: m[2], price_usd: m[3], shipping_usd: m[4], url: m[5] }));
     if (found.length) parsed = { offers: found };
   }
-
   const rate = await usdIls(ctx);
   const usd = (v) => { const x = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
   const offers = ((parsed && parsed.offers) || []).map(o => {
@@ -313,9 +301,23 @@ async function findAbroad(env, request, origin, ctx) {
       customs_possible: total > CUSTOMS_FROM_USD,
     };
   }).filter(o => o.site && o.price_ils > 0).sort((a, b) => a.total_ils - b.total_ils).slice(0, 4);
+  return { offers, rate, answer };
+}
 
-  const result = { offers, rate, vat_free_usd: VAT_FREE_USD, checked_at: new Date().toISOString() };
-  if (!offers.length) result.raw = 'stop ' + (r.data && r.data.stop_reason) + ' · ' + answer.slice(-250);
+async function findAbroad(env, request, origin, ctx) {
+  let q, device, owner;
+  try { const b = await request.json(); q = clean(b.query, 200); device = b.device; owner = b.owner; } catch { return json({ error: 'bad request' }, 400, origin); }
+  if (!q) return json({ error: 'query missing' }, 400, origin);
+  const cache = caches.default;
+  const key = new Request('https://cache.live-prices/abroad?q=' + encodeURIComponent(q.toLowerCase()));
+  const hit = await cache.match(key);
+  if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
+  const quota = await useQuota(env, request, device, owner);
+  if (!quota.ok) return limitReply(origin);
+  const a = await abroadCore(env, ctx, q);
+  if (a.error) { await refundQuota(env, quota); return json({ error: 'abroad search failed', status: a.error }, 502, origin); }
+  const result = { offers: a.offers, rate: a.rate, vat_free_usd: VAT_FREE_USD, checked_at: new Date().toISOString() };
+  if (!a.offers.length) result.raw = String(a.answer || '').slice(-250);
   else ctx.waitUntil(cache.put(key, new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=' + PRICE_CACHE_SECONDS } })));
   return json({ ...result, left: quota.left }, 200, origin);
 }
@@ -658,7 +660,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live4/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live5/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); await addBranches(env, ctx, c.verified || [], lat, lng); return json({ ...c, cached: true }, 200, origin); }
 
@@ -671,7 +673,8 @@ async function chipiLive(env, request, origin, ctx) {
   }
 
   // Two searches at the same time: a general one and one that goes store by store.
-  const [s1, s2] = await Promise.all([searchJson(env, LIVE_PROMPT(query, he, hint), 4), searchJson(env, STORES_PROMPT(query, he, hint), 5)]);
+  const qen = clean(b.qen, 160) || query;
+  const [s1, s2, ab] = await Promise.all([searchJson(env, LIVE_PROMPT(query, he, hint), 4), searchJson(env, STORES_PROMPT(query, he, hint), 5), b.abroad === false ? null : abroadCore(env, ctx, qen).catch(() => null)]);
   if (s1.error && s2.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
   const s = { seen: new Set([...(s1.seen || []), ...(s2.seen || [])]) };
   const seenHosts = new Set([...s.seen].map(u => u.split('/')[0]));
@@ -701,7 +704,7 @@ async function chipiLive(env, request, origin, ctx) {
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
 
-  const result = { q: query, verified, unverified, checked_at: new Date().toISOString(), tried: cand.length };
+  const result = { q: query, verified, unverified, abroad: ab && !ab.error ? ab.offers : [], usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
   const toCache = JSON.stringify(result);
   await addBranches(env, ctx, verified, lat, lng);
   if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(toCache, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
