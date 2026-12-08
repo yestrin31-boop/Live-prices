@@ -486,6 +486,13 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 {"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
 Up to 8 offers, from different stores. Look hard for the EXACT same product (same brand, model, size, colour). Only if a store does not sell the exact one, you may give its closest similar product with match "similar". Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
+const STORES_PROMPT = (q, he, hint) => `Check Israeli stores one by one for this exact product: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.
+Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital, Payngo, Office Depot, Super-Pharm, Shufersal, Terminal X, Home Center, Ace'} — and also other Israeli stores that are known for this kind of product.
+For each store that sells it, give the PRODUCT PAGE on the store's own website (never a search or category page).
+Answer with ONLY one JSON object, no markdown, never a " character inside a value:
+{"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
+Up to 10 offers from different stores. Use only URLs you saw in the search results.`;
+
 async function searchJson(env, prompt, maxUses) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
@@ -604,6 +611,7 @@ async function checkPage(o, q, he) {
         'accept-language': 'he-IL,he;q=0.9,en;q=0.8',
       },
     });
+    if (r.status === 404 || r.status === 410) { res.status = 'gone'; return res; }
     if (!r.ok) { res.code = r.status; return res; }
     const finalUrl = r.url || o.url;
     // Sent back to the home page: the product page is gone.
@@ -650,7 +658,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live3/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live4/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); await addBranches(env, ctx, c.verified || [], lat, lng); return json({ ...c, cached: true }, 200, origin); }
 
@@ -662,9 +670,12 @@ async function chipiLive(env, request, origin, ctx) {
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
   }
 
-  const s = await searchJson(env, LIVE_PROMPT(query, he, hint), 4);
-  if (s.error) return json({ error: 'search failed', status: s.error }, 502, origin);
-  const raw = (s.parsed && Array.isArray(s.parsed.offers)) ? s.parsed.offers : [];
+  // Two searches at the same time: a general one and one that goes store by store.
+  const [s1, s2] = await Promise.all([searchJson(env, LIVE_PROMPT(query, he, hint), 4), searchJson(env, STORES_PROMPT(query, he, hint), 5)]);
+  if (s1.error && s2.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
+  const s = { seen: new Set([...(s1.seen || []), ...(s2.seen || [])]) };
+  const seenHosts = new Set([...s.seen].map(u => u.split('/')[0]));
+  const raw = [s1, s2].flatMap(x => (x.parsed && Array.isArray(x.parsed.offers)) ? x.parsed.offers : []);
 
   // Keep real product pages only: a URL from the search results, on a store's own site, not a search page.
   const byHost = new Set();
@@ -674,12 +685,12 @@ async function chipiLive(env, request, origin, ctx) {
     let host = '';
     try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
     if (!/^https?:/.test(url) || NOT_STORES.test(host) || SEARCH_PAGE.test(url)) continue;
-    if (s.seen.size && !s.seen.has(normUrl(url))) continue;
+    if (s.seen.size && !s.seen.has(normUrl(url)) && !seenHosts.has(host)) continue;
     if (byHost.has(host)) continue;
     byHost.add(host);
     const branches = (Array.isArray(o.branches) ? o.branches : []).filter(x => x && (x.address || x.name)).slice(0, 12).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
     cand.push({ store: clean(o.store, 40) || host, store_en: clean(o.store_en, 40), url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60) });
-    if (cand.length >= 8) break;
+    if (cand.length >= 12) break;
   }
 
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he)));

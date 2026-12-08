@@ -1171,8 +1171,8 @@ function kb(why){$('mic').classList.remove('on');setMode('txt');const m=$('mh');
 /* ---- results ---- */
 function shape(d,s){if(d.th)return '<img class="th'+(s?' s':'')+'" alt="" src="'+d.th+'">';if(!d.shape)return '<span class="th'+(s?' s':'')+'">🛍</span>';const [c,w,h]=d.shape,k=(s?28:42)/Math.max(w,h);return '<span class="th'+(s?' s':'')+'" aria-hidden="true"><i style="width:'+Math.round(w*k)+'px;height:'+Math.round(h*k)+'px;background:'+c+'"></i></span>'}
 const tot=x=>+x.price+(+x.ship>0?+x.ship:0);
-function lists(d){const il=(d._lv=='busy'?[]:(d.il||[])).filter(x=>x&&x.store&&+x.price>0).sort((a,b)=>(!!a.sim-!!b.sim)||(!!a.out-!!b.out)||(tot(a)-tot(b))),ab=(d.ab||[]).filter(x=>x&&x.store&&+x.price>0).sort((a,b)=>tot(a)-tot(b));return {il,ab}}
-function bestOf(d){const L0=lists(d);let il=L0.il.some(x=>!x.out)?L0.il.filter(x=>!x.out):L0.il;if(il.some(x=>!x.sim))il=il.filter(x=>!x.sim);const ab=L0.ab,all=il.map(x=>Object.assign({w:'il'},x)).concat(ab.map(x=>Object.assign({w:'ab'},x)));return all.sort((a,b)=>tot(a)-tot(b))[0]}
+function lists(d){const il=(d._lv=='busy'?[]:(d.il||[])).filter(x=>x&&x.store&&+x.price>0).sort((a,b)=>(!!a.sim-!!b.sim)||(!!a.out-!!b.out)||(tot(a)-tot(b))),ab=(d._lv=='busy'?[]:(d.ab||[])).filter(x=>x&&x.store&&+x.price>0).sort((a,b)=>tot(a)-tot(b));return {il,ab}}
+function bestOf(d){const L0=lists(d);let il=L0.il.some(x=>!x.out)?L0.il.filter(x=>!x.out):L0.il;if(il.some(x=>!x.sim))il=il.filter(x=>!x.sim);const ab=il.some(x=>x.live)?[]:L0.ab,all=il.map(x=>Object.assign({w:'il'},x)).concat(ab.map(x=>Object.assign({w:'ab'},x)));return all.sort((a,b)=>tot(a)-tot(b))[0]}
 const h0='<p class="why">💡 עדיין אין לנו מחיר חי למוצר הזה, אז לא נמציא מחיר. הנה הדרכים הכי מהירות לבדוק איפה הכי זול עכשיו:</p>';
 function renderNop(){const d=R,saved1=saved.some(x=>x.name==d.name);
  let h='<div class="rh">'+shape(d)+'<div class="n"><h2>'+esc(d.name)+'</h2><small>'+esc(d.model||'')+'</small></div><button class="x" aria-label="סגור" onclick="closeRes()">✕</button></div>';
@@ -1592,7 +1592,7 @@ const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv
    if(d.live){const b0=bestOf(d);const sc=scans.find(x=>x.name==d.name);if(sc&&b0){sc.best=b0.price;LS.set('scans',scans)}}
  })
  .catch(e=>{d._lv=e&&e.limit?'limit':'fail';d._lvErr=e&&e.code?String(e.code):(e&&e.name=='AbortError'?'זמן':'רשת');if(d._lv=='fail'&&!d._lvRetry){d._lvRetry=1;LVF.delete(d);d._lv=null;setTimeout(()=>{if(R===d){liveCheck(d);render()}},800)}})
- .finally(()=>{clearTimeout(to);if(R!==d||!d._lv||d._lv=='busy')return;tab=d.il.length||!(d.ab||[]).length?'il':tab;render();
+ .finally(()=>{clearTimeout(to);if(R!==d||!d._lv||d._lv=='busy')return;tab='il';render();
    if(S.read||S.simple||S.narr)setTimeout(()=>{if(R===d)readOut()},300)});
  return true}
 function liveBox(d){const g=d&&d._lv;if(!g)return '';const t=d._t?new Date(d._t).toTimeString().slice(0,5):'';
@@ -1606,7 +1606,7 @@ function liveBox(d){const g=d&&d._lv;if(!g)return '';const t=d._t?new Date(d._t)
  return '<div class="lvb no">⚠️ <b>הבדיקה באתרים לא הצליחה כרגע'+(d._lvErr?' ('+esc(d._lvErr)+')':'')+'.</b> המחירים כאן משוערים. <button type="button" class="lnk" style="all:unset;cursor:pointer;text-decoration:underline;font-weight:800" onclick="retryLive()">נסה שוב</button>'+lk+'</div>'}
 window.retryLive=()=>{if(!R)return;R._lv=null;LVF.delete(R);liveCheck(R);render()};
 function unvBox(d){const U=(d.unv||[]).filter(u=>!lists(d).il.some(x=>x.host==u.host));if(!U.length||d._lv=='busy')return '';
- return '<div class="unv"><p class="trust" style="margin-top:14px"><b class="est">בלי מחיר מאומת</b> המוצר נמצא גם באתרים האלה, אבל לא הצלחנו לקרוא מהם את המחיר:</p>'+U.map(u=>'<a target="_blank" rel="sponsored noopener" href="'+esc(affWrap(u.url,u.store))+'"><span>🏬 '+esc(u.store)+' <small><bdi>'+esc(u.host||'')+'</bdi></small></span><small>לדף המוצר ›</small></a>').join('')+'</div>'}
+ return '<div class="unv"><p class="trust" style="margin-top:14px"><b class="est">בלי מחיר מאומת</b> המוצר נמצא גם באתרים האלה, אבל לא הצלחנו לקרוא מהם את המחיר:</p>'+U.map(u=>'<a target="_blank" rel="sponsored noopener" href="'+esc(affWrap(u.url,u.store))+'"><span>🏬 '+esc(u.store)+' <small><bdi>'+esc(u.host||'')+'</bdi></small>'+(+u.seen_price>0?'<br><small>≈ '+nis(u.seen_price)+' לפי תוצאות החיפוש, לא נבדק בדף</small>':'')+'</span><small>לדף המוצר ›</small></a>').join('')+'</div>'}
 readOut=function(){const d=R;if(!d)return;if(d._lv=='busy'){speak(d.name+'. '+tr('בודק את המחיר באתרי החנויות.'));return}if(d.nop){speak(d.name+'. '+(d._lv=='none'?tr('לא מצאנו מחיר באתרי החנויות.'):(d.tip||'')));return}const b=bestOf(d),v=verdict(d,b);
  speak(d.name+'. '+(v?v[0]+'. ':'')+(b?'הכי זול '+Math.round(b.price)+' שקלים ב'+b.store+(b.live?', לפי האתר של החנות':', זה מחיר משוער')+'.'+(b.km!=null?' הסניף הקרוב '+(b.br?'ב'+b.br+', ':'')+'במרחק '+(b.km<1?Math.round(b.km*1000)+' מטר':Math.round(b.km)+' קילומטר')+'.':''):''))};
 window.readOut=readOut;
