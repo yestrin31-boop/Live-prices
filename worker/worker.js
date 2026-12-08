@@ -235,7 +235,7 @@ const VAT_RATE = 0.18;
 const FALLBACK_USD_ILS = 3.7;
 
 const ABROAD_PROMPT = (q) => `Find this exact product on Amazon, AliExpress and eBay, for delivery to Israel: "${q}".
-For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
+Only NEW items (not used, refurbished, open box, parts or accessories only). For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
 Then answer with ONLY one JSON object, no comments, no markdown, never a " character inside a value:
 {"offers": [{"site": "Amazon", "title": "short listing title, up to 8 words", "price_usd": 19.99, "shipping_usd": 5.5, "url": "https://...", "delivery": "e.g. 10-20 days, or empty"}]}
 Use shipping_usd null when unknown. Up to 4 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If nothing reliable was found, return an empty offers list.`;
@@ -505,7 +505,7 @@ async function searchJson(env, prompt, maxUses) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask();
   }
-  if (!r.ok) return { error: r.status };
+  if (!r.ok) return { error: r.status + ' ' + String(r.text || '').slice(0, 200) };
   const blocks = (r.data && r.data.content) || [];
   // Every URL that really appeared in the search results: an answer URL not in this set was made up.
   const seen = new Set();
@@ -585,8 +585,9 @@ function readPagePrice(html) {
 }
 
 // Is the page about the product we asked for? Lenient: one strong word is enough, but a model number must match.
-function samePro(q, he, pageText) {
+function samePro(q, he, pageText, nameText) {
   const P = (pageText || '').toLowerCase();
+  const N = (nameText === undefined ? pageText : nameText || '').toLowerCase();
   if (!P) return 'exact';
   const words = (s) => String(s || '').toLowerCase().split(/[^0-9a-z֐-׿]+/).filter(w => w.length >= 3 || /\d/.test(w));
   const all = [...new Set([...words(q), ...words(he)])];
@@ -594,7 +595,7 @@ function samePro(q, he, pageText) {
   const strong = all.filter(w => !/^(the|and|for|with|של|עם|את|לכל|new|חדש)$/.test(w));
   const anyWord = !strong.length || strong.some(w => P.includes(w));
   if (models.length) {
-    const flat = P.replace(/[\s-]/g, '');
+    const flat = N.replace(/[\s-]/g, '');
     if (models.every(m => flat.includes(m.replace(/-/g, '')))) return 'exact';
     return anyWord || models.some(m => flat.includes(m.replace(/-/g, ''))) ? 'similar' : false;
   }
@@ -622,7 +623,8 @@ async function checkPage(o, q, he) {
     const p = readPagePrice(html);
     res.page_name = p.name || p.title;
     let lvl = false;
-    try { lvl = samePro(q, he, (p.name || '') + ' ' + (p.title || '') + ' ' + decodeURIComponent(o.url)); } catch { lvl = samePro(q, he, (p.name || '') + ' ' + (p.title || '')); }
+    const nm = (p.name || '') + ' ' + (p.title || '');
+    try { lvl = samePro(q, he, nm + ' ' + decodeURIComponent(o.url), nm); } catch { lvl = samePro(q, he, nm, nm); }
     if (!lvl) { res.status = 'other_product'; return res; }
     res.match = lvl === 'exact' && o.match !== 'similar' ? 'exact' : 'similar';
     res.out = p.out; res.stock = p.stock;
@@ -705,6 +707,7 @@ async function chipiLive(env, request, origin, ctx) {
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
 
   const result = { q: query, verified, unverified, abroad: ab && !ab.error ? ab.offers : [], usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
+  if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), s2: s2.error || String(s2.answer || '').slice(-300), raw: raw.length, ab: ab ? (ab.error || String(ab.answer || '').slice(-200)) : null };
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(toCache, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
