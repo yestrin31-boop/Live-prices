@@ -600,9 +600,15 @@ function readPagePrice(html) {
 }
 
 // Is the page about the product we asked for? Lenient: one strong word is enough, but a model number must match.
+// Same unit, written the Hebrew or the English way: 200 מ"ל = 200ml, 1 ליטר = 1l, 128 ג'יגה = 128gb.
+const units = (t) => String(t || '').toLowerCase()
+  .replace(/(\d)\s*(מ["״']?ל|מיליליטר|ml)/g, '$1ml').replace(/(\d)\s*(ליטר|litre|liter|ltr)/g, '$1l')
+  .replace(/(\d)\s*(ג["״']?ר(?:ם)?|גרם|gr|grams?)(?![a-z])/g, '$1g').replace(/(\d)\s*(ק["״']?ג|קילו(?:גרם)?|kg)/g, '$1kg')
+  .replace(/(\d)\s*(ג['׳]?יגה(?:בייט)?|gb)/g, '$1gb').replace(/(\d)\s*(טרה(?:בייט)?|tb)/g, '$1tb').replace(/(\d)\s*(אינץ['׳]?|inch(?:es)?|")/g, '$1inch');
 function samePro(q, he, pageText, nameText) {
-  const P = (pageText || '').toLowerCase();
-  const N = (nameText === undefined ? pageText : nameText || '').toLowerCase();
+  q = units(q); he = units(he);
+  const P = units(pageText);
+  const N = units(nameText === undefined ? pageText : nameText || '');
   if (!P) return 'exact';
   const words = (s) => String(s || '').toLowerCase().split(/[^0-9a-z֐-׿]+/).filter(w => w.length >= 3 || /\d/.test(w));
   const all = [...new Set([...words(q), ...words(he)])];
@@ -683,7 +689,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live9/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live10/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
