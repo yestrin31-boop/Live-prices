@@ -662,7 +662,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live5/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live6/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
