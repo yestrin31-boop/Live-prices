@@ -33,6 +33,9 @@ function readJson(text) {
   const heb = body.replace(/([\u0590-\u05FF])"(?=[\u0590-\u05FF])/g, '$1״');
   try { return JSON.parse(heb); } catch {}
   try { return JSON.parse(heb.replace(/,\s*([}\]])/g, '$1')); } catch {}
+  // A drawing with unescaped quotes can break the JSON: drop the drawing and keep the answer.
+  const noIcon = heb.replace(/"icon"\s*:\s*"<svg[\s\S]*?<\/svg>"\s*,?/i, '');
+  try { return JSON.parse(noIcon.replace(/,\s*([}\]])/g, '$1')); } catch {}
   return null;
 }
 
