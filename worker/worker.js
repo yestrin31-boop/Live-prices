@@ -487,6 +487,44 @@ async function chipiFeedback(env, request, origin) {
   return json({ ok: true }, 200, origin);
 }
 
+
+// ---------- Map data for the fuel-station tool ----------
+// The page sends an Overpass query; the worker asks the public map servers in parallel and
+// keeps the answer for a day, so the next person in the same area gets it at once.
+const OSM_SERVERS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
+async function osmProxy(request, origin, ctx) {
+  const form = new URLSearchParams(await request.text());
+  const data = form.get('data') || '';
+  if (!data.startsWith('[out:json]') || data.length > 30000 || /\b(make|convert|area\s*\[)/.test(data)) return json({ error: 'bad query' }, 400, origin);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+  const id = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const cache = caches.default;
+  const key = new Request('https://osm-cache.chipi/' + id);
+  const hit = await cache.match(key);
+  if (hit) return new Response(await hit.text(), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Chipi-Cache': 'hit', ...cors(origin) } });
+  const ask = (url, wait) => new Promise((resolve, reject) => setTimeout(async () => {
+    try {
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(data), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(22000) });
+      if (!r.ok) return reject(new Error(String(r.status)));
+      const text = await r.text();
+      const j = JSON.parse(text);
+      if (!Array.isArray(j.elements) || (j.remark && /error|timed out|runtime/i.test(j.remark))) return reject(new Error('remark'));
+      if (!j.elements.length) return reject(new Error('empty'));
+      resolve(text);
+    } catch (e) { reject(e); }
+  }, wait));
+  let text;
+  try { text = await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 300, 1500, 3000][i]))); }
+  catch (e) { return json({ elements: [], remark: 'all map servers failed' }, 502, origin); }
+  ctx.waitUntil(cache.put(key, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } })));
+  return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin) } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -494,6 +532,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(origin) });
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, origin);
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: 'origin not allowed' }, 403, origin);
+    if (new URL(request.url).pathname === '/osm') return osmProxy(request, origin, ctx);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     const path = new URL(request.url).pathname;
