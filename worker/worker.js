@@ -235,7 +235,7 @@ const VAT_RATE = 0.18;
 const FALLBACK_USD_ILS = 3.7;
 
 const ABROAD_PROMPT = (q) => `Find this exact product on Amazon, AliExpress and eBay, for delivery to Israel: "${q}".
-Only NEW items (not used, refurbished, open box, parts or accessories only). For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
+Only NEW, complete items in the original box (not used, refurbished, open box, no box, parts, cases or accessories only, and never replicas). For each site, find the best matching listing and its price in US dollars, and the shipping cost to Israel if the page shows it.
 Then answer with ONLY one JSON object, no comments, no markdown, never a " character inside a value:
 {"offers": [{"site": "Amazon", "title": "short listing title, up to 8 words", "price_usd": 19.99, "shipping_usd": 5.5, "url": "https://...", "delivery": "e.g. 10-20 days, or empty"}]}
 Use shipping_usd null when unknown. Up to 4 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If nothing reliable was found, return an empty offers list.`;
@@ -543,6 +543,8 @@ const toNum = (v) => {
 };
 
 // Read the price written on a product page.
+const unent = (t) => String(t || '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/[\u200e\u200f]/g, '').trim();
 function readPagePrice(html) {
   const out = { structured: [], visible: [], name: '', currency: '', out: false, stock: '' };
   const ranked = [];
@@ -632,9 +634,14 @@ async function checkPage(o, q, he) {
     const finalUrl = r.url || o.url;
     // Sent back to the home page: the product page is gone.
     try { if (new URL(finalUrl).pathname.replace(/\//g, '') === '' && new URL(o.url).pathname.length > 2) { res.status = 'gone'; return res; } } catch {}
-    const html = (await r.text()).slice(0, 900_000);
+    const buf = new Uint8Array(await r.arrayBuffer()).slice(0, 900_000);
+    const head = String.fromCharCode(...buf.slice(0, 4000));
+    let cs = ((r.headers.get('content-type') || '').match(/charset=([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1] || 'utf-8';
+    cs = cs.toLowerCase().replace(/^iso-8859-8(-i)?$/, 'windows-1255');
+    let html;
+    try { html = new TextDecoder(cs).decode(buf); } catch { html = new TextDecoder('utf-8').decode(buf); }
     const p = readPagePrice(html);
-    res.page_name = p.name || p.title;
+    res.page_name = unent(p.name || p.title);
     let lvl = false;
     const nm = (p.name || '') + ' ' + (p.title || '');
     try { lvl = samePro(q, he, nm + ' ' + decodeURIComponent(o.url), nm); } catch { lvl = samePro(q, he, nm, nm); }
@@ -676,7 +683,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live8/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live9/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
@@ -725,7 +732,7 @@ async function chipiLive(env, request, origin, ctx) {
   {
     const ref = verified.filter(v => v.match === 'exact').map(v => v.price).concat(verified.length ? [] : abroad.map(a => a.total_ils)).sort((x, y) => x - y);
     const med = ref.length ? ref[Math.floor(ref.length / 2)] : 0;
-    if (med) abroad = abroad.filter(a => a.total_ils >= med * 0.4);
+    if (med) abroad = abroad.filter(a => a.total_ils >= med * 0.6);
   }
   const result = { q: query, verified, unverified, abroad, usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
   if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), s2: s2.error || String(s2.answer || '').slice(-300), raw: raw.length, ab: ab ? (ab.error || String(ab.answer || '').slice(-200)) : null };
@@ -828,12 +835,12 @@ async function addBranches(env, ctx, offers, lat, lng) {
     const a = `(around:40000,${me[0]},${me[1]})`;
     return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`);
   })() : Promise.resolve([]);
-  const listP = Promise.all(offers.map((o, i) => i < 4 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
+  const listP = Promise.all(offers.map((o, i) => i < 6 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
   const [els, lists] = await Promise.all([osmP, listP]);
   const jobs = [];
   offers.forEach((o, i) => {
     const res = [];
-    const geoOk = i < 6;
+    const geoOk = i < 8;
     const al = namesOf(o).map(wordRe);
     (els || []).forEach(e => {
       const t = e.tags || {}, la = e.lat || (e.center || {}).lat, lo = e.lon || (e.center || {}).lon;
