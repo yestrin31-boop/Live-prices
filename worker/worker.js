@@ -466,6 +466,211 @@ async function chipiIdentify(env, request, origin) {
   return json(parsed, 200, origin);
 }
 
+// ---------- Chipi app: live prices checked on each store's own product page ----------
+// 1. Claude searches the web for product pages of this exact product on Israeli store websites.
+// 2. The worker opens every page itself and reads the price written on it right now
+//    (schema.org JSON-LD, product meta tags, itemprop="price", or the ₪ price shown on the page).
+// 3. Only a price read from the store's page counts as verified. Pages that block us are returned
+//    separately as "found, not verified", and never ranked as the cheapest.
+const LIVE_DAILY_IP = 40;
+const LIVE_CACHE_SECONDS = 2 * 60 * 60;
+const NOT_STORES = /(^|\.)(google\.|facebook\.com|instagram\.com|tiktok\.com|youtube\.com|zap\.co\.il|wisebuy\.co\.il|pricez\.co\.il|chp\.co\.il|yad2\.co\.il|wikipedia\.org|reddit\.com|ynet\.co\.il|walla\.co\.il|pinterest\.)/i;
+const SEARCH_PAGE = /[?&](q|s|search|keyword|kw|text|searchtext|query)=|\/search\b|catalogsearch|\/category\b|\/categories\b/i;
+
+const LIVE_PROMPT = (q, he, hint) => `Find where this exact product is sold online in Israel right now: "${q}"${he && he !== q ? ` (in Hebrew: "${he}")` : ''}.
+${hint ? `Stores that may carry it: ${hint}. Check them, and any other Israeli store that sells it.` : ''}
+Search in Hebrew and in English. You may use price-comparison sites such as zap.co.il only to discover which stores sell it.
+I need the PRODUCT PAGE of this product on each store's own website: the page of this one product with its price and a buy button.
+Never give a search-results page, a category page, Google, Facebook, Instagram or zap.co.il.
+Answer with ONLY one JSON object, no markdown, never a " character inside a value:
+{"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9}]}
+Up to 8 offers, from different stores. Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
+
+async function searchJson(env, prompt, maxUses) {
+  const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
+  const messages = [{ role: 'user', content: prompt }];
+  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 2500, tools: [tool], messages });
+  let r = await ask();
+  if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+    messages.push({ role: 'assistant', content: r.data.content });
+    r = await ask();
+  }
+  if (!r.ok) return { error: r.status };
+  const blocks = (r.data && r.data.content) || [];
+  // Every URL that really appeared in the search results: an answer URL not in this set was made up.
+  const seen = new Set();
+  blocks.forEach(b => { if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) b.content.forEach(x => { if (x && x.url) seen.add(normUrl(x.url)); }); });
+  let lastTool = -1;
+  blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
+  const answer = blocks.slice(lastTool + 1).filter(b => b.type === 'text').map(b => b.text).join('') || textOf(r.data);
+  return { parsed: readJson(answer), seen, answer };
+}
+
+function normUrl(u) {
+  try { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/$/, '')).toLowerCase(); } catch { return ''; }
+}
+
+const toNum = (v) => {
+  if (v === null || v === undefined) return 0;
+  let s = String(v).replace(/[^\d.,]/g, '');
+  if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); // 1.299,90
+  else s = s.replace(/,/g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) && n > 0 && n < 500000 ? n : 0;
+};
+
+// Read the price written on a product page.
+function readPagePrice(html) {
+  const out = { structured: [], visible: [], name: '', currency: '', out: false };
+  const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  out.title = t ? t[1].replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  // JSON-LD
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let j; try { j = JSON.parse(m[1].trim()); } catch { continue; }
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 6) return;
+      if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+      const type = [].concat(o['@type'] || []).join(' ');
+      if (/Product/i.test(type) && o.name && !out.name) out.name = String(o.name).slice(0, 200);
+      if (/Offer/i.test(type) || o.price !== undefined || o.lowPrice !== undefined) {
+        const p = toNum(o.price !== undefined ? o.price : o.lowPrice);
+        const cur = String(o.priceCurrency || '').toUpperCase();
+        if (p && (!cur || cur === 'ILS' || cur === 'NIS')) out.structured.push(p);
+        if (cur) out.currency = cur;
+        if (/OutOfStock|SoldOut|Discontinued/i.test(String(o.availability || ''))) out.out = true;
+      }
+      if (o['@graph']) walk(o['@graph'], depth + 1);
+      if (o.offers) walk(o.offers, depth + 1);
+      if (o.mainEntity) walk(o.mainEntity, depth + 1);
+    };
+    walk(j, 0);
+  }
+  // Meta tags and microdata
+  for (const m of html.matchAll(/<meta[^>]+(?:property|name|itemprop)=["'](?:product:price:amount|og:price:amount|price|twitter:data1)["'][^>]*>/gi)) {
+    const c = m[0].match(/content=["']([^"']+)["']/i);
+    if (c && toNum(c[1])) out.structured.push(toNum(c[1]));
+  }
+  for (const m of html.matchAll(/itemprop=["']price["'][^>]*content=["']([^"']+)["']|content=["']([^"']+)["'][^>]*itemprop=["']price["']/gi)) {
+    const p = toNum(m[1] || m[2]); if (p) out.structured.push(p);
+  }
+  if (!out.name) { const n = html.match(/<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)["']/i); if (n) out.name = n[1].slice(0, 200); }
+  // Prices shown on the page with a shekel sign
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&#8362;|&#x20aa;/gi, '₪');
+  for (const m of text.matchAll(/₪\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:₪|ש["״]ח|ש&quot;ח)/g)) {
+    const p = toNum(m[1] || m[2]); if (p) out.visible.push(p);
+  }
+  if (/אזל מהמלאי|אזל במלאי|לא במלאי|out of stock|sold out/i.test(text.slice(0, 200000)) && !out.structured.length) out.out = true;
+  return out;
+}
+
+// Is the page about the product we asked for? Lenient: one strong word is enough, but a model number must match.
+function samePro(q, he, pageText) {
+  const P = (pageText || '').toLowerCase();
+  if (!P) return true;
+  const words = (s) => String(s || '').toLowerCase().split(/[^0-9a-z֐-׿]+/).filter(w => w.length >= 3 || /\d/.test(w));
+  const all = [...new Set([...words(q), ...words(he)])];
+  const models = all.filter(w => /\d/.test(w) && /[a-z]/.test(w));
+  if (models.length && !models.some(m => P.replace(/[\s-]/g, '').includes(m.replace(/-/g, '')))) return false;
+  const strong = all.filter(w => !/^(the|and|for|with|של|עם|את|לכל|new|חדש)$/.test(w));
+  if (!strong.length) return true;
+  return strong.some(w => P.includes(w));
+}
+
+async function checkPage(o, q, he) {
+  const res = { ...o, status: 'blocked' };
+  try {
+    const r = await fetch(o.url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+        'accept': 'text/html,application/xhtml+xml',
+        'accept-language': 'he-IL,he;q=0.9,en;q=0.8',
+      },
+    });
+    if (!r.ok) { res.code = r.status; return res; }
+    const finalUrl = r.url || o.url;
+    // Sent back to the home page: the product page is gone.
+    try { if (new URL(finalUrl).pathname.replace(/\//g, '') === '' && new URL(o.url).pathname.length > 2) { res.status = 'gone'; return res; } } catch {}
+    const html = (await r.text()).slice(0, 2_000_000);
+    const p = readPagePrice(html);
+    res.page_name = p.name || p.title;
+    if (!samePro(q, he, (p.name || '') + ' ' + (p.title || '') + ' ' + decodeURIComponent(o.url))) { res.status = 'other_product'; return res; }
+    res.out = p.out;
+    const claim = toNum(o.price);
+    const near = (a, b) => Math.abs(a - b) <= Math.max(1, b * 0.01);
+    if (p.structured.length) {
+      // The store's own structured price is the truth. Prefer the one equal to what search saw, else the lowest.
+      res.price = (claim && p.structured.find(x => near(x, claim))) || Math.min(...p.structured);
+      res.status = 'verified'; res.how = 'page';
+    } else if (claim && p.visible.some(x => near(x, claim))) {
+      res.price = claim; res.status = 'verified'; res.how = 'text';
+    } else if (p.visible.length === 1) {
+      res.price = p.visible[0]; res.status = 'verified'; res.how = 'text';
+    } else {
+      res.status = 'noprice';
+    }
+    res.url = finalUrl;
+    return res;
+  } catch (e) {
+    res.code = 'timeout';
+    return res;
+  }
+}
+
+async function chipiLive(env, request, origin, ctx) {
+  let b = {};
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const q = clean(b.q, 160), he = clean(b.he, 160);
+  const hint = (Array.isArray(b.stores) ? b.stores : []).map(s => clean(s, 40)).filter(Boolean).slice(0, 10).join(', ');
+  if (!q && !he) return json({ error: 'query missing' }, 400, origin);
+  const query = q || he;
+
+  const key = new Request('https://cache.chipi/live/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const hit = await caches.default.match(key);
+  if (hit) return json({ ...(await hit.json()), cached: true }, 200, origin);
+
+  if (env.DB) {
+    await ensureUsage(env.DB);
+    const who = 'live:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
+    const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first();
+    if (row && row.n >= LIVE_DAILY_IP) return json({ error: 'limit' }, 429, origin);
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
+  }
+
+  const s = await searchJson(env, LIVE_PROMPT(query, he, hint), 5);
+  if (s.error) return json({ error: 'search failed', status: s.error }, 502, origin);
+  const raw = (s.parsed && Array.isArray(s.parsed.offers)) ? s.parsed.offers : [];
+
+  // Keep real product pages only: a URL from the search results, on a store's own site, not a search page.
+  const byHost = new Set();
+  const cand = [];
+  for (const o of raw) {
+    const url = String(o && o.url || '');
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
+    if (!/^https?:/.test(url) || NOT_STORES.test(host) || SEARCH_PAGE.test(url)) continue;
+    if (s.seen.size && !s.seen.has(normUrl(url))) continue;
+    if (byHost.has(host)) continue;
+    byHost.add(host);
+    cand.push({ store: clean(o.store, 40) || host, store_en: clean(o.store_en, 40), url, host, price: toNum(o.price) || null });
+    if (cand.length >= 8) break;
+  }
+
+  const checked = await Promise.all(cand.map(o => checkPage(o, query, he)));
+  const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
+    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, how: o.how, page_name: clean(o.page_name, 120) }))
+    .sort((a, c) => (a.out - c.out) || (a.price - c.price));
+  // Found on the store's site but the page did not let us read the price.
+  const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
+    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status }));
+
+  const result = { q: query, verified, unverified, checked_at: new Date().toISOString(), tried: cand.length };
+  if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
+  return json(result, 200, origin);
+}
+
 // ---------- Chipi app: ideas and feedback from users ----------
 async function chipiFeedback(env, request, origin) {
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
@@ -538,6 +743,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === '/feedback') return chipiFeedback(env, request, origin);
     if (path === '/identify') return chipiIdentify(env, request, origin);
+    if (path === '/live') return chipiLive(env, request, origin, ctx);
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
