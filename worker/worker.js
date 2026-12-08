@@ -680,6 +680,21 @@ async function checkPage(o, q, he) {
   }
 }
 
+// Big chains and their real websites: a chain's name on another site is a mistake of the search.
+const CHAINS = [['שופרסל', 'shufersal'], ['KSP', 'ksp'], ['קיי אס פי', 'ksp'], ['איוורי', 'ivory'], ['באג', 'bug'], ['מחסני חשמל', 'payngo'], ['סופר-פארם', 'super-pharm'], ['סופר פארם', 'super-pharm'],
+  ['רמי לוי', 'rami-levy'], ['ויקטורי', 'victory'], ['יוחננוף', 'yochananof'], ['אושר עד', 'osherad'], ['קרפור', 'carrefour'], ['הום סנטר', 'homecenter'], ['איקאה', 'ikea'], ['ACE', 'ace'],
+  ['קסטרו', 'castro'], ['פוקס', 'fox'], ['רנואר', 'renuar'], ['טרמינל', 'terminalx'], ['גולף', 'golf'], ['נעמן', 'naamanp'], ['טויס אר אס', 'toysrus'], ['מגה ספורט', 'megasport'], ['דקאתלון', 'decathlon'], ['אלקטרה', 'electra'], ['שקם', 'shekem']];
+function fixStoreName(store, host) {
+  const st = String(store || ''), h = String(host || '').toLowerCase();
+  for (const [name, dom] of CHAINS) {
+    if (st.toLowerCase().includes(name.toLowerCase()) && !h.includes(dom)) {
+      const stem = h.replace(/^(www|shop|m)\./, '').split('.')[0];
+      return stem ? stem.charAt(0).toUpperCase() + stem.slice(1) : st;
+    }
+  }
+  return st;
+}
+
 async function chipiLive(env, request, origin, ctx) {
   let b = {};
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
@@ -689,7 +704,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live10/' + encodeURIComponent((query + '|' + he).toLowerCase()));
+  const key = new Request('https://cache.chipi/live11/' + encodeURIComponent((query + '|' + he).toLowerCase()));
   const hit = await caches.default.match(key);
   if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
 
@@ -721,7 +736,8 @@ async function chipiLive(env, request, origin, ctx) {
     if (byHost.has(host)) continue;
     byHost.add(host);
     const branches = (Array.isArray(o.branches) ? o.branches : []).filter(x => x && (x.address || x.name)).slice(0, 12).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
-    cand.push({ store: clean(o.store, 40) || host, store_en: clean(o.store_en, 40), url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60) });
+    const fixed = fixStoreName(clean(o.store, 40) || host, host);
+    cand.push({ store: fixed, store_en: fixed === clean(o.store, 40) ? clean(o.store_en, 40) : '', url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60) });
     if (cand.length >= 12) break;
   }
 
