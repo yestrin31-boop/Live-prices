@@ -968,7 +968,7 @@ let FD='',FN=0,FAMOK=true;
 const FSTG=['📍 מאתר איפה אתה…','⛽ מחפש תחנות באזור…','🧽 בודק מה יש בכל תחנה…','כמעט מוכן…'];
 function fStage(i){const b=document.querySelector('#fOut .fthink b');if(b){b.textContent=tr(FSTG[Math.min(i,FSTG.length-1)])}}
 const WEB_URL='https://yestrin31-boop.github.io/Live-prices/';
-const BUILD='20261208194107';
+const BUILD='20261208194355';
 (function(){if(BUILD=='dev'||!/^https:\/\/yestrin31-boop\.github\.io/.test(location.href))return;let busy=false;const chk=async()=>{if(busy||document.visibilityState!='visible')return;busy=true;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/const BUILD='([^']+)'/);if(m&&m[1]!=BUILD){const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA/.test(a.tagName))){location.replace(location.pathname+'?u='+m[1]);return}}}catch(e){}busy=false};setTimeout(chk,1500);document.addEventListener('visibilitychange',chk);setInterval(chk,300000)})();
 async function fuelFind(auto){const o=$('fOut');if(!auto)FN++;const row='<div class="sk"><i style="width:36px;height:36px;border-radius:10px"></i><span><i style="width:55%"></i><i style="width:35%"></i></span><i style="width:64px;height:30px"></i></div>';
  o.innerHTML='<div class="mood think fthink" role="status">'+chipi('think',52)+'<span><b></b><small>צ׳יפי חושב, זה לוקח כמה שניות</small></span></div>'+row+row+row;try{trNode(o)}catch(e){}fStage(0);
@@ -978,7 +978,7 @@ async function fuelFind(auto){const o=$('fOut');if(!auto)FN++;const row='<div cl
  const q='[out:json][timeout:20];nwr["amenity"="fuel"]'+ar+';out bb center;';
  const OP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];let j=null;
  const TQ=[q.replace(ar,ar5),q];
- const ck='fuelc:'+me.map(x=>x.toFixed(2)).join(',');try{const c=JSON.parse(sessionStorage.getItem(ck)||'null');if(c&&Date.now()-c.t<6e5&&c.j.elements.length&&c.j.am){j=c.j;FD+=' cache'}}catch(e){}
+ const ck='fuelc:'+me.map(x=>x.toFixed(2)).join(',');try{const c=JSON.parse(localStorage.getItem(ck)||'null');if(c&&Date.now()-c.t<864e5&&c.j.elements.length&&c.j.am){j=c.j;FD+=' cache'}}catch(e){}
  let WIN=+(LS.get('fuelWin',3))||0;
  const race=(qq,okEmpty,first,tmo)=>new Promise(res=>{const f0=first==null?WIN:first,ord=[f0,...[3,0,1,2].filter(x=>x!==f0)];let left=4,done=false,emp=null;const acs=[];const fin=v=>{if(done)return;done=true;acs.forEach(a=>{try{a.abort()}catch(e){}});res(v)};
    ord.forEach((i,k)=>setTimeout(async()=>{if(done){left--;return}const u=OP[i],hn='ABCD'[i];const ac=new AbortController();acs.push(ac);const t=setTimeout(()=>ac.abort(),tmo||14000);
@@ -1005,7 +1005,7 @@ async function fuelFind(auto){const o=$('fOut');if(!auto)FN++;const row='<div cl
  fuelDraw();
  if(FAMOK==='loading'&&FUEL.length){const A=j.elements.filter(e=>(e.tags||{}).amenity=='fuel').map(e=>{const [la,lo]=P(e),B=e.bounds,bx=(B&&B.minlat!=B.maxlat?[B.minlat-.0004,B.minlon-.0005,B.maxlat+.0004,B.maxlon+.0005]:[la-.0006,lo-.0007,la+.0006,lo+.0007]).map(v=>v.toFixed(5)).join(',');return 'nwr["amenity"~"^(fast_food|cafe|restaurant|car_wash|toilets|compressed_air|charging_station)$"]('+bx+');nwr["shop"~"^(convenience|kiosk|supermarket)$"]('+bx+');'}).join('');
    FD+=' |';const j2=await race('[out:json][timeout:25];('+A+');out center qt;',false,WIN,25000);if(window.__fq!==my)return;
-   if(j2){FD+=' P='+j2.elements.length;j.elements=j.elements.concat(j2.elements);j.am=1;FAMOK=true;try{sessionStorage.setItem(ck,JSON.stringify({t:Date.now(),j}))}catch(e){}build()}else{FD+=' P:fail';FAMOK=false}
+   if(j2){FD+=' P='+j2.elements.length;j.elements=j.elements.concat(j2.elements);j.am=1;FAMOK=true;try{const ks=JSON.parse(localStorage.getItem('fuelc_keys')||'[]').filter(k=>k!==ck);ks.push(ck);while(ks.length>6)localStorage.removeItem(ks.shift());localStorage.setItem('fuelc_keys',JSON.stringify(ks));localStorage.setItem(ck,JSON.stringify({t:Date.now(),j:{elements:j.elements.map(e=>({lat:e.lat,lon:e.lon,center:e.center,bounds:e.bounds,tags:e.tags}))  ,am:1}}))}catch(e){}build()}else{FD+=' P:fail';FAMOK=false}
    fuelDraw()}}
 window.fuelFind=fuelFind;
 function fuelList(){return FUEL.filter(x=>(!FB||x.b==FB)&&(FF=='all'||(FF=='diesel'&&x.diesel)||(FF=='h24'&&x.h24)||(x.am[FF])))}
