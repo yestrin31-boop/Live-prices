@@ -769,11 +769,17 @@ async function chipiLive(env, request, origin, ctx) {
   if (env.DB) {
     await ensureUsage(env.DB);
     const per = Number(env.LIVE_PER_USER) > 0 ? Number(env.LIVE_PER_USER) : LIVE_PER_USER;
-    const who = 'live:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = today();
-    const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first();
-    if (row && row.n >= per) return json({ error: 'limit', left: 0, per }, 429, origin);
-    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
-    left = Math.max(0, per - ((row && row.n) || 0) - 1);
+    // Counted per phone (a random id the app keeps), because many mobile users share one internet address.
+    // The address still gets a wider cap, so clearing the app's data does not give endless checks.
+    const day = today(), ip = 'liveip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+    const dev = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? 'livedev:' + b.device : null;
+    const who = dev || ip;
+    const get = async (k) => ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, k).first()) || { n: 0 }).n;
+    const nWho = await get(who), nIp = dev ? await get(ip) : nWho;
+    if (nWho >= per || (dev && nIp >= per * 8)) return json({ error: 'limit', left: 0, per }, 429, origin);
+    const up = 'INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1';
+    await env.DB.batch(dev ? [env.DB.prepare(up).bind(day, who), env.DB.prepare(up).bind(day, ip)] : [env.DB.prepare(up).bind(day, who)]);
+    left = Math.max(0, per - nWho - 1);
   }
 
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
