@@ -523,40 +523,45 @@ const toNum = (v) => {
 // Read the price written on a product page.
 function readPagePrice(html) {
   const out = { structured: [], visible: [], name: '', currency: '', out: false };
+  const ranked = [];
+  let mainSeen = false;
   const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   out.title = t ? t[1].replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   // JSON-LD
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let j; try { j = JSON.parse(m[1].trim()); } catch { continue; }
-    const walk = (o, depth) => {
+    const walk = (o, depth, main) => {
       if (!o || typeof o !== 'object' || depth > 6) return;
-      if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+      if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1, main)); return; }
       const type = [].concat(o['@type'] || []).join(' ');
-      if (/Product/i.test(type) && o.name && !out.name) out.name = String(o.name).slice(0, 200);
+      if (/ItemList|BreadcrumbList|WebSite|Organization/i.test(type)) return; // related products, not this one
+      if (/Product/i.test(type)) { main = !mainSeen; mainSeen = true; if (o.name && !out.name) out.name = String(o.name).slice(0, 200); }
       if (/Offer/i.test(type) || o.price !== undefined || o.lowPrice !== undefined) {
         const p = toNum(o.price !== undefined ? o.price : o.lowPrice);
         const cur = String(o.priceCurrency || '').toUpperCase();
-        if (p && (!cur || cur === 'ILS' || cur === 'NIS')) out.structured.push(p);
+        if (p && (!cur || cur === 'ILS' || cur === 'NIS')) ranked.push({ p, r: main ? 0 : 3 });
         if (cur) out.currency = cur;
         if (/OutOfStock|SoldOut|Discontinued/i.test(String(o.availability || ''))) out.out = true;
       }
-      if (o['@graph']) walk(o['@graph'], depth + 1);
-      if (o.offers) walk(o.offers, depth + 1);
-      if (o.mainEntity) walk(o.mainEntity, depth + 1);
+      if (o['@graph']) walk(o['@graph'], depth + 1, main);
+      if (o.offers) walk(o.offers, depth + 1, main);
+      if (o.mainEntity) walk(o.mainEntity, depth + 1, main);
     };
-    walk(j, 0);
+    walk(j, 0, false);
   }
   // Meta tags and microdata
   for (const m of html.matchAll(/<meta[^>]+(?:property|name|itemprop)=["'](?:product:price:amount|og:price:amount|price|twitter:data1)["'][^>]*>/gi)) {
     const c = m[0].match(/content=["']([^"']+)["']/i);
-    if (c && toNum(c[1])) out.structured.push(toNum(c[1]));
+    if (c && toNum(c[1])) ranked.push({ p: toNum(c[1]), r: 1 });
   }
   for (const m of html.matchAll(/itemprop=["']price["'][^>]*content=["']([^"']+)["']|content=["']([^"']+)["'][^>]*itemprop=["']price["']/gi)) {
-    const p = toNum(m[1] || m[2]); if (p) out.structured.push(p);
+    const p = toNum(m[1] || m[2]); if (p) ranked.push({ p, r: 2 });
   }
+  // A price under 2 ILS is a quantity or a placeholder, not a product price.
+  out.structured = ranked.filter(x => x.p >= 2).sort((a, b) => a.r - b.r).map(x => x.p);
   if (!out.name) { const n = html.match(/<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)["']/i); if (n) out.name = n[1].slice(0, 200); }
   // Prices shown on the page with a shekel sign
-  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&#8362;|&#x20aa;/gi, '₪');
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<\/?(?:span|b|strong|bdi|sup|sub|small|i|em)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' | ').replace(/&nbsp;|&#160;/g, ' ').replace(/&#8362;|&#x20aa;/gi, '₪');
   for (const m of text.matchAll(/₪\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:₪|ש["״]ח|ש&quot;ח)/g)) {
     const p = toNum(m[1] || m[2]); if (p) out.visible.push(p);
   }
@@ -600,14 +605,18 @@ async function checkPage(o, q, he) {
     res.out = p.out;
     const claim = toNum(o.price);
     const near = (a, b) => Math.abs(a - b) <= Math.max(1, b * 0.01);
-    if (p.structured.length) {
-      // The store's own structured price is the truth. Prefer the one equal to what search saw, else the lowest.
-      res.price = (claim && p.structured.find(x => near(x, claim))) || Math.min(...p.structured);
-      res.status = 'verified'; res.how = 'page';
-    } else if (claim && p.visible.some(x => near(x, claim))) {
+    const vis = p.visible.filter(x => x >= 2), inVis = (x) => vis.some(v => near(v, x));
+    const both = p.structured.find(x => inVis(x));
+    if (both) {
+      // Written in the page data AND shown on the page: the safest price.
+      res.price = both; res.status = 'verified'; res.how = 'page';
+    } else if (p.structured.length && !vis.length) {
+      // Price drawn by script, so only the page data has it.
+      res.price = p.structured[0]; res.status = 'verified'; res.how = 'page';
+    } else if (claim && inVis(claim)) {
       res.price = claim; res.status = 'verified'; res.how = 'text';
-    } else if (p.visible.length === 1) {
-      res.price = p.visible[0]; res.status = 'verified'; res.how = 'text';
+    } else if (!p.structured.length && new Set(vis).size === 1) {
+      res.price = vis[0]; res.status = 'verified'; res.how = 'text';
     } else {
       res.status = 'noprice';
     }
