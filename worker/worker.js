@@ -59,7 +59,62 @@ async function callClaude(env, body) {
   const text = await res.text();
   let data = null;
   try { data = JSON.parse(text); } catch {}
+  if (data && data.usage) { try { await addCost(env, data.usage); } catch {} }
   return { ok: res.ok, status: res.status, data, text };
+}
+
+// ---------- Money: what each AI call costs, and a daily budget ----------
+// Prices of claude-haiku-5-5: $0.10 per million input tokens, $0.50 per million output tokens, web search $10 per 1,000.
+// Kept in micro-dollars (1,000,000 = $1). Change the budget with the Worker variable DAILY_BUDGET_USD.
+const DAILY_BUDGET_USD = 1.0;          // about 3.3 ILS a day, about 100 ILS a month
+const LIVE_PER_USER = 5;               // new live checks per person (internet connection) per day
+const today = () => new Date().toISOString().slice(0, 10);
+async function addCost(env, u) {
+  if (!env.DB) return;
+  const ws = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
+  const inT = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  const micro = Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
+  if (!micro) return;
+  await ensureUsage(env.DB);
+  await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + ?').bind(today(), 'cost', micro, micro).run();
+}
+async function spentToday(env) {
+  if (!env.DB) return 0;
+  await ensureUsage(env.DB);
+  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'cost').first();
+  return row ? row.n / 1e6 : 0;
+}
+async function budgetOk(env) {
+  const budget = Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD;
+  return (await spentToday(env)) < budget;
+}
+
+// ---------- Shared price memory: one search serves everybody for a day ----------
+async function memGet(env, k, maxAgeMs) {
+  if (!env.DB) return null;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
+  const row = await env.DB.prepare('SELECT v, t FROM memory WHERE k = ?').bind(k).first();
+  if (!row || Date.now() - row.t > maxAgeMs) return null;
+  try { return JSON.parse(row.v); } catch { return null; }
+}
+async function memPut(env, k, v) {
+  if (!env.DB) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
+  await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind(k, JSON.stringify(v), Date.now()).run();
+}
+// Privacy and size: daily counters (they hold IP addresses) are deleted after two days, memory after 30 days.
+async function cleanup(env) {
+  if (!env.DB) return;
+  const old = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
+  await env.DB.prepare('DELETE FROM usage WHERE day < ?').bind(old).run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
+  await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
+}
+// The same product written a little differently gets the same key: "Dell WM126 Wireless Mouse" = "wireless mouse dell wm126".
+function prodKey(q) {
+  const t = String(q || '').toLowerCase().replace(/(\d)\s+(gb|tb|ml|l|g|kg|inch)\b/g, '$1$2')
+    .split(/[^0-9a-z\u0590-\u05ff]+/).filter(w => w.length > 1 && !/^(the|and|for|with|new|של|עם|חדש)$/.test(w));
+  return [...new Set(t)].sort().join(' ').slice(0, 200);
 }
 
 function textOf(data) {
@@ -489,8 +544,8 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 {"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
 Up to 8 offers, from different stores. Look hard for the EXACT same product (same brand, model, size, colour). Only if a store does not sell the exact one, you may give its closest similar product with match "similar". Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
-const STORES_PROMPT = (q, he, hint) => `Check Israeli stores one by one for this exact product: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.
-Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital, Payngo, Office Depot, Super-Pharm, Shufersal, Terminal X, Home Center, Ace'} — and also other Israeli stores that are known for this kind of product.
+const STORES_PROMPT = (q, he, hint) => `Find where this exact product is sold online in Israel right now, checking stores one by one: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.
+Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital, Payngo, Office Depot, Super-Pharm, Shufersal, Terminal X, Home Center, Ace'} — and also other Israeli stores, chains, boutiques and small shops that sell this kind of product. Search in Hebrew and in English; you may use zap.co.il only to discover which stores sell it.
 For each store that sells it, give the PRODUCT PAGE on the store's own website (never a search or category page).
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
 {"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
@@ -704,25 +759,31 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = new Request('https://cache.chipi/live11/' + encodeURIComponent((query + '|' + he).toLowerCase()));
-  const hit = await caches.default.match(key);
-  if (hit) { const c = await hit.json(); try { await addBranches(env, ctx, c.verified || [], lat, lng); } catch {} return json({ ...c, cached: true }, 200, origin); }
+  const key = 'live:' + prodKey(query);
+  const hit = await memGet(env, key, 24 * 3600_000);
+  if (hit) { try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
 
+  if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
+  if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+  let left = null;
   if (env.DB) {
     await ensureUsage(env.DB);
-    const who = 'live:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
+    const per = Number(env.LIVE_PER_USER) > 0 ? Number(env.LIVE_PER_USER) : LIVE_PER_USER;
+    const who = 'live:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = today();
     const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first();
-    if (row && row.n >= LIVE_DAILY_IP) return json({ error: 'limit' }, 429, origin);
+    if (row && row.n >= per) return json({ error: 'limit', left: 0, per }, 429, origin);
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
+    left = Math.max(0, per - ((row && row.n) || 0) - 1);
   }
 
-  // Two searches at the same time: a general one and one that goes store by store.
+  // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
   const qen = clean(b.qen, 160) || query;
-  const [s1, s2, ab] = await Promise.all([searchJson(env, LIVE_PROMPT(query, he, hint), 4), searchJson(env, STORES_PROMPT(query, he, hint), 5), b.abroad === false ? null : abroadCore(env, ctx, qen).catch(() => null)]);
-  if (s1.error && s2.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
-  const s = { seen: new Set([...(s1.seen || []), ...(s2.seen || [])]) };
+  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
+  const s2 = { error: 'skipped' };
+  if (s1.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
+  const s = { seen: new Set([...(s1.seen || [])]) };
   const seenHosts = new Set([...s.seen].map(u => u.split('/')[0]));
-  const raw = [s1, s2].flatMap(x => (x.parsed && Array.isArray(x.parsed.offers)) ? x.parsed.offers : []);
+  const raw = [s1].flatMap(x => (x.parsed && Array.isArray(x.parsed.offers)) ? x.parsed.offers : []);
 
   // Keep real product pages only: a URL from the search results, on a store's own site, not a search page.
   const byHost = new Set();
@@ -757,11 +818,32 @@ async function chipiLive(env, request, origin, ctx) {
     if (med) abroad = abroad.filter(a => a.total_ils >= med * 0.6);
   }
   const result = { q: query, verified, unverified, abroad, usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
-  if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), s2: s2.error || String(s2.answer || '').slice(-300), raw: raw.length, ab: ab ? (ab.error || String(ab.answer || '').slice(-200)) : null };
+  if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), raw: raw.length };
+  result.left = left;
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
-  if (verified.length || unverified.length) ctx.waitUntil(caches.default.put(key, new Response(toCache, { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + LIVE_CACHE_SECONDS } })));
+  if (verified.length || unverified.length) { try { await memPut(env, key, JSON.parse(toCache)); } catch {} }
   return json(result, 200, origin);
+}
+
+// ---------- Chipi app: abroad prices, only when the shopper opens the abroad tab ----------
+async function chipiAbroad(env, request, origin, ctx) {
+  let b = {};
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const q = clean(b.q, 160), ref = Number(b.ref) || 0;
+  if (!q) return json({ error: 'query missing' }, 400, origin);
+  const key = 'ab:' + prodKey(q);
+  let res = await memGet(env, key, 24 * 3600_000);
+  if (!res) {
+    if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+    const a = await abroadCore(env, ctx, q);
+    if (a.error) return json({ error: 'search failed' }, 502, origin);
+    res = { offers: a.offers, rate: a.rate, checked_at: new Date().toISOString() };
+    try { await memPut(env, key, res); } catch {}
+  }
+  // Far cheaper than the Israeli price = probably fake, used or a part.
+  const offers = ref ? res.offers.filter(o => o.total_ils >= ref * 0.6) : res.offers;
+  return json({ ...res, offers }, 200, origin);
 }
 
 // ---------- Chipi app: the physical branches of one store (asked once, kept for 30 days) ----------
@@ -774,23 +856,8 @@ async function chipiBranches(env, request, origin, ctx) {
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
   const store = clean(b.store, 40), host = clean(b.host, 60).replace(/^www\./, '');
   if (!store && !host) return json({ branches: [] }, 200, origin);
-  const key = new Request('https://cache.chipi/branches/' + encodeURIComponent((host || store).toLowerCase()));
-  const hit = await caches.default.match(key);
-  if (hit) return json(await hit.json(), 200, origin);
-  if (env.DB) {
-    await ensureUsage(env.DB);
-    const who = 'br:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
-    const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first();
-    if (row && row.n >= 60) return json({ error: 'limit', branches: [] }, 429, origin);
-    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
-  }
-  const s = await searchJson(env, BR_PROMPT(store, host), 2);
-  if (s.error) return json({ error: 'search failed', branches: [] }, 502, origin);
-  const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
-    .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
-  const result = { store, host, branches };
-  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + 30 * 86400 } })));
-  return json(result, 200, origin);
+  const branches = await storeBranches(env, ctx, { store, host }).catch(() => []);
+  return json({ store, host, branches }, 200, origin);
 }
 
 // ---------- Branches near the shopper, found on the server so the app gets one finished answer ----------
@@ -839,13 +906,14 @@ async function reverse(lat, lon) {
   } catch { return ''; }
 }
 async function storeBranches(env, ctx, o) {
-  const key = new Request('https://cache.chipi/branches/' + encodeURIComponent((o.host || o.store).toLowerCase()));
-  const hit = await caches.default.match(key);
-  if (hit) return (await hit.json()).branches || [];
+  const key = 'br:' + (o.host || o.store).toLowerCase();
+  const hit = await memGet(env, key, 30 * 86400_000);
+  if (hit) return hit.branches || [];
+  if (!(await budgetOk(env))) return [];
   const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2);
   const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
     .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
-  if (!s.error) ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify({ branches }), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + 30 * 86400 } })));
+  if (!s.error) { try { await memPut(env, key, { branches }); } catch {} }
   return branches;
 }
 // For every store: its branches sorted by distance from the shopper, with an exact address when we can get one.
@@ -962,6 +1030,7 @@ export default {
     if (path === '/identify') return chipiIdentify(env, request, origin);
     if (path === '/live') return chipiLive(env, request, origin, ctx);
     if (path === '/branches') return chipiBranches(env, request, origin, ctx);
+    if (path === '/abroad2') return chipiAbroad(env, request, origin, ctx);
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
