@@ -1686,11 +1686,15 @@ function ingDraw(){const v=ING,out=$('ingOut');if(!v||!out)return;const A=x=>Arr
  const nt=A(v.per100).filter(x=>Array.isArray(x)&&x[0]);if(nt.length)h+='<p class="ingk">📊 ב־100 גרם'+(v.fromLabel===false?' <small style="font-weight:500">(ערכים אופייניים, לא מהתווית)</small>':'')+'</p><table class="ingt">'+nt.map(x=>'<tr><td>'+esc(S2(x[0]))+'</td><td>'+esc(S2(x[1]))+'</td></tr>').join('')+'</table>';
  const pr=v.produce;if(pr&&typeof pr=='object')h+='<p class="ingk">🍎 פרי וירק</p><ul class="ili">'+[['📅 עונה',pr.season],['👀 איך בוחרים',pr.pick],['🧊 איך שומרים',pr.keep],['🚿 איך שוטפים',pr.wash]].filter(x=>x[1]).map(x=>'<li><b>'+x[0]+'</b><small>'+esc(S2(x[1]))+'</small></li>').join('')+'</ul>';
  if(v.tip)h+='<p class="why">💡 '+esc(S2(v.tip))+'</p>';if(v.retake)h+='<p class="why">📷 '+esc(S2(v.retake))+'</p>';
- h+='<div class="ingb" style="margin-top:14px"><button type="button" class="shx" style="margin:0" onclick="ingSay()">🔊 הקרא לי</button><button type="button" class="shx" style="margin:0" onclick="ingPrice()">💰 איפה הכי זול</button></div>';
+ h+='<div class="ingb" style="margin-top:14px"><button type="button" class="shx" style="margin:0" onclick="ingSay()">🔊 הקרא לי</button><button type="button" class="shx" style="margin:0" onclick="ingPrice()">💰 איפה הכי זול</button></div><button type="button" class="shx" onclick="ingShare()">📤 שתף עם חברים</button>';
  h+='<p class="fine">מידע כללי בלבד, לא ייעוץ רפואי. באלרגיה, תמיד בדוק את התווית שעל האריזה.</p>';
  out.innerHTML=h;try{trNode(out)}catch(e){}}
 window.ingSay=()=>{const v=ING;if(!v)return;const my=LS.get('alg',[]),AL=Object.fromEntries(ALG),hit=my.filter(k=>(v.allergens||[]).includes(k));
  speak([v.name,hit.length?'זהירות, מכיל '+hit.map(k=>AL[k]).join(', '):'',v.summary,({good:'מתאים ליום יום',ok:'כדאי במידה',limit:'כדאי להגביל'})[v.score]||'',(v.red||[]).length?'יש סימון אדום':'' ].filter(Boolean).join('. '))};
+window.ingShare=()=>{const v=ING;if(!v)return;const AL=Object.fromEntries(ALG),RD={sugar:'סוכר',sodium:'נתרן',satfat:'שומן רווי'};
+ const sc=({good:'🟢 מתאים ליום־יום',ok:'🟡 במידה',limit:'🔴 כדאי להגביל'})[v.score]||'',red=(v.red||[]).filter(k=>RD[k]),al=(v.allergens||[]).map(k=>AL[k]||k);
+ const t=['🥗 מה יש ב'+v.name+'?',sc,v.summary||'',red.length?'🔴 סימון אדום: '+red.map(k=>RD[k]).join(', '):'',al.length?'🥜 אלרגנים: '+al.join(', '):''].filter(Boolean).join('\n');
+ openShare(t,()=>shareCard(v.name,({good:'🟢',ok:'🟡',limit:'🔴'})[v.score]||'🥗',sc.replace(/^\S+\s/,'')||'סריקת מרכיבים'))};
 window.ingPrice=()=>{const n=ING&&ING.name;if(!n)return;closeTool();go('scan');setMode('txt');ask(n)};
 
 }
@@ -1727,6 +1731,7 @@ const oc=window.obClose;const ob=document.getElementById('ob');if(ob&&!localStor
 })();
 </script>
 <style id="v-live">
+#shs,#nxs{z-index:90}
 .estp{display:block;font-size:11px;font-weight:700;color:var(--mute);line-height:1.1}
 .lvok{margin:6px 0 0;font-size:13px;color:var(--good);font-weight:700}
 .brn{font-weight:800;color:var(--ink)}
