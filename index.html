@@ -1581,7 +1581,7 @@ const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv
  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),130000);
  Promise.race([window.__me?Promise.resolve(window.__me):where().then(m=>{if(m)window.__me=m;return m}).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),8000))])
  .then(me=>fetch(API_URL.replace(/\/$/,'')+'/live',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.assign({q,he:d.name,qen:qEn(d),stores},me?{lat:me[0],lng:me[1]}:{})),signal:ac.signal}))
- .then(r=>{if(r.status==429)throw {limit:1};if(!r.ok)throw {code:r.status};return r.json()})
+ .then(async r=>{if(r.status==429)throw {limit:1};if(!r.ok){let t='';try{t=JSON.stringify(await r.json())}catch(e){}throw {code:/credit balance/i.test(t)?'השירות לא זמין כרגע':r.status,nore:/credit balance/i.test(t)}}return r.json()})
  .then(j=>{const V=Array.isArray(j.verified)?j.verified:[];d._est=est;
    d.il=V.map(v=>{const e=est.find(x=>sameStore(x,v))||{};return {store:v.store,en:v.store_en||e.en||'',host:v.host,url:v.url,price:+v.price,live:1,out:!!v.out||v.stock=='out',stock:v.stock||(v.out?'out':''),allbr:Array.isArray(v.branches)?v.branches:[],sim:v.match&&v.match!='exact',pn:v.page_name||'',diff:v.diff||'',imp:e.imp||'',war:e.war||'',ship:e.ship,pickup:e.pickup,colors:e.colors,city:'אונליין'}}).filter(x=>x.price>0);
    d.il.forEach(x=>{const b=x.allbr[0];if(!b)return;x.br=[b.name&&!String(b.address).includes(b.name)?String(b.name).replace(/^סניף\s+/,''):'',b.address].filter(Boolean).join(', ');if(b.lat){x.ll=[(+b.lat).toFixed(5),(+b.lon).toFixed(5)]}x.brq=x.store+' '+(b.address||b.name);if(b.km!=null){x.km=b.km;x.kmA=!!b.approx}x.pickup=true});
@@ -1593,7 +1593,7 @@ const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv
    if(d.live&&d.nop){d.nop=0}
    if(d.live){const b0=bestOf(d);const sc=scans.find(x=>x.name==d.name);if(sc&&b0){sc.best=b0.price;LS.set('scans',scans)}}
  })
- .catch(e=>{d._lv=e&&e.limit?'limit':'fail';d._lvErr=e&&e.code?String(e.code):(e&&e.name=='AbortError'?'זמן':'רשת');if(d._lv=='fail'&&!d._lvRetry){d._lvRetry=1;LVF.delete(d);d._lv=null;setTimeout(()=>{if(R===d){liveCheck(d);render()}},800)}})
+ .catch(e=>{d._lv=e&&e.limit?'limit':'fail';d._lvErr=e&&e.code?String(e.code):(e&&e.name=='AbortError'?'זמן':'רשת');if(d._lv=='fail'&&!d._lvRetry&&!(e&&e.nore)){d._lvRetry=1;LVF.delete(d);d._lv=null;setTimeout(()=>{if(R===d){liveCheck(d);render()}},800)}})
  .finally(()=>{clearTimeout(to);if(R!==d||!d._lv||d._lv=='busy')return;tab='il';render();
    if(S.read||S.simple||S.narr)setTimeout(()=>{if(R===d)readOut()},300)});
  return true}
