@@ -11,6 +11,6 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "live-prices-db"
-database_id = "9950833f-e39e-4e4f-be95-57a20d58b59d"
+database_id = "570420d9-a64d-432d-91f1-35ede5ea2df5"
 
 # The secret ANTHROPIC_API_KEY is stored in Cloudflare and is kept on every deploy.
