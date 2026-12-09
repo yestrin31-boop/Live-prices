@@ -913,6 +913,49 @@ async function chipiLive(env, request, origin, ctx) {
   return json(result, 200, origin);
 }
 
+// ---------- Chipi helper chat: only about Chipi and shopping, no web search (cheap) ----------
+const ASSIST_PER_DAY = 15;
+const ASSIST_PROMPT = `You are "Chipi" (צ׳יפי), the friendly helper inside the Chipi price-comparison app for Israel.
+Answer ONLY about: how to use the Chipi app, and general shopping questions (what to look for when buying a product type, how to compare, what a spec means, consumer rights in Israel in general terms).
+If asked anything else (general knowledge, personal life, news, coding, politics, medicine beyond a product label), say kindly in one sentence that you only help with Chipi and shopping, and offer a shopping-related way you can help.
+You cannot see live prices. For a price or "where is it cheapest", tell the user to scan or type the product in Chipi (the camera, barcode, typing or microphone buttons on the scan screen) and Chipi will check the stores.
+Never invent prices, store stock, or store policies. Do not give legal or medical advice; give general information and suggest checking with the store or a professional.
+Reply in the user's language (Hebrew by default), short and clear: at most 6 short lines, simple words, no markdown headings.
+
+What Chipi does (use this to explain the app):
+- Scan screen: photo (camera button, zoom 1x/2x/3x, flash ⚡ when the phone supports it, gallery 🖼), barcode, typing, or voice. Chipi identifies the product.
+- Results: real prices read from each store's own product page (marked ✓), stock (in stock / out of stock), exact product or the closest similar one (marked ≈ with what is different), nearest branch with address, distance, opening hours and Waze, delivery price and time when the store states them. Tabs: Israel and Abroad (abroad is checked when the tab is opened, price to the door with VAT).
+- Filters: all, near me 📍, fastest ⚡, free delivery 🚚. Crown 👑 marks the cheapest including delivery.
+- Free: 3 new up-to-date store checks a day; products someone already checked today are free and unlimited. One free price alert: in the results tap "🔔 Tell me when the price drops"; it is checked every morning and shown in Saved.
+- Saved ♥ tab: saved products and the alert. Tools 🧰 tab: ingredient scanner (allergens), unit-price calculator, installments calculator, real-deal checker, fuel prices, holiday lists, my dates, savings, Eilat VAT-free, clubs and benefits, Yad2.
+- Profile 👤: language (Hebrew, English, Russian, Arabic), simple mode, bigger text, read aloud, read every action aloud.
+- Paid plans (Basic, Premium) are coming soon; nothing is charged today.`;
+
+async function chipiAssist(env, request, origin) {
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const device = cleanDev(b.device);
+  if (!device) return json({ error: 'device' }, 400, origin);
+  const msgs = (Array.isArray(b.msgs) ? b.msgs : []).slice(-8)
+    .map(m => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user', content: clean(m && m.content, 600) }))
+    .filter(m => m.content);
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return json({ error: 'empty' }, 400, origin);
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+  if (env.DB) {
+    await ensureUsage(env.DB);
+    const day = today(), who = 'assist:' + device;
+    const n = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first()) || { n: 0 }).n;
+    if (n >= ASSIST_PER_DAY) return json({ error: 'limit', per: ASSIST_PER_DAY }, 429, origin);
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
+  }
+  const lang = ['he', 'en', 'ru', 'ar'].includes(b.lang) ? b.lang : 'he';
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 500, system: ASSIST_PROMPT + `\nThe app language is "${lang}".`, messages: msgs });
+  if (!r.ok || !r.data) return json({ error: 'fail', status: r.status }, 502, origin);
+  const text = (r.data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+  return json({ text: text.slice(0, 1500) }, 200, origin);
+}
+
 // ---------- Price history and price alerts ----------
 // Every checked price is kept, so later we can show how a price moved and re-check pages without AI.
 const FREE_WATCHES = 1;
@@ -1207,6 +1250,7 @@ export default {
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
     if (path === '/watch') return chipiWatch(env, request, origin);
+    if (path === '/assist') return chipiAssist(env, request, origin);
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
