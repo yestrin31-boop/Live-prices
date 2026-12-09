@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['data/build.py', '.github/workflows/supermarket-prices.yml']
+    paths: ['data/build.py', 'data/geo.py', '.github/workflows/supermarket-prices.yml']
 permissions:
   contents: write
 concurrency:
@@ -26,6 +26,9 @@ jobs:
       - run: python data/build.py out
         env:
           STORES_PER_GROUP: '3'
+      - name: ATMs and fuel stations for all of Israel (map tiles)
+        run: python data/geo.py out
+        continue-on-error: true
       - name: Publish to the data branch (no history, so the repository stays small)
         run: |
           cd out
