@@ -658,6 +658,52 @@ async function addReport(env, request, origin) {
   return json({ ok: true }, 200, origin);
 }
 
+
+// ---------- "What's wrong?" reports from the results screen ----------
+// Each report is kept for the owner to see in the admin page. When two different phones report the same
+// store for the same product (wrong price, link that doesn't lead to the product, store doesn't sell it)
+// within 14 days, that store's offer is removed from the shared memory, so nobody else sees it; the next
+// check reads the store's page again. One report alone changes nothing, so a single person can't hide a store.
+const FLAG_KINDS = /^(price|link|other_product|no_stock|other)$/;
+async function flagTable(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, pk TEXT, q TEXT, name TEXT, kind TEXT, store TEXT, host TEXT, url TEXT, price REAL, device TEXT, t INTEGER, done INTEGER DEFAULT 0)').run();
+}
+async function addFlag(env, request, origin) {
+  if (!env.DB) return json({ error: 'db missing' }, 501, origin);
+  let b; try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const kind = String(b.r || ''), q = clean(b.q || b.n, 120), device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : '';
+  if (!FLAG_KINDS.test(kind) || !q || !device) return json({ error: 'missing fields' }, 400, origin);
+  let host = ''; const url = /^https:\/\//.test(String(b.url || '')) ? String(b.url).slice(0, 300) : '';
+  try { host = url ? new URL(url).hostname.replace(/^www\./, '') : ''; } catch {}
+  await flagTable(env);
+  const pk = prodKey(q), now = Date.now();
+  const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_reports WHERE device = ? AND t > ?').bind(device, now - 3600_000).first();
+  if (mine && mine.n >= 20) return json({ error: 'too many reports' }, 429, origin);
+  const same = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_reports WHERE device = ? AND pk = ? AND kind = ? AND t > ?').bind(device, pk, kind, now - 86400_000).first();
+  if (same && same.n) return json({ ok: true, dup: true }, 200, origin);
+  await env.DB.prepare('INSERT INTO user_reports (pk, q, name, kind, store, host, url, price, device, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(pk, q, clean(b.n, 120), kind, clean(b.store, 60), host, url, Number(b.price) > 0 ? Number(b.price) : null, device, now).run();
+  let removed = false;
+  if (host && /^(price|link|no_stock)$/.test(kind)) {
+    const n = await env.DB.prepare('SELECT COUNT(DISTINCT device) AS n FROM user_reports WHERE pk = ? AND host = ? AND kind IN (\'price\',\'link\',\'no_stock\') AND t > ?').bind(pk, host, now - 14 * 86400_000).first();
+    if (n && n.n >= 2) {
+      for (const k of ['live:' + pk, 'live:' + pk + ':style']) {
+        const row = await env.DB.prepare('SELECT v, t FROM memory WHERE k = ?').bind(k).first().catch(() => null);
+        if (!row) continue;
+        let v; try { v = JSON.parse(row.v); } catch { continue; }
+        const keep = o => !(o && (String(o.host || '').replace(/^www\./, '') === host || (o.url && o.url.includes(host))));
+        const before = (v.verified || []).length + (v.unverified || []).length;
+        v.verified = (v.verified || []).filter(keep); v.unverified = (v.unverified || []).filter(keep);
+        if ((v.verified.length + v.unverified.length) !== before) {
+          await env.DB.prepare('UPDATE memory SET v = ? WHERE k = ?').bind(JSON.stringify(v), k).run(); removed = true;
+        }
+      }
+      if (removed) await env.DB.prepare('UPDATE user_reports SET done = 1 WHERE pk = ? AND host = ?').bind(pk, host).run();
+    }
+  }
+  return json({ ok: true, removed }, 200, origin);
+}
+
 async function listReports(env, request, origin) {
   if (!env.DB) return json({ error: 'db missing', reports: [] }, 200, origin);
   let b;
@@ -1998,6 +2044,7 @@ async function chipiAdmin(env, request, origin) {
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
+    flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
@@ -2584,6 +2631,7 @@ export default {
     if (path === '/sub') return chipiSub(env, request, origin);
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/store') return chipiStore(env, request, origin);
+    if (path === '/flag') return addFlag(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
     // Unknown address: nothing here. (The old photo endpoint lived here and skipped the daily budget.)
