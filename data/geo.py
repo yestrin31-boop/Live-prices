@@ -1,20 +1,22 @@
-# Once a day: download ATMs and fuel stations (with what each station has) for all of Israel
-# from OpenStreetMap, and save them as small map tiles. The app reads a few tiles near the user,
-# so these tools work at once and do not depend on the public map servers being free right now.
-# If every map server fails, the tiles from the previous day are kept.
-import json, math, os, sys, time
+# Once a day: build the map data the app uses, from the daily OpenStreetMap extract of Israel published by Geofabrik.
+# A file download is allowed for any use, commercial included, under the ODbL licence (credit OpenStreetMap, keep the
+# data open). The public Overpass servers are not used: their rules do not allow commercial apps.
+#
+# Output (in the data branch, folder geo/):
+#   atm/<tile>.json, fuel/<tile>.json   ATMs and fuel stations by map tile (what each station has nearby)
+#   chain/<key>.json                    every branch of a chain (KSP, Shufersal, Super-Pharm...), found by the chain's name
+#   places.json                         towns and cities with their names in 4 languages, to find a destination without a server
+#   meta.json                           which files exist and when they were built
+# If the download fails, yesterday's files are kept.
+import json, math, os, sys, time, re
 import requests
 
 OUT = (sys.argv[1] if len(sys.argv) > 1 else 'out') + '/geo'
-BBOX = '29.45,34.2,33.35,35.95'
-SERVERS = [
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
-    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-]
+PBF_URL = 'https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf'
+PBF = '/tmp/il.osm.pbf'
 PREV = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/geo/'
 UA = {'User-Agent': 'Chipi price app daily map build (github.com/yestrin31-boop/Live-prices)'}
+BOX = (29.45, 34.2, 33.35, 35.95)
 
 ATM_KEYS = ['amenity', 'name', 'name:he', 'name:en', 'operator', 'operator:he', 'operator:en', 'brand', 'brand:he',
             'network', 'opening_hours', 'fee', 'cash_in', 'addr:street', 'addr:housenumber']
@@ -23,30 +25,11 @@ FUEL_KEYS = ['amenity', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'bra
              'charging_station', 'fuel:diesel', 'opening_hours']
 POI_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'brand', 'brand:he', 'brand:en',
             'compressed_air']
-
-
-def overpass(q):
-    for attempt in range(3):
-        for url in SERVERS:
-            try:
-                r = requests.post(url, data={'data': q}, headers=UA, timeout=400)
-                if r.status_code != 200:
-                    print('  ', url, r.status_code); continue
-                j = r.json()
-                if j.get('remark') and any(w in j['remark'].lower() for w in ('error', 'timed out', 'runtime')):
-                    print('  ', url, j['remark'][:80]); continue
-                if j.get('elements'):
-                    return j['elements']
-            except Exception as e:
-                print('  ', url, str(e)[:80])
-        time.sleep(30)
-    return None
-
-
-def pt(e):
-    if 'lat' in e: return e['lat'], e['lon']
-    c = e.get('center') or {}
-    return c.get('lat'), c.get('lon')
+SHOP_KEYS = ['shop', 'amenity', 'name', 'name:he', 'name:en', 'brand', 'brand:he', 'brand:en', 'addr:street',
+             'addr:housenumber', 'addr:city', 'opening_hours', 'addr:place']
+POI_AMENITY = {'fast_food', 'cafe', 'restaurant', 'car_wash', 'toilets', 'compressed_air', 'charging_station'}
+POI_SHOP = {'convenience', 'kiosk', 'supermarket'}
+PLACE = {'city', 'town', 'village'}
 
 
 def tile(la, lo):
@@ -57,7 +40,97 @@ def sub(t, keys):
     return {k: t[k] for k in keys if k in t}
 
 
-def save(kind, items):
+# The same key in the app (index.html, chainKey) and in the server (worker.js, chainKey): keep the three identical.
+def chain_key(name):
+    k = re.sub(r'[^0-9a-z֐-׿]', '', str(name).lower())
+    h = 0x811c9dc5
+    for ch in k.encode('utf-8'):
+        h = ((h ^ ch) * 0x01000193) & 0xffffffff
+    return k, format(h, '08x')
+
+
+def download():
+    for attempt in range(3):
+        try:
+            with requests.get(PBF_URL, headers=UA, stream=True, timeout=600) as r:
+                r.raise_for_status()
+                with open(PBF, 'wb') as f:
+                    for c in r.iter_content(1 << 20):
+                        f.write(c)
+            print('downloaded', os.path.getsize(PBF) // (1 << 20), 'MB')
+            return True
+        except Exception as e:
+            print('download failed', e)
+            time.sleep(60)
+    return False
+
+
+def read():
+    import osmium
+    atm, fuel, poi, shops, places = [], [], [], [], []
+    fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
+          .with_locations()
+          .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place')))
+    for o in fp:
+        t = {tg.k: tg.v for tg in o.tags}
+        if o.is_node():
+            if not o.location.valid():
+                continue
+            la, lo, bb = o.location.lat, o.location.lon, None
+        else:
+            pts = [(n.location.lat, n.location.lon) for n in o.nodes if n.location.valid()]
+            if not pts:
+                continue
+            las, los = [p[0] for p in pts], [p[1] for p in pts]
+            bb = [min(las), min(los), max(las), max(los)]
+            la, lo = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+        if not (BOX[0] <= la <= BOX[2] and BOX[1] <= lo <= BOX[3]):
+            continue
+        a, s = t.get('amenity'), t.get('shop')
+        it = {'la': round(la, 6), 'lo': round(lo, 6)}
+        if a == 'atm' or (a == 'bank' and t.get('atm') == 'yes'):
+            atm.append(dict(it, t=sub(t, ATM_KEYS)))
+        if a == 'fuel':
+            f = dict(it, t=sub(t, FUEL_KEYS))
+            if bb: f['bb'] = [round(x, 6) for x in bb]
+            fuel.append(f)
+        if a in POI_AMENITY or s in POI_SHOP:
+            poi.append(dict(it, t=sub(t, POI_KEYS)))
+        if (s or a == 'pharmacy') and (t.get('name') or t.get('brand')):
+            shops.append(dict(it, t=sub(t, SHOP_KEYS)))
+        if o.is_node() and t.get('place') in PLACE and t.get('name'):
+            places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
+                           'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
+    return atm, fuel, poi, shops, places
+
+
+def dedupe(items, digits):
+    seen, out = set(), []
+    for it in items:
+        k = (round(it['la'], digits), round(it['lo'], digits), it['t'].get('name', ''))
+        if k in seen: continue
+        seen.add(k); out.append(it)
+    return out
+
+
+def near_fuel(fuel, poi):
+    grid = {}
+    for q in poi:
+        grid.setdefault((round(q['la'] * 500), round(q['lo'] * 500)), []).append(q)
+    for f in fuel:
+        la, lo = f['la'], f['lo']
+        near = []
+        gi, gj = round(la * 500), round(lo * 500)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                near += grid.get((gi + di, gj + dj), [])
+        near = [q for q in near if abs(q['la'] - la) < 0.0012 and abs(q['lo'] - lo) < 0.0014 and q is not f]
+        near.sort(key=lambda q: (q['la'] - la) ** 2 + (q['lo'] - lo) ** 2)
+        f['p'] = near[:25]
+    return fuel
+
+
+def save_tiles(kind, items):
     tiles = {}
     for it in items:
         tiles.setdefault(tile(it['la'], it['lo']), []).append(it)
@@ -68,82 +141,66 @@ def save(kind, items):
     return sorted(tiles)
 
 
-def keep_previous(kind):
+def save_chains(shops):
+    groups = {}
+    for s in shops:
+        t = s['t']
+        keys = set()
+        for n in (t.get('name'), t.get('name:he'), t.get('name:en'), t.get('brand'), t.get('brand:he'), t.get('brand:en')):
+            if n:
+                k, h = chain_key(n)
+                if len(k) >= 2: keys.add(h)
+        for h in keys:
+            groups.setdefault(h, []).append(s)
+    os.makedirs(f'{OUT}/chain', exist_ok=True)
+    names = []
+    for h, v in groups.items():
+        if len(v) < 2: continue  # a single shop is not a chain
+        with open(f'{OUT}/chain/{h}.json', 'w', encoding='utf-8') as f:
+            json.dump(v[:3000], f, ensure_ascii=False, separators=(',', ':'))
+        names.append(h)
+    return sorted(names)
+
+
+def keep_previous():
+    # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        names = idx.get(kind) or []
-        os.makedirs(f'{OUT}/{kind}', exist_ok=True)
-        for k in names:
-            r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
-            if r.ok:
-                with open(f'{OUT}/{kind}/{k}.json', 'w', encoding='utf-8') as f:
-                    f.write(r.text)
-        print(kind, 'kept from the previous day:', len(names), 'tiles')
-        return names, idx.get(kind + '_t')
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains')):
+            os.makedirs(f'{OUT}/{kind}', exist_ok=True)
+            for k in idx.get(lst) or []:
+                r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
+                if r.ok:
+                    open(f'{OUT}/{kind}/{k}.json', 'w', encoding='utf-8').write(r.text)
+        r = requests.get(PREV + 'places.json', timeout=60)
+        if r.ok: open(f'{OUT}/places.json', 'w', encoding='utf-8').write(r.text)
+        print('kept the previous day')
+        return idx
     except Exception as e:
-        print(kind, 'no previous tiles', e)
-        return [], None
-
-
-def atms():
-    el = overpass(f'[out:json][timeout:300];(nwr["amenity"="atm"]({BBOX});nwr["amenity"="bank"]["atm"="yes"]({BBOX}););out center tags;')
-    if el is None: return None
-    seen, out = set(), []
-    for e in el:
-        la, lo = pt(e)
-        if la is None: continue
-        k = f'{la:.4f},{lo:.4f}'
-        if k in seen: continue
-        seen.add(k)
-        out.append({'la': round(la, 6), 'lo': round(lo, 6), 't': sub(e.get('tags') or {}, ATM_KEYS)})
-    return out
-
-
-def fuel():
-    st = overpass(f'[out:json][timeout:300];nwr["amenity"="fuel"]({BBOX});out bb center tags;')
-    if st is None: return None
-    poi = overpass(f'[out:json][timeout:300];nwr["amenity"="fuel"]({BBOX})->.f;'
-                   '(nwr(around.f:120)["amenity"~"^(fast_food|cafe|restaurant|car_wash|toilets|compressed_air|charging_station)$"];'
-                   'nwr(around.f:120)["shop"~"^(convenience|kiosk|supermarket)$"];);out center tags;') or []
-    grid = {}
-    for e in poi:
-        la, lo = pt(e)
-        if la is None: continue
-        grid.setdefault((round(la * 500), round(lo * 500)), []).append({'la': round(la, 6), 'lo': round(lo, 6), 't': sub(e.get('tags') or {}, POI_KEYS)})
-    out, seen = [], set()
-    for e in st:
-        t = e.get('tags') or {}
-        if t.get('amenity') != 'fuel': continue
-        la, lo = pt(e)
-        if la is None: continue
-        k = f'{la:.5f},{lo:.5f}'
-        if k in seen: continue
-        seen.add(k)
-        b = e.get('bounds')
-        near = []
-        gi, gj = round(la * 500), round(lo * 500)
-        for di in (-1, 0, 1):
-            for dj in (-1, 0, 1):
-                near += grid.get((gi + di, gj + dj), [])
-        near = [q for q in near if abs(q['la'] - la) < 0.0012 and abs(q['lo'] - lo) < 0.0014]
-        near.sort(key=lambda q: (q['la'] - la) ** 2 + (q['lo'] - lo) ** 2)
-        it = {'la': round(la, 6), 'lo': round(lo, 6), 't': sub(t, FUEL_KEYS), 'p': near[:25]}
-        if b: it['bb'] = [b['minlat'], b['minlon'], b['maxlat'], b['maxlon']]
-        out.append(it)
-    return out
+        print('no previous files', e)
+        return {}
 
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    meta = {}
     now = time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime())
-    for kind, fn in (('atm', atms), ('fuel', fuel)):
-        items = fn()
-        if items:
-            meta[kind] = save(kind, items)
-            meta[kind + '_t'] = now
-            print(kind, len(items), 'places in', len(meta[kind]), 'tiles')
-        else:
-            meta[kind], meta[kind + '_t'] = keep_previous(kind)
+    meta = None
+    if download():
+        try:
+            atm, fuel, poi, shops, places = read()
+            atm, fuel, shops = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5)
+            print('atm', len(atm), 'fuel', len(fuel), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
+            if len(atm) > 500 and len(fuel) > 300:
+                meta = {'src': 'OpenStreetMap (Geofabrik extract), ODbL', 'atm': save_tiles('atm', atm), 'atm_t': now,
+                        'fuel': save_tiles('fuel', near_fuel(fuel, poi)), 'fuel_t': now,
+                        'chains': save_chains(shops), 'chain_t': now}
+                with open(f'{OUT}/places.json', 'w', encoding='utf-8') as f:
+                    json.dump(places, f, ensure_ascii=False, separators=(',', ':'))
+                meta['places_t'] = now
+        except Exception as e:
+            print('build failed', e)
+    if not meta:
+        meta = keep_previous()
     with open(f'{OUT}/meta.json', 'w', encoding='utf-8') as f:
         json.dump(meta, f, separators=(',', ':'))
+    print('meta', {k: (len(v) if isinstance(v, list) else v) for k, v in meta.items()})

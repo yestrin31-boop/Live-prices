@@ -22,11 +22,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install requests
+      - run: pip install requests osmium
       - run: python data/build.py out
         env:
           STORES_PER_GROUP: '3'
-      - name: ATMs and fuel stations for all of Israel (map tiles)
+      - name: Map data for all of Israel from the OpenStreetMap extract (ATMs, fuel, chain branches, towns)
         run: python data/geo.py out
         continue-on-error: true
       - name: Publish to the data branch (no history, so the repository stays small)
