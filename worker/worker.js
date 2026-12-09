@@ -46,51 +46,150 @@ Then answer with ONLY one JSON object, no comments, no markdown:
 Never put the " character inside a value: write ש״ח, not ש"ח. Do not add any text before or after the JSON.
 List up to 5 offers, cheapest first. Use only prices you actually saw in the search results, never estimate. If you found no reliable price, return an empty offers list.`;
 
-async function callClaude(env, body) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  const text = await res.text();
-  let data = null;
-  try { data = JSON.parse(text); } catch {}
-  if (data && data.usage) { try { await addCost(env, data.usage); } catch {} }
+// Every AI call goes through here. Before the call, money is reserved against the daily and monthly caps
+// (an upper estimate, in one atomic step), so many calls arriving at once still cannot pass the cap.
+// After the call, the reservation is corrected to the real cost. No database, or a switch off: no AI at all.
+async function callClaude(env, body, opt) {
+  const o = opt || {};
+  const feature = o.feature || body.__f || 'other';
+  delete body.__f;
+  const res0 = await reserveSpend(env, estimateMicro(body), feature, o.assist === true);
+  if (!res0.ok) return { ok: false, status: 429, data: null, text: res0.why, budget: true };
+  let res, text = '', data = null;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    text = await res.text();
+    try { data = JSON.parse(text); } catch {}
+  } catch (e) {
+    await settleSpend(env, res0, null, feature, true);
+    return { ok: false, status: 599, data: null, text: String(e && e.message || e) };
+  }
+  await settleSpend(env, res0, data && data.usage, feature, !res.ok);
   return { ok: res.ok, status: res.status, data, text };
 }
 
-// ---------- Money: what each AI call costs, and a daily budget ----------
+// ---------- Money: what each AI call costs, and hard daily and monthly caps ----------
 // Prices of claude-haiku-5-5: $0.10 per million input tokens, $0.50 per million output tokens, web search $10 per 1,000.
-// Kept in micro-dollars (1,000,000 = $1). Change the budget with the Worker variable DAILY_BUDGET_USD.
-const DAILY_BUDGET_USD = 1.0;          // about 3.3 ILS a day, about 100 ILS a month
-const LIVE_PER_USER = 3;               // new live checks per person (internet connection) per day
+// Kept in micro-dollars (1,000,000 = $1).
+// MONTHLY_BUDGET_USD: the most the owner pays in a month (25 dollars, about 92 ILS, leaving room for the exchange rate). DAILY_BUDGET_USD spreads it over the month.
+// PAID_BUDGET_USD: money that paying subscribers really paid (after Google's fee and refunds), set by the owner by hand.
+// It is a separate pool, used only by subscribers, so free users can never use it up. Today it is 0.
+const DAILY_BUDGET_USD = 1.0;
+const MONTHLY_BUDGET_USD = 25;
+const LIVE_PER_MONTH = 10;             // new live checks per phone per month (free plan)
+const LIVE_PER_DAY_MAX = 5;            // and at most this many in one day
+const LIVE_NEW_BONUS = 5;              // extra checks in a phone's first 7 days
+const LIVE_PER_IP_DAY = 30;            // per internet connection per day, against reinstalls and bots
 const today = () => new Date().toISOString().slice(0, 10);
-async function addCost(env, u) {
-  if (!env.DB) return;
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+function estimateMicro(body) {
+  // An upper estimate of one call, so the reservation is rarely too small.
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  const ws = tools.reduce((n, t) => n + (/web_search/.test(t.type || '') ? (t.max_uses || 5) : 0), 0);
+  // Search results come back as input; 25,000 tokens per search is well above what we see, on purpose.
+  const inTok = JSON.stringify(body.messages || '').length / 2 + String(body.system || '').length / 2 + ws * 25000 + (/"image"/.test(JSON.stringify(body.messages || '')) ? 3000 : 0);
+  return Math.round(inTok * 0.1 + (body.max_tokens || 1000) * 0.5 + ws * 10000) + 200;
+}
+function costMicro(u) {
+  if (!u) return 0;
   const ws = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
   const inT = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-  const micro = Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
-  if (!micro) return;
+  return Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
+}
+function caps(env, assist) {
+  const day = (Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD) * 1e6;
+  const month = (Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD) * 1e6;
+  // The helper may use the whole day; everything else stops at 85%, so the helper keeps working.
+  return { day: Math.round(assist ? day : day * 0.85), month: Math.round(assist ? month : month * 0.85) };
+}
+const ADD = 'INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n';
+async function bump(env, key, who, n) { try { await env.DB.prepare(ADD).bind(key, who, n).run(); } catch {} }
+async function reserveSpend(env, micro, feature, assist) {
+  if (!env.DB) return { ok: false, why: 'no database: AI is off' };
+  if (await isOff(env, feature)) return { ok: false, why: 'switched off' };
   await ensureUsage(env.DB);
-  await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + ?').bind(today(), 'cost', micro, micro).run();
+  const c = caps(env, assist), d = today(), m = thisMonth();
+  await env.DB.batch([
+    env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(d, 'spend'),
+    env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(m, 'spend'),
+  ]);
+  const take = (k, cap) => env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= ? RETURNING n').bind(micro, k, 'spend', micro, cap).first();
+  const a = await take(d, c.day);
+  if (!a) { await bump(env, d, 'deny:' + feature, 1); return { ok: false, why: 'daily budget reached' }; }
+  const b = await take(m, c.month);
+  if (!b) {
+    await env.DB.prepare('UPDATE usage SET n = n - ? WHERE day = ? AND who = ?').bind(micro, d, 'spend').run();
+    await bump(env, d, 'deny:' + feature, 1);
+    return { ok: false, why: 'monthly budget reached' };
+  }
+  return { ok: true, micro, d, m };
+}
+async function settleSpend(env, r, usage, feature, failed) {
+  if (!r || !r.ok || !env.DB) return;
+  const real = costMicro(usage), delta = real - r.micro;
+  try {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.d, 'spend'),
+      env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.m, 'spend'),
+      env.DB.prepare(ADD).bind(r.m, 'fc:' + feature, real),
+      env.DB.prepare(ADD).bind(r.m, 'fn:' + feature, 1),
+      env.DB.prepare(ADD).bind(r.d, 'fc:' + feature, real),
+      ...(failed ? [env.DB.prepare(ADD).bind(r.m, 'err:' + feature, 1)] : []),
+    ]);
+  } catch {}
 }
 async function spentToday(env) {
-  if (!env.DB) return 0;
+  if (!env.DB) return Infinity;
   await ensureUsage(env.DB);
-  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'cost').first();
+  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'spend').first();
   return row ? row.n / 1e6 : 0;
 }
-// Price checks may use the daily budget minus a small reserve, so the helper chat keeps working
-// after the checks run out. The total never goes above the daily budget.
-const ASSIST_RESERVE_SHARE = 0.15;
+// A quick check before starting work. The real guard is the reservation in callClaude.
 async function budgetOk(env, forAssist) {
-  const budget = Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD;
-  const cap = forAssist ? budget : budget * (1 - ASSIST_RESERVE_SHARE);
-  return (await spentToday(env)) < cap;
+  if (!env.DB) return false;
+  const c = caps(env, forAssist);
+  await ensureUsage(env.DB);
+  const [d, m] = await Promise.all([
+    env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'spend').first(),
+    env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(thisMonth(), 'spend').first(),
+  ]);
+  return (d ? d.n : 0) < c.day && (m ? m.n : 0) < c.month;
+}
+// Emergency switches: per feature or all at once ("all"). Set in the admin page (kept in the database)
+// or as a Cloudflare variable OFF_<FEATURE>=1 (works even when the database is down). No app update needed.
+let FLAGS = null, FLAGS_T = 0;
+async function isOff(env, feature) {
+  const f = String(feature || '').toUpperCase();
+  if (env.OFF_ALL === '1' || env['OFF_' + f] === '1') return true;
+  if (!env.DB) return false;
+  if (!FLAGS || Date.now() - FLAGS_T > 30000) {
+    try {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+      const r = await env.DB.prepare('SELECT k, v FROM flags').all();
+      FLAGS = Object.fromEntries((r.results || []).map(x => [x.k, x.v])); FLAGS_T = Date.now();
+    } catch { FLAGS = FLAGS || {}; }
+  }
+  return FLAGS['off:all'] === '1' || FLAGS['off:' + String(feature || '').toLowerCase()] === '1';
+}
+// Who used Chipi today (a random phone id, nothing personal), for the admin page.
+async function seen(env, device) {
+  if (!env.DB || !device) return;
+  try {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS active (day TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (day, device))').run();
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS devices (device TEXT PRIMARY KEY, first TEXT NOT NULL)').run();
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO active (day, device) VALUES (?, ?)').bind(today(), device),
+      env.DB.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').bind(device, today()),
+    ]);
+  } catch {}
 }
 
 // ---------- Shared price memory: one search serves everybody for a day ----------
@@ -110,7 +209,9 @@ async function memPut(env, k, v) {
 async function cleanup(env) {
   if (!env.DB) return;
   const old = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
-  await env.DB.prepare('DELETE FROM usage WHERE day < ?').bind(old).run();
+  await env.DB.prepare('DELETE FROM usage WHERE length(day) = 10 AND day < ?').bind(old).run();
+  await env.DB.prepare('DELETE FROM usage WHERE length(day) = 7 AND day < ?').bind(new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 7)).run();
+  try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
 }
@@ -323,7 +424,7 @@ async function abroadCore(env, ctx, q) {
     allowed_domains: ['amazon.com', 'aliexpress.com', 'ebay.com', 'amazon.co.uk', 'amazon.de'],
   };
   const messages = [{ role: 'user', content: ABROAD_PROMPT(q) }];
-  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 4000, tools: [t], messages });
+  const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 4000, tools: [t], messages }, { feature: 'abroad' });
   let r = await ask(tool);
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(tool); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
@@ -463,7 +564,7 @@ function cors(origin) {
   return {
     'Access-Control-Allow-Origin': ok ? origin : ALLOWED_ORIGINS[0],
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
     'Vary': 'Origin',
   };
 }
@@ -519,7 +620,7 @@ async function chipiIdentify(env, request, origin) {
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
   content.push({ type: 'text', text: prompt });
-  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] });
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] }, { feature: 'identify' });
   if (!r.ok) return json({ error: 'ai failed', status: r.status }, 502, origin);
   const parsed = readJson(textOf(r.data));
   if (!parsed) return json({ error: 'could not read result' }, 502, origin);
@@ -596,10 +697,10 @@ function salvage(text) {
   return offers.length || branches.length ? { offers, branches } : null;
 }
 
-async function searchJson(env, prompt, maxUses) {
+async function searchJson(env, prompt, maxUses, feat) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
-  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages });
+  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages }, { feature: feat || 'live' });
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
@@ -851,25 +952,33 @@ async function chipiLive(env, request, origin, ctx) {
 
   const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
   const hit = await memGet(env, key, 24 * 3600_000);
-  if (hit) { dropOdd(hit.verified || []); try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
+  if (hit) { if (env.DB) { await ensureUsage(env.DB); await bump(env, thisMonth(), 'hit:live', 1); } dropOdd(hit.verified || []); try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
 
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
   if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
-  let left = null;
+  let left = null, liveQ = null;
   if (env.DB) {
     await ensureUsage(env.DB);
-    const per = Number(env.LIVE_PER_USER) > 0 ? Number(env.LIVE_PER_USER) : LIVE_PER_USER;
-    // Counted per phone (a random id the app keeps), because many mobile users share one internet address.
-    // The address still gets a wider cap, so clearing the app's data does not give endless checks.
-    const day = today(), ip = 'liveip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
-    const dev = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? 'livedev:' + b.device : null;
-    const who = dev || ip;
-    const get = async (k) => ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, k).first()) || { n: 0 }).n;
-    const nWho = await get(who), nIp = dev ? await get(ip) : nWho;
-    if (nWho >= per || (dev && nIp >= per * 8)) return json({ error: 'limit', left: 0, per }, 429, origin);
+    // Fair use: each phone (a random id the app keeps) gets LIVE_PER_MONTH new checks a month, at most LIVE_PER_DAY_MAX a day,
+    // plus LIVE_NEW_BONUS in its first week. The internet address gets a wider daily cap, so reinstalling the app or a bot
+    // cannot take the budget of everyone else.
+    const day = today(), month = thisMonth(), ip = 'liveip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+    const devId = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : null;
+    const get = async (k, w) => ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n;
+    const nIp = await get(day, ip);
+    if (nIp >= (Number(env.LIVE_PER_IP_DAY) || LIVE_PER_IP_DAY)) return json({ error: 'limit', left: 0, per: 0, why: 'ip' }, 429, origin);
+    let per = Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH, nM = 0, nD = 0;
+    if (devId) {
+      await seen(env, devId);
+      const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(devId).first().catch(() => null);
+      if (first && (Date.now() - Date.parse(first.first)) < 7 * 86400_000) per += LIVE_NEW_BONUS;
+      nM = await get(month, 'livedev:' + devId); nD = await get(day, 'livedev:' + devId);
+      if (nM >= per || nD >= LIVE_PER_DAY_MAX) return json({ error: 'limit', left: Math.max(0, per - nM), per, period: nM >= per ? 'month' : 'day' }, 429, origin);
+    }
     const up = 'INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1';
-    await env.DB.batch(dev ? [env.DB.prepare(up).bind(day, who), env.DB.prepare(up).bind(day, ip)] : [env.DB.prepare(up).bind(day, who)]);
-    left = Math.max(0, per - nWho - 1);
+    await env.DB.batch([env.DB.prepare(up).bind(day, ip), ...(devId ? [env.DB.prepare(up).bind(month, 'livedev:' + devId), env.DB.prepare(up).bind(day, 'livedev:' + devId)] : [])]);
+    left = devId ? Math.max(0, per - nM - 1) : null;
+    liveQ = { devId, day, month, ip };
   }
 
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
@@ -877,7 +986,15 @@ async function chipiLive(env, request, origin, ctx) {
   const T0 = Date.now();
   const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
-  if (s1.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
+  if (s1.error) {
+    // The check did not happen, so it does not count.
+    if (liveQ && env.DB) {
+      const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?';
+      try { await env.DB.batch([env.DB.prepare(down).bind(liveQ.day, liveQ.ip), ...(liveQ.devId ? [env.DB.prepare(down).bind(liveQ.month, 'livedev:' + liveQ.devId), env.DB.prepare(down).bind(liveQ.day, 'livedev:' + liveQ.devId)] : [])]); } catch {}
+    }
+    if (/^429/.test(String(s1.error))) return json({ error: 'budget' }, 429, origin);
+    return json({ error: 'search failed', status: s1.error }, 502, origin);
+  }
   const s = { seen: new Set([...(s1.seen || [])]) };
   const seenHosts = new Set([...s.seen].map(u => u.split('/')[0]));
   const raw = [s1].flatMap(x => (x.parsed && Array.isArray(x.parsed.offers)) ? x.parsed.offers : []);
@@ -956,6 +1073,7 @@ async function chipiAssist(env, request, origin) {
   try { b = await request.json(); } catch {}
   const device = cleanDev(b.device);
   if (!device) return json({ error: 'device' }, 400, origin);
+  await seen(env, device);
   const msgs = (Array.isArray(b.msgs) ? b.msgs : []).slice(-8)
     .map(m => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user', content: clean(m && m.content, 600) }))
     .filter(m => m.content);
@@ -970,7 +1088,8 @@ async function chipiAssist(env, request, origin) {
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
   }
   const lang = ['he', 'en', 'ru', 'ar'].includes(b.lang) ? b.lang : 'he';
-  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 500, system: ASSIST_PROMPT + `\nThe app language is "${lang}".`, messages: msgs });
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 500, system: ASSIST_PROMPT + `\nThe app language is "${lang}".`, messages: msgs }, { feature: 'assist', assist: true });
+  if (r.budget) return json({ error: 'budget' }, 429, origin);
   if (!r.ok || !r.data) return json({ error: 'fail', status: r.status }, 502, origin);
   const text = (r.data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
   return json({ text: text.slice(0, 1500) }, 200, origin);
@@ -1027,15 +1146,24 @@ async function chipiWatch(env, request, origin) {
 // Once a day: read the watched product pages again (no AI, no search) and note drops and returns to stock.
 async function recheckWatches(env) {
   await histTables(env);
-  const r = await env.DB.prepare('SELECT * FROM watches ORDER BY COALESCE(checked, 0) ASC LIMIT 60').all();
+  // Runs every 15 minutes and reads at most PAGES_PER_RUN pages, so a run stays inside the free plan's limits
+  // (50 outside requests and little CPU per run). Each watch is checked about once a day. Pages watched by
+  // several people are read once. No AI is used, so alerts cost nothing but these page reads.
+  const PAGES_PER_RUN = 12;
+  if (await isOff(env, 'watch')) return;
+  const r = await env.DB.prepare('SELECT * FROM watches WHERE COALESCE(checked, 0) < ? ORDER BY COALESCE(checked, 0) ASC LIMIT 10').bind(Date.now() - 20 * 3600_000).all();
   const pageCache = new Map();
+  let reads = 0;
   for (const w of r.results || []) {
     let urls = [];
     try { urls = JSON.parse(w.urls); } catch {}
+    const need = urls.filter(u => !pageCache.has(u.url)).length;
+    if (reads + need > PAGES_PER_RUN && reads > 0) break;
     const fresh = [];
     for (const u of urls) {
       let res = pageCache.get(u.url);
-      if (!res) {
+      if (!res && !pageCache.has(u.url)) {
+        reads++;
         try { res = await checkPage({ url: u.url, store: u.store, host: u.host, price: u.price, match: 'exact' }, w.q, w.he, env); } catch { res = null; }
         pageCache.set(u.url, res);
       }
@@ -1145,7 +1273,7 @@ async function storeBranches(env, ctx, o) {
   const hit = await memGet(env, key, 30 * 86400_000);
   if (hit) return hit.branches || [];
   if (!(await budgetOk(env))) return [];
-  const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2);
+  const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2, 'branches');
   const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
     .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
   if (!s.error) { try { await memPut(env, key, { branches }); } catch {} }
@@ -1309,6 +1437,59 @@ async function chipiRoute(env, request, origin) {
   return json({ dest, route: rt || null }, 200, origin);
 }
 
+
+// ---------- Admin page data (only with the owner's ADMIN_KEY, a Cloudflare secret) ----------
+// Counts only: no names, no searches, no locations. Wrong keys are counted per internet address and blocked after 10 a day.
+const FEATURES = ['live', 'identify', 'assist', 'abroad', 'branches'];
+async function chipiAdmin(env, request, origin) {
+  if (!env.DB) return json({ error: 'no database' }, 500, origin);
+  await ensureUsage(env.DB);
+  const ipKey = 'adminbad:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+  const bad = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipKey).first()) || { n: 0 }).n;
+  if (bad >= 10) return json({ error: 'blocked for today' }, 429, origin);
+  const key = request.headers.get('x-admin-key') || '';
+  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || key !== env.ADMIN_KEY) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
+  let b = {};
+  try { b = await request.json(); } catch {}
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch)$/.test(String(b.feature || ''))) {
+    await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
+    FLAGS = null;
+  }
+  if (b.action === 'revenue' && /^(subs|ads|aff)$/.test(String(b.kind || ''))) {
+    const ils = Math.max(0, Math.round(Number(b.ils) || 0));
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'rev:' + b.kind, ils).run();
+  }
+  const d = today(), m = thisMonth();
+  const rows = (await env.DB.prepare('SELECT day, who, n FROM usage WHERE day IN (?, ?)').bind(d, m).all()).results || [];
+  const v = (k, w) => { const r = rows.find(x => x.day === k && x.who === w); return r ? r.n : 0; };
+  const now = new Date(), dom = now.getUTCDate(), dim = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  const usd = (x) => Math.round(x / 1e4) / 100;
+  const c = caps(env, true);
+  const monthUsd = usd(v(m, 'spend')), dayUsd = usd(v(d, 'spend'));
+  const one = async (q, ...a) => { try { const r = await env.DB.prepare(q).bind(...a).first(); return r ? Object.values(r)[0] : 0; } catch { return 0; } };
+  const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f) }));
+  const flagRows = ((await env.DB.prepare('SELECT k, v FROM flags').all()).results || []).filter(x => x.v === '1').map(x => x.k.replace('off:', ''));
+  return json({
+    now: now.toISOString(),
+    budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), paid_pool_usd: Number(env.PAID_BUDGET_USD) || 0 },
+    spend: { today_usd: dayUsd, month_usd: monthUsd, forecast_month_usd: Math.round(monthUsd / dom * dim * 100) / 100, month_pct: Math.round(monthUsd / usd(c.month) * 100) },
+    revenue_ils: { subs: v(m, 'rev:subs'), ads: v(m, 'rev:ads'), aff: v(m, 'rev:aff') },
+    features: feats,
+    live_cache_hits: v(m, 'hit:live'),
+    users: {
+      today: await one('SELECT COUNT(*) FROM active WHERE day = ?', d),
+      month: await one('SELECT COUNT(DISTINCT device) FROM active WHERE day >= ?', m + '-01'),
+      new_month: await one('SELECT COUNT(*) FROM devices WHERE first >= ?', m + '-01'),
+      all: await one('SELECT COUNT(*) FROM devices'),
+    },
+    feedback_month: await one('SELECT COUNT(*) FROM feedback WHERE created_at >= ?', m + '-01'),
+    feedback_latest: await (async () => { try { return ((await env.DB.prepare('SELECT text, stars, lang, created_at FROM feedback ORDER BY id DESC LIMIT 10').all()).results || []); } catch { return []; } })(),
+    watches: await one('SELECT COUNT(*) FROM watches'),
+    off: flagRows,
+  }, 200, origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -1316,6 +1497,10 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(origin) });
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, origin);
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: 'origin not allowed' }, 403, origin);
+    const FEAT = { '/osm': 'osm', '/route': 'route', '/live': 'live', '/identify': 'identify', '/assist': 'assist', '/abroad2': 'abroad', '/branches': 'branches', '/watch': 'watch' };
+    const fp = FEAT[new URL(request.url).pathname];
+    if (fp && await isOff(env, fp)) return json({ error: 'off', feature: fp }, 503, origin);
+    if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return osmProxy(request, origin, ctx);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);

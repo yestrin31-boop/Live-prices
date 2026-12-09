@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>צ׳יפי · לוח בקרה</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#14161f;--mut:#5d6375;--ok:#0f7a3d;--warn:#a15c00;--bad:#b3261e;--line:#e3e6ee;--acc:#3b5bdb}
+@media (prefers-color-scheme:dark){:root{--bg:#12141b;--card:#1c1f29;--ink:#eef0f6;--mut:#a5abbd;--ok:#5fd28e;--warn:#f0b357;--bad:#ff8a80;--line:#2c3040;--acc:#8ea6ff}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 12px}h2{font-size:17px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.t{border:1px solid var(--line);border-radius:12px;padding:10px}.t small{color:var(--mut);display:block}.t b{font-size:20px}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
+.bar.w i{background:var(--warn)}.bar.b i{background:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:start}th{color:var(--mut);font-weight:600}
+input,button,select{font:inherit;border-radius:10px;border:1px solid var(--line);padding:9px 12px;background:var(--card);color:var(--ink);min-height:44px}
+button{cursor:pointer;background:var(--acc);color:#fff;border:0;font-weight:700}button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.off{background:var(--bad)}button.on{background:var(--ok)}
+.mut{color:var(--mut);font-size:14px}.err{color:var(--bad);font-weight:700}
+.sw{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1>צ׳יפי · לוח בקרה</h1>
+
+<div class="card" id="login">
+ <h2>כניסה</h2>
+ <p class="mut">המפתח הוא הערך של ADMIN_KEY שהגדרת ב־Cloudflare. הוא נשמר רק בלשונית הזו, ונמחק כשסוגרים אותה. אחרי 10 ניסיונות שגויים ביום הכניסה נחסמת עד מחר.</p>
+ <div class="row"><input id="key" type="password" autocomplete="off" placeholder="מפתח ניהול" aria-label="מפתח ניהול" style="flex:1"><button onclick="login()">כניסה</button></div>
+ <p id="lerr" class="err" role="alert"></p>
+</div>
+
+<div id="app" hidden>
+ <div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mut" id="upd"></span><span class="row"><button class="sec" onclick="load()">רענון</button><button class="sec" onclick="logout()">יציאה</button></span></div>
+
+ <div class="card"><h2>הוצאה על AI (דולר)</h2><div class="tiles" id="spend"></div><p class="mut" id="spendNote"></p></div>
+ <div class="card"><h2>הכנסות החודש (₪, הזנה ידנית)</h2><div class="tiles" id="rev"></div>
+  <div class="row" style="margin-top:10px"><select id="rk" aria-label="סוג הכנסה"><option value="subs">מנויים, אחרי עמלת Google</option><option value="ads">פרסומות</option><option value="aff">עמלות שותפים</option></select><input id="rv" type="number" min="0" inputmode="numeric" placeholder="₪ שהתקבלו בפועל" aria-label="סכום בשקלים" style="width:160px"><button onclick="rev()">שמירה</button></div>
+  <p class="mut">רק כסף שנכנס בפועל לחשבון. התקציב לא גדל אוטומטית מהמספרים האלה.</p></div>
+ <div class="card"><h2>משתמשים</h2><div class="tiles" id="users"></div></div>
+ <div class="card"><h2>מתגי חירום</h2><p class="mut">כיבוי עובד תוך כחצי דקה, בלי עדכון אפליקציה. מה שכבוי, האפליקציה מציגה כ״מושהה זמנית״.</p><div id="sw"></div></div>
+ <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
+ <div class="card"><h2>משובים אחרונים</h2><div id="fb" class="mut"></div></div>
+</div>
+</main>
+<script>
+const API='https://live-prices.chipiapp1.workers.dev/admin';
+const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let KEY='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
+async function call(body){
+ const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-admin-key':KEY},body:JSON.stringify(body||{})});
+ const j=await r.json().catch(()=>({}));
+ if(r.status==401)throw new Error('המפתח שגוי, או ש־ADMIN_KEY לא הוגדר ב־Cloudflare (נדרשים 16 תווים לפחות).');
+ if(r.status==429)throw new Error('יותר מדי ניסיונות שגויים היום מהרשת הזו. נסה מחר או מרשת אחרת.');
+ if(!r.ok)throw new Error('שגיאה '+r.status+(j.error?': '+j.error:''));
+ return j}
+function tile(label,val,sub,pct){const cls=pct==null?'':pct>=90?' b':pct>=75?' w':'';return '<div class="t"><small>'+esc(label)+'</small><b>'+esc(val)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+(pct==null?'':'<div class="bar'+cls+'" role="img" aria-label="'+pct+'%"><i style="width:'+Math.min(100,pct)+'%"></i></div>')+'</div>'}
+function draw(d){
+ $('upd').textContent='עודכן: '+new Date(d.now).toLocaleString('he-IL');
+ const B=d.budget,S=d.spend,dp=Math.round(S.today_usd/B.day_cap_usd*100),fp=Math.round(S.forecast_month_usd/B.month_cap_usd*100);
+ $('spend').innerHTML=tile('היום','$'+S.today_usd,'מתוך $'+B.day_cap_usd,dp)+tile('החודש','$'+S.month_usd,'מתוך $'+B.month_cap_usd,S.month_pct)+tile('תחזית לסוף החודש','$'+S.forecast_month_usd,fp+'% מהתקרה',fp);
+ $('spendNote').textContent='התקרה נאכפת בשרת לפני כל קריאה ל־AI. ההערכה מכוונת גבוה, ולכן ההוצאה בפועל נמוכה מהתקרה. הסכום כאן הוא חישוב לפי מחירון Anthropic; החיוב הרשמי מופיע ב־console.anthropic.com.'+(B.paid_pool_usd?' תוספת מכסף שהתקבל: $'+B.paid_pool_usd+'.':'');
+ const R=d.revenue_ils;$('rev').innerHTML=tile('מנויים','₪'+R.subs)+tile('פרסומות','₪'+R.ads)+tile('שותפים','₪'+R.aff)+tile('סה״כ','₪'+(R.subs+R.ads+R.aff));
+ const U=d.users;$('users').innerHTML=tile('פעילים היום',U.today)+tile('פעילים החודש',U.month)+tile('חדשים החודש',U.new_month)+tile('כל המכשירים',U.all)+tile('התראות מחיר פעילות',d.watches);
+ $('sw').innerHTML=Object.keys(NAMES).map(f=>{const off=d.off.includes(f);return '<div class="sw"><span>'+esc(NAMES[f])+(off?' · <b class="err">כבוי</b>':'')+'</span><button class="'+(off?'on':'off')+'" onclick="flag(\''+f+'\','+(!off)+')">'+(off?'להדליק':'לכבות')+'</button></div>'}).join('');
+ $('feat').innerHTML=d.features.map(f=>'<tr><td>'+esc(NAMES[f.feature]||f.feature)+'</td><td>'+f.calls+'</td><td>'+f.usd+'</td><td>'+f.today_usd+'</td><td>'+f.errors+'</td><td>'+f.refused_today+'</td></tr>').join('');
+ $('hits').textContent='בדיקות שנענו מהזיכרון (בלי עלות): '+d.live_cache_hits+' החודש.';
+ $('fb').innerHTML=(d.feedback_latest||[]).length?d.feedback_latest.map(x=>'<p>'+'★'.repeat(+x.stars||0)+' '+esc(x.text)+' <small>('+esc(x.lang)+', '+esc(String(x.created_at).slice(0,10))+')</small></p>').join(''):'אין עדיין.';
+}
+async function load(body){try{draw(await call(body));$('login').hidden=true;$('app').hidden=false}catch(e){$('lerr').textContent=e.message;$('login').hidden=false;$('app').hidden=true}}
+function login(){KEY=$('key').value.trim();$('key').value='';try{sessionStorage.setItem('chipi_admin',KEY)}catch(e){}load()}
+function logout(){KEY='';try{sessionStorage.removeItem('chipi_admin')}catch(e){}$('app').hidden=true;$('login').hidden=false}
+function flag(f,off){if(off&&f=='all'&&!confirm('לכבות את כל הפונקציות שעולות כסף?'))return;load({action:'flag',feature:f,off})}
+function rev(){const v=+$('rv').value;if(!(v>=0))return;load({action:'revenue',kind:$('rk').value,ils:v});$('rv').value=''}
+$('key').addEventListener('keydown',e=>{if(e.key=='Enter')login()});
+if(KEY)load();
+</script>
+</body>
+</html>
