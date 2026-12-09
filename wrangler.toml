@@ -5,9 +5,9 @@ compatibility_date = "2025-09-01"
 
 workers_dev = true
 
-# Once a day at 06:15 Israel winter time: re-read watched product pages for price alerts.
+# Every 15 minutes: re-read a few watched product pages for price alerts (each watch about once a day).
 [triggers]
-crons = ["15 4 * * *"]
+crons = ["*/15 * * * *"]
 
 [observability]
 enabled = true
