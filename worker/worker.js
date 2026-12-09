@@ -1242,7 +1242,7 @@ async function osmProxy(request, origin, ctx) {
   }, wait));
   let text;
   try { text = await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 300, 1500, 3000][i]))); }
-  catch (e) { return json({ elements: [], remark: 'all map servers failed' }, 502, origin); }
+  catch (e) { return json({ elements: [], remark: 'all map servers failed', why: (e.errors || []).map((x) => String(x && x.message || x).slice(0, 60)) }, 502, origin); }
   ctx.waitUntil(cache.put(key, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } })));
   return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin) } });
 }
