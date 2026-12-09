@@ -148,7 +148,7 @@ function caps(env, assist, grow) {
   const g = Math.max(0, Number(grow) || 0), fx = Math.max(0, FIXED_MICRO || 0);
   const day = Math.max(0, (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) - fx / 30) + g / 30;
   const month = Math.max(0, (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, MONTHLY_BUDGET_USD) * 1e6) - fx) + g;
-  // The helper may use the whole day; everything else stops at 85%, so the helper keeps working.
+  // The helper and photo identification may use the whole day; everything else stops at 85%, so they keep working.
   return { day: Math.round(assist ? day : day * 0.85), month: Math.round(assist ? month : month * 0.85) };
 }
 const ADD = 'INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n';
@@ -792,7 +792,7 @@ async function chipiIdentify(env, request, origin) {
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
   content.push({ type: 'text', text: prompt });
-  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] }, { feature: 'identify' });
+  const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] }, { feature: 'identify', assist: true });   // photo ID is cheap: it shares the helper's reserved 15% of the day, so price checks can't use it all
   if (!r.ok) return json(r.budget ? { error: 'budget' } : { error: 'ai failed', status: r.status }, r.budget ? 429 : 502, origin);
   const parsed = readJson(textOf(r.data));
   if (!parsed) return json({ error: 'could not read result' }, 502, origin);
