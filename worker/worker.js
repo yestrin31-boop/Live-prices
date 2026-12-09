@@ -167,9 +167,18 @@ async function reserveSpend(env, micro, feature, assist, sub) {
       await bump(env, m, 'spendpaid', micro);
       return { ok: true, micro, sub: who, m, d: today() };
     }
-    // His allowance is spent but he still has checks left in his plan (checks cost more than usual this month):
-    // the promise is kept from the owner's budget, which stays under the owner's caps. Counted for the admin page.
-    await bump(env, m, 'subfall:' + feature, 1);
+    // His allowance is spent but he still has checks left in his plan (checks cost more than usual this month).
+    // Next: the subscribers' reserve. It holds only last month's real surplus (what all subscribers paid for AI and did not use),
+    // so it is money already earned and never the owner's own. If the reserve is empty too, the check is not made:
+    // the subscriber gets the free sources and keeps his check. The owner's budget is never used for subscribers.
+    const left = await subReserveLeft(env);
+    if (left >= micro) {
+      await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(m, 'subres').run();
+      const ok = await env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= ? RETURNING n').bind(micro, m, 'subres', micro, left + (await usageN(env, m, 'subres'))).first();
+      if (ok) { await bump(env, m, 'subfall:' + feature, 1); await bump(env, m, 'spendpaid', micro); return { ok: true, micro, sub: 'subres', m, d: today() }; }
+    }
+    await bump(env, m, 'subshort:' + feature, 1);
+    return { ok: false, why: 'subscriber allowance used' };
   }
   const c = caps(env, assist, await growMicro(env)), d = today(), m = thisMonth();
   await env.DB.batch([
@@ -186,6 +195,22 @@ async function reserveSpend(env, micro, feature, assist, sub) {
     return { ok: false, why: 'monthly budget reached' };
   }
   return { ok: true, micro, d, m };
+}
+async function usageN(env, k, w) { try { return ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n; } catch { return 0; } }
+const prevMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
+// What all active subscribers may cost this month together (their allowances). Kept per month, highest seen, by the daily job.
+async function subCapsNow(env) {
+  try { await subsTable(env); let t = 0; for (const r of ((await env.DB.prepare("SELECT plan, yearly FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED') AND test = 0").bind(Date.now()).all()).results || [])) t += subCapMicro(r.plan, !!r.yearly); return t; } catch { return 0; }
+}
+async function noteSubCaps(env) {
+  const t = await subCapsNow(env), m = thisMonth();
+  await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = MAX(n, excluded.n)').bind(m, 'subcaps', t).run();
+}
+// The reserve this month: last month's allowances minus what subscribers really spent last month (own allowance and reserve).
+async function subReserveLeft(env) {
+  const p = prevMonth(), m = thisMonth();
+  const surplus = Math.max(0, (await usageN(env, p, 'subcaps')) - (await usageN(env, p, 'spendpaid')));
+  return Math.max(0, surplus - (await usageN(env, m, 'subres')));
 }
 async function settleSpend(env, r, usage, feature, failed, hold) {
   if (!r || !r.ok || !env.DB) return;
@@ -1202,7 +1227,13 @@ async function chipiLive(env, request, origin, ctx) {
       const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?';
       try { await env.DB.batch([env.DB.prepare(down).bind(liveQ.day, liveQ.ip), ...(liveQ.devId ? [env.DB.prepare(down).bind(liveQ.month, 'livedev:' + liveQ.devId), env.DB.prepare(down).bind(liveQ.day, 'livedev:' + liveQ.devId)] : [])]); } catch {}
     }
-    if (/^429/.test(String(s1.error))) return json({ error: 'budget' }, 429, origin);
+    if (/^429/.test(String(s1.error))) {
+      // No money for the AI search right now: answer from the free sources (stores with an open search) if they found it.
+      // The check was given back above, so a subscriber keeps it for later.
+      const free = direct.rest ? await direct.rest : direct;
+      if (free.length) { dropOdd(free); return json({ q: query, verified: free, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: free.length, direct: true, budget_out: true, sub_short: !!sub, left: left === null ? null : left + 1 }, 200, origin); }
+      return json({ error: 'budget', sub_short: !!sub }, 429, origin);
+    }
     return json({ error: 'search failed', status: s1.error }, 502, origin);
   }
   const s = { seen: new Set([...(s1.seen || [])]) };
@@ -1782,7 +1813,7 @@ async function chipiAdmin(env, request, origin) {
     now: now.toISOString(),
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
-    subscribers: { spend_usd: usd(v(m, 'spendpaid')), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
+    subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
     free_direct: v(m, 'direct:live'),
@@ -2118,6 +2149,7 @@ export default {
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
+      try { await noteSubCaps(env); } catch (e) { console.log('subcaps', e && e.message); }
       try { if (new Date().getUTCMinutes() < 15) await billGuard(env); } catch (e) { console.log('bill', e && e.message); }
       try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
     })());
