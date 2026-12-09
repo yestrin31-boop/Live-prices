@@ -1688,6 +1688,8 @@ async function chipiRoute(env, request, origin) {
 // ---------- Admin page data (only with the owner's ADMIN_KEY, a Cloudflare secret) ----------
 // Counts only: no names, no searches, no locations. Wrong keys are counted per internet address and blocked after 10 a day.
 const FEATURES = ['live', 'identify', 'assist', 'abroad', 'branches'];
+// Compare secrets in the same time whatever they contain, so timing does not leak them.
+function sameText(a, b) { a = String(a || ''); b = String(b || ''); let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; }
 async function chipiAdmin(env, request, origin) {
   if (!env.DB) return json({ error: 'no database' }, 500, origin);
   await ensureUsage(env.DB);
@@ -1698,8 +1700,8 @@ async function chipiAdmin(env, request, origin) {
   let b = {};
   try { b = await request.json(); } catch {}
   // The daily backup job has its own key and can only read the backup.
-  if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && key === env.BACKUP_KEY) return json(await backupData(env), 200, origin);
-  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || key !== env.ADMIN_KEY) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
+  if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && sameText(key, env.BACKUP_KEY)) return json(await backupData(env), 200, origin);
+  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(key, env.ADMIN_KEY)) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
@@ -2021,7 +2023,17 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     // The app's own files (index.html, admin page, icons).
-    if ((request.method === 'GET' || request.method === 'HEAD') && env.ASSETS) return env.ASSETS.fetch(request);
+    if ((request.method === 'GET' || request.method === 'HEAD') && env.ASSETS) {
+      const r = await env.ASSETS.fetch(request);
+      const h = new Headers(r.headers);
+      h.set('X-Content-Type-Options', 'nosniff');
+      h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      h.set('X-Frame-Options', 'DENY');
+      h.set('Content-Security-Policy', "frame-ancestors 'none'");
+      h.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=(self)');
+      if (/admin/.test(new URL(request.url).pathname)) { h.set('Cache-Control', 'no-store'); h.set('X-Robots-Tag', 'noindex, nofollow'); }
+      return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+    }
 
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors(origin) });
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, origin);
