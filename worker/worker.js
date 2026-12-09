@@ -1097,7 +1097,12 @@ async function chipiLive(env, request, origin, ctx) {
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
   // A subscriber uses his own allowance; everybody else the free budget.
   const sub = devId ? await getSub(env, devId) : null;
-  if (!sub && !(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+  if (!sub && !(await budgetOk(env))) {
+    // The month's AI budget is used up: free sources still answer (stores with an open search). Nothing here costs money.
+    const free = b.style === true ? [] : await directSearch(env, query, he).catch(() => []);
+    if (free.length) { dropOdd(free); return json({ q: query, verified: free, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: free.length, direct: true, budget_out: true, left: null }, 200, origin); }
+    return json({ error: 'budget' }, 429, origin);
+  }
 
   // 3. Somebody else is checking the same product right now: wait for that answer instead of paying twice.
   const lockK = 'lock:' + key;
@@ -1778,7 +1783,7 @@ async function directStores() {
     const r = await fetch(DATA_GEO.replace(/geo\/$/, '') + 'stores.json', { cf: { cacheTtl: 3600, cacheEverything: true }, signal: AbortSignal.timeout(5000) });
     const j = r.ok ? await r.json() : null;
     if (j && Array.isArray(j.stores) && j.stores.length) {
-      DSTORES = j.stores.filter(x => x && x.kind === 'woo' && /^[a-z0-9.-]+$/.test(x.host)).map(x => DIRECT_STORES.find(d => d.host === x.host) || { host: x.host, name: x.host.split('.')[0], kind: 'woo' });
+      DSTORES = j.stores.filter(x => x && x.kind === 'woo' && /^[a-z0-9.-]+$/.test(x.host)).map(x => DIRECT_STORES.find(d => d.host === x.host) || { host: x.host, name: x.host, kind: 'woo' });
       DSTORES_T = Date.now(); return DSTORES;
     }
   } catch {}
@@ -1820,6 +1825,7 @@ async function directSearch(env, q, he, max, only) {
         const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1 && !/^(של|עם|ל|the|and|for|with)$/.test(w));
         const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
         const exact = lvl === 'exact' && !vd && cover >= 0.7;
+        if (cover < 0.5) return null; // too few words in common: not shown at all, not even as similar
         return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
           how: 'store-api', page_name: clean(name, 120), match: exact ? 'exact' : 'similar', diff: vd || (exact ? '' : clean(name, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' };
       }).filter(Boolean).map(o => { const Q = new Set(unHtml(q).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1)); o._s = String(o.page_name).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => Q.has(w)).length; return o; })

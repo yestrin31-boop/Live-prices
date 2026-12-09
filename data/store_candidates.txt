@@ -152,3 +152,125 @@ cooking.co.il
 wineroute.co.il
 paneco.co.il
 haturki.co.il
+# --- added in stage 4: more Israeli online stores by category ---
+# computers and electronics
+plonter.co.il
+zap-store.co.il
+tms-store.co.il
+compuzone.co.il
+techno-office.co.il
+pcmarket.co.il
+computerland.co.il
+mrc.co.il
+xtrapc.co.il
+ozshop.co.il
+gaming-zone.co.il
+gamer-store.co.il
+ezsale.co.il
+digitalshop.co.il
+zol4u.co.il
+shopbox.co.il
+eshop.co.il
+electric-deals.co.il
+electric4u.co.il
+hashmal-shop.co.il
+mrsmart.co.il
+smartbuy.co.il
+icell.co.il
+cellshop.co.il
+mobilestore.co.il
+phonestore.co.il
+celldeal.co.il
+macstore.co.il
+ipoint.co.il
+# perfume and cosmetics
+perfumeshop.co.il
+parfum.co.il
+bosem.co.il
+perfume4u.co.il
+beautyshop.co.il
+cosmetica.co.il
+skincare.co.il
+pharmshop.co.il
+super-sal.co.il
+la-beaute.co.il
+# furniture and home
+rehitim.co.il
+homestyle.co.il
+beitili.co.il
+nehama.co.il
+sofa.co.il
+mitot.co.il
+matrasim.co.il
+aminach.co.il
+ikeashop.co.il
+home-design.co.il
+casa.co.il
+kitchenshop.co.il
+kli-bait.co.il
+bait-vagan.co.il
+gardenshop.co.il
+nursery.co.il
+# tools
+kliavoda.co.il
+tools.co.il
+toolshop.co.il
+makita-shop.co.il
+bosch-tools.co.il
+hardware.co.il
+tambur.co.il
+nirlat.co.il
+homedepot.co.il
+mitvach.co.il
+# toys and baby
+toys.co.il
+toyshop.co.il
+lego-shop.co.il
+babystore.co.il
+baby-land.co.il
+tinokot.co.il
+mishakim.co.il
+games-shop.co.il
+# fashion and shoes
+shoes.co.il
+naalaim.co.il
+shoeshop.co.il
+bgdim.co.il
+fashion.co.il
+urbanica.co.il
+sabina.co.il
+hamashbir-fashion.co.il
+kosta.co.il
+bananarepublic.co.il
+gali-shoes.co.il
+# sport and outdoor
+sportshop.co.il
+sporty.co.il
+fitness.co.il
+fitnessshop.co.il
+ofanaim.co.il
+bike-shop.co.il
+camping.co.il
+# food, wine, health
+yayin.co.il
+wineshop.co.il
+spirit.co.il
+alcohol.co.il
+tavlinim.co.il
+health-shop.co.il
+nutrition.co.il
+vitamins.co.il
+teva.co.il
+organicshop.co.il
+coffee.co.il
+cafe-shop.co.il
+tea-shop.co.il
+# pets
+petstore.co.il
+dogshop.co.il
+catshop.co.il
+# books and office
+books.co.il
+sfarim.co.il
+office-shop.co.il
+kalmanit.co.il
