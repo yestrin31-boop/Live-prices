@@ -747,7 +747,7 @@ async function chipiIdentify(env, request, origin) {
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
   content.push({ type: 'text', text: prompt });
   const r = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 3000, messages: [{ role: 'user', content }] }, { feature: 'identify' });
-  if (!r.ok) return json({ error: 'ai failed', status: r.status }, 502, origin);
+  if (!r.ok) return json(r.budget ? { error: 'budget' } : { error: 'ai failed', status: r.status }, r.budget ? 429 : 502, origin);
   const parsed = readJson(textOf(r.data));
   if (!parsed) return json({ error: 'could not read result' }, 502, origin);
   if (cacheKey && parsed.name) {
