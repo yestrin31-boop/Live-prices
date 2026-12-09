@@ -1086,6 +1086,27 @@ function fixStoreName(store, host) {
 const TOB_RX = /סיגרי|סיגר\b|טבק|(^|[^א-ת])ו?ויי?פ(?!ר)|vape|vaping|e-?cig|cigar|tobacco|נרגיל|hookah|shisha|שישה|ניקוטין|nicotine|iqos|אייקוס|juul|ג[׳']ול\b|נוזל מילוי|e-?liquid|heets|הייטס|сигар|табак|вейп|кальян|никотин|سجائر|سيجار|تبغ|شيشة|أرجيلة|نيكوتين|فيب/i, TOB_OK = /charger|מטען|adapter|מתאם|socket|שקע|מדבק|patch|\bgum\b|מסטיק|ניקורט|nicorette|nicotinell|גמילה|להפסיק לעשן|quit/i;
 function isTobacco(t) { return TOB_RX.test(t) && !TOB_OK.test(t); }
 
+
+// ---------- What to add next: anonymous demand and source quality ----------
+// demand: per product (no phone, no person), how often it was checked and how often no store had the exact product.
+// srcq: per store per day, how its pages behaved: price read, blocked us, no price, a price far from the others, a similar product only.
+async function qTables(env) {
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS demand (pk TEXT PRIMARY KEY, q TEXT NOT NULL, n INTEGER NOT NULL, miss INTEGER NOT NULL, last INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS srcq (day TEXT NOT NULL, host TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, noprice INTEGER NOT NULL DEFAULT 0, odd INTEGER NOT NULL DEFAULT 0, similar INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, host))'),
+  ]);
+}
+async function noteDemand(env, query, foundExact) {
+  try { await qTables(env); await env.DB.prepare('INSERT INTO demand (pk, q, n, miss, last) VALUES (?, ?, 1, ?, ?) ON CONFLICT(pk) DO UPDATE SET n = n + 1, miss = miss + excluded.miss, last = excluded.last').bind(prodKey(query), clean(query, 120), foundExact ? 0 : 1, Date.now()).run(); } catch {}
+}
+async function noteQuality(env, rows) {
+  if (!rows.length) return;
+  try {
+    await qTables(env); const d = today();
+    const by = {}; for (const r of rows) { const h = r.host; if (!h) continue; by[h] = by[h] || { ok: 0, blocked: 0, noprice: 0, odd: 0, similar: 0 }; by[h][r.k]++; }
+    await env.DB.batch(Object.entries(by).slice(0, 15).map(([h, c]) => env.DB.prepare('INSERT INTO srcq (day, host, ok, blocked, noprice, odd, similar) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day, host) DO UPDATE SET ok = ok + excluded.ok, blocked = blocked + excluded.blocked, noprice = noprice + excluded.noprice, odd = odd + excluded.odd, similar = similar + excluded.similar').bind(d, h, c.ok, c.blocked, c.noprice, c.odd, c.similar)));
+  } catch {}
+}
 async function chipiLive(env, request, origin, ctx) {
   let b = {};
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
@@ -1215,6 +1236,7 @@ async function chipiLive(env, request, origin, ctx) {
     try { await memPut(env, key, result); } catch {}
     try { await savePrices(env, prodKey(query), direct); } catch {}
     await bump(env, thisMonth(), 'direct:live', 1);
+    ctx.waitUntil(noteDemand(env, query, true).catch(() => {}));
     return json(result, 200, origin);
   }
   const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), test ? Math.max(1, Math.min(LIVE_SEARCHES, Number(b.searches) || LIVE_SEARCHES)) : LIVE_SEARCHES, test ? 'livetest' : 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
@@ -1268,7 +1290,9 @@ async function chipiLive(env, request, origin, ctx) {
   const directAll = direct.rest ? await direct.rest : direct;
   for (const d of directAll) if (!verified.some(v => v.host === d.host)) verified.push(d);
   verified.sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
+  const beforeOdd = verified.map(v => v.host);
   dropOdd(verified);
+  const oddHosts = beforeOdd.filter(h => !verified.some(v => v.host === h));
   // Found on the store's site but the page did not let us read the price.
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
@@ -1281,6 +1305,10 @@ async function chipiLive(env, request, origin, ctx) {
     if (med) abroad = abroad.filter(a => a.total_ils >= med * 0.6);
   }
   const result = { q: query, verified, unverified, abroad, usd_ils: ab && ab.rate, checked_at: new Date().toISOString(), tried: cand.length };
+  if (env.DB && !test) {
+    const qrows = [...verified.map(v => ({ host: v.host, k: v.match === 'exact' ? 'ok' : 'similar' })), ...unverified.map(u => ({ host: u.host, k: u.why === 'blocked' ? 'blocked' : 'noprice' })), ...oddHosts.map(h => ({ host: h, k: 'odd' }))];
+    ctx.waitUntil(Promise.all([noteQuality(env, qrows), noteDemand(env, query, verified.some(v => v.match === 'exact'))]).catch(() => {}));
+  }
   if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), raw: raw.length };
   result.left = left;
   const toCache = JSON.stringify(result);
@@ -1813,6 +1841,8 @@ async function chipiAdmin(env, request, origin) {
     now: now.toISOString(),
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
+    demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
+    source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
