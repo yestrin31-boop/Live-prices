@@ -84,9 +84,13 @@ async function spentToday(env) {
   const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'cost').first();
   return row ? row.n / 1e6 : 0;
 }
-async function budgetOk(env) {
+// Price checks may use the daily budget minus a small reserve, so the helper chat keeps working
+// after the checks run out. The total never goes above the daily budget.
+const ASSIST_RESERVE_SHARE = 0.15;
+async function budgetOk(env, forAssist) {
   const budget = Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD;
-  return (await spentToday(env)) < budget;
+  const cap = forAssist ? budget : budget * (1 - ASSIST_RESERVE_SHARE);
+  return (await spentToday(env)) < cap;
 }
 
 // ---------- Shared price memory: one search serves everybody for a day ----------
@@ -949,7 +953,7 @@ async function chipiAssist(env, request, origin) {
     .filter(m => m.content);
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return json({ error: 'empty' }, 400, origin);
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
-  if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+  if (!(await budgetOk(env, true))) return json({ error: 'budget' }, 429, origin);
   if (env.DB) {
     await ensureUsage(env.DB);
     const day = today(), who = 'assist:' + device;
