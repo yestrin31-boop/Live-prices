@@ -544,7 +544,7 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 {"offers":[{"store":"store name as Israelis know it, in Hebrew","store_en":"store name in Latin letters as on its signs","url":"https://store-site/... product page","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
 Up to 8 offers, from different stores. Look hard for the EXACT same product (same brand, model, size, colour). Only if a store does not sell the exact one, you may give its closest similar product with match "similar". Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
-const STORES_PROMPT = (q, he, hint) => `Find where this exact product is sold online in Israel right now, checking stores one by one: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.
+const STORES_PROMPT = (q, he, hint, style) => `Find where this exact product is sold online in Israel right now, checking stores one by one: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.${style ? ' The shopper photographed a clothing or shoe item without its label, so the exact model is not known: find the same kind of item in the same style and colour in Israeli fashion stores, and mark each as "similar" with diff describing the item.' : ''}
 Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'the main Israeli chains for this kind of product, for example: electronics KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital; pharmacy and beauty Super-Pharm, Be, Good Pharm; food and drink Shufersal, Rami Levy, Tiv Taam, Yochananof, Paneco, Wine Route; home Home Center, Ace, Vardinon, Naaman; fashion Terminal X, Factory 54, Hamashbir; toys and baby Toys R Us, Shilav; books Steimatzky, Tzomet Sfarim; pets the big pet-supply chains'} — and also other Israeli stores, chains, boutiques and small shops that sell this kind of product. Search in Hebrew and in English; you may use zap.co.il only to discover which stores sell it.
 For each store that sells it, give the PRODUCT PAGE on the store's own website (never a search or category page).
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
@@ -838,7 +838,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
 
-  const key = 'live:' + prodKey(query);
+  const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
   const hit = await memGet(env, key, 24 * 3600_000);
   if (hit) { dropOdd(hit.verified || []); try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
 
@@ -864,7 +864,7 @@ async function chipiLive(env, request, origin, ctx) {
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
-  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
+  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
   if (s1.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
   const s = { seen: new Set([...(s1.seen || [])]) };
