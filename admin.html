@@ -41,6 +41,7 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
  <div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mut" id="upd"></span><span class="row"><button class="sec" onclick="load()">רענון</button><button class="sec" onclick="logout()">יציאה</button></span></div>
 
  <div class="card"><h2>הוצאה על AI (דולר)</h2><div class="tiles" id="spend"></div><p class="mut" id="spendNote"></p></div>
+ <div class="card"><h2>כסף החודש</h2><div class="tiles" id="money"></div><p class="mut" id="billNote"></p></div>
  <div class="card"><h2>בטיחות</h2><div id="safe"></div><div class="row" style="margin-top:8px"><button class="sec" onclick="load({action:'testalert'})">שליחת התראת בדיקה</button><button class="sec" onclick="backup()">הורדת גיבוי</button></div><p id="note" class="mut" role="status"></p></div>
  <div class="card"><h2>מנויים</h2><div class="tiles" id="subs"></div><p class="mut">כל מנוי משתמש רק בחלק ממה שהוא שילם (אחרי מע״מ ועמלת Google), כך שמנוי לא יכול לגרום להפסד, ומשתמשים בחינם לא חוסמים אותו.</p></div>
  <div class="card"><h2>הכנסות החודש (₪, הזנה ידנית)</h2><div class="tiles" id="rev"></div>
@@ -75,6 +76,9 @@ function draw(d){
  const Y=(ok,t)=>'<div class="sw"><span>'+t+'</span><b class="'+(ok?'':'err')+'" style="color:var('+(ok?'--ok':'--bad')+')">'+(ok?'פעיל':'לא מוגדר')+'</b></div>';
  const F=d.safety||{};$('safe').innerHTML=Y(F.alerts_ready,'התראות הוצאה ב־Telegram (50%, 75%, 90%)'+(F.alerts_sent&&F.alerts_sent.length?' · נשלחו החודש: '+F.alerts_sent.join('%, ')+'%':''))+Y(F.two_step,'כניסה דו־שלבית')+Y(F.backup_ready,'גיבוי יומי אוטומטי')+Y(d.subscribers&&d.subscribers.billing_ready,'אימות רכישות מול Google');
  if(d.note)$('note').textContent=d.note;
+ const M=d.money||{},P=d.per_check||{},RB=d.real_bill||{};
+ $('money').innerHTML=tile('נשאר בתקרה','$'+(M.left_this_month_usd??'—'))+tile('הכנסות','₪'+(M.revenue_ils??0))+tile('הוצאה (בשער 4 ₪)','₪'+(M.spend_ils_at_4??0))+tile('רווח','₪'+(M.profit_ils??0))+tile('עלות ממוצעת לבדיקה בתשלום','$'+(P.avg_paid_usd??0),(P.paid_checks||0)+' בדיקות')+tile('עלות ממוצעת לכל תשובה','$'+(P.avg_all_usd??0),(P.all_answers||0)+' תשובות, כולל חינמיות')+tile('החיוב האמיתי ב־Anthropic',RB.ready?'$'+RB.usd:'לא מחובר');
+ $('billNote').textContent=(RB.stopped?'⚠️ עצירת חירום הופעלה החודש בגלל החיוב האמיתי. ':'')+'תשובות חינמיות: '+((d.live_cache_hits||0)+(d.free_rechecks||0)+(d.free_direct||0))+' (מהזיכרון, קריאה חוזרת של דפים, וחנויות עם חיפוש פתוח). '+(RB.ready?'החיוב האמיתי נבדק פעם בשעה, ואם הוא חורג מהתקרה הכול נכבה אוטומטית.':'כדי להשוות לחיוב האמיתי, הוסף ב־Cloudflare את ANTHROPIC_ADMIN_KEY.');
  const SB=d.subscribers||{};$('subs').innerHTML=tile('מנויים פעילים',SB.count||0)+tile('עלות AI של מנויים החודש','$'+(SB.spend_usd||0))+tile('בדיקות חינם מהזיכרון',(d.live_cache_hits||0)+(d.free_rechecks||0));
  $('spendNote').textContent='התקרה נאכפת בשרת לפני כל קריאה ל־AI. ההערכה מכוונת גבוה, ולכן ההוצאה בפועל נמוכה מהתקרה. הסכום כאן הוא חישוב לפי מחירון Anthropic; החיוב הרשמי מופיע ב־console.anthropic.com.'+(B.paid_pool_usd?' תוספת מכסף שהתקבל: $'+B.paid_pool_usd+'.':'');
  const R=d.revenue_ils;$('rev').innerHTML=tile('מנויים','₪'+R.subs)+tile('פרסומות','₪'+R.ads)+tile('שותפים','₪'+R.aff)+tile('סה״כ','₪'+(R.subs+R.ads+R.aff));

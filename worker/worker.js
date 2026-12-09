@@ -1728,6 +1728,10 @@ async function chipiAdmin(env, request, origin) {
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
+    free_direct: v(m, 'direct:live'),
+    real_bill: { usd: env.ANTHROPIC_ADMIN_KEY ? usd(v(m, 'realbill')) : null, ready: !!env.ANTHROPIC_ADMIN_KEY, stopped: v(m, 'billstop') > 0 },
+    per_check: (() => { const n = v(m, 'fn:live'), c = v(m, 'fc:live'); const all = n + v(m, 'hit:live') + v(m, 'recheck:live') + v(m, 'direct:live'); return { paid_checks: n, avg_paid_usd: n ? Math.round(c / n / 1e2) / 1e4 : 0, all_answers: all, avg_all_usd: all ? Math.round(c / all / 1e2) / 1e4 : 0 }; })(),
+    money: (() => { const rev = v(m, 'rev:subs') + v(m, 'rev:ads') + v(m, 'rev:aff'); const spentIls = (v(m, 'spend') + v(m, 'spendpaid')) / 1e6 * SAFE_USD_ILS; return { revenue_ils: rev, spend_ils_at_4: Math.round(spentIls * 100) / 100, profit_ils: Math.round((rev - spentIls) * 100) / 100, left_this_month_usd: usd(Math.max(0, c.month - v(m, 'spend'))) }; })(),
     spend: { today_usd: dayUsd, month_usd: monthUsd, forecast_month_usd: Math.round(monthUsd / dom * dim * 100) / 100, month_pct: Math.round(monthUsd / usd(c.month) * 100) },
     revenue_ils: { subs: v(m, 'rev:subs'), ads: v(m, 'rev:ads'), aff: v(m, 'rev:aff') },
     features: feats,
@@ -1945,6 +1949,41 @@ async function backupData(env) {
   return out;
 }
 
+// ---------- The real bill from Anthropic, compared with our own count ----------
+// Optional: the owner adds ANTHROPIC_ADMIN_KEY (an Admin key, Cloudflare secret). Once an hour the server reads this month's
+// cost report. If the real bill is above the cap, or far above our own count, every paid feature is switched off at once
+// and the owner gets a message. Without the key this check is skipped and the admin page says so.
+async function realBill(env) {
+  if (!env.ANTHROPIC_ADMIN_KEY) return null;
+  const now = new Date(), start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  let page = '', cents = 0;
+  for (let i = 0; i < 5; i++) {
+    const u = 'https://api.anthropic.com/v1/organizations/cost_report?starting_at=' + start.toISOString() + '&ending_at=' + new Date(now.getTime() + 86400_000).toISOString().slice(0, 10) + 'T00:00:00Z' + (page ? '&page=' + encodeURIComponent(page) : '');
+    const r = await fetch(u, { headers: { 'x-api-key': env.ANTHROPIC_ADMIN_KEY, 'anthropic-version': '2026-10-21' }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return { error: r.status };
+    const j = await r.json();
+    for (const b of j.data || []) for (const x of b.results || []) cents += Number(x.amount) || 0;
+    if (!j.has_more) break; page = j.next_page;
+  }
+  return { usd: Math.round(cents) / 100 };
+}
+async function billGuard(env) {
+  if (!env.DB || !env.ANTHROPIC_ADMIN_KEY) return;
+  const b = await realBill(env).catch(() => null);
+  if (!b || b.error) return;
+  const m = thisMonth();
+  await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'realbill', Math.round(b.usd * 1e6)).run();
+  const ours = ((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who IN ('spend','spendpaid')").bind(m).first()) || {}).s || 0;
+  const cap = caps(env, true, await growMicro(env)).month + (((await env.DB.prepare("SELECT n FROM usage WHERE day = ? AND who = 'spendpaid'").bind(m).first()) || {}).n || 0);
+  const real = b.usd * 1e6;
+  if (real > cap || (real > 2e6 && real > ours * 1.25)) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+    await env.DB.prepare("INSERT INTO flags (k, v) VALUES ('off:all', '1') ON CONFLICT(k) DO UPDATE SET v = '1'").run(); FLAGS = null;
+    const fresh = await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'billstop', 1) ON CONFLICT(day, who) DO NOTHING RETURNING n").bind(m).first();
+    if (fresh) await notifyOwner(env, `צ׳יפי: עצירת חירום. החיוב האמיתי ב־Anthropic החודש הוא $${b.usd.toFixed(2)}, והספירה שלנו $${(ours / 1e6).toFixed(2)} (תקרה $${(cap / 1e6).toFixed(2)}). כל הפונקציות שעולות כסף כובו. אפשר להדליק אותן בלוח הבקרה אחרי בדיקה.`).catch(() => {});
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -1984,6 +2023,7 @@ export default {
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
+      try { if (new Date().getUTCMinutes() < 15) await billGuard(env); } catch (e) { console.log('bill', e && e.message); }
       try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
     })());
   },
