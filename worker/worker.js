@@ -1204,7 +1204,8 @@ async function chipiLive(env, request, origin, ctx) {
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   // A price far away from all the others is a wrong reading (a part, a sample, a deposit): drop it.
-  for (const d of direct) if (!verified.some(v => v.host === d.host)) verified.push(d);
+  const directAll = direct.rest ? await direct.rest : direct;
+  for (const d of directAll) if (!verified.some(v => v.host === d.host)) verified.push(d);
   verified.sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   dropOdd(verified);
   // Found on the store's site but the page did not let us read the price.
@@ -1840,8 +1841,15 @@ async function directSearch(env, q, he, max, only) {
         .sort((a, b) => (a.match !== 'exact') - (b.match !== 'exact') || b._s - a._s || a.price - b.price).slice(0, 1).map(o => { delete o._s; return o; });
     } catch { return []; }
   };
-  return (await Promise.all(stores.map(one))).flat();
+  // A slow store must not hold up the answer: the first answer uses what came back in time,
+  // and .rest has every store's answer, for when the live check runs anyway (its search takes longer).
+  const late = () => new Promise(r => setTimeout(() => r([]), Number(env && env.DIRECT_MS) || DIRECT_MS));
+  const runs = stores.map(one);
+  const out = (await Promise.all(runs.map(p => Promise.race([p, late()])))).flat();
+  out.rest = Promise.all(runs).then(a => a.flat()).catch(() => out);
+  return out;
 }
+const DIRECT_MS = 8000;
 
 // ---------- Subscriptions: only a purchase that Google confirms counts ----------
 // The app never says "I am premium": it sends Google's purchase token, the server asks Google, and keeps the answer.
