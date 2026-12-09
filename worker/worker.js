@@ -1333,7 +1333,8 @@ export default {
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
-    return recognise(env, request, origin);
+    // Unknown address: nothing here. (The old photo endpoint lived here and skipped the daily budget.)
+    return json({ error: 'not found' }, 404, origin);
   },
   // Daily job (see wrangler.toml): price alerts and old data clean-up.
   async scheduled(event, env, ctx) {
