@@ -549,6 +549,7 @@ Search each of these stores directly (for example with site:ksp.co.il): ${hint |
 For each store that sells it, give the PRODUCT PAGE on the store's own website (never a search or category page).
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
 {"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew","ship":29,"days":"2-4"}]}
+For food, drinks, cleaning and other supermarket items: also check the online supermarkets (Shufersal online, Rami Levy online, Yochananof, Carrefour, Victory, Osher Ad, Yenot Bitan, Tiv Taam, Wolt Market). If a store sells only a pack (for example 6 or 24 cans), list it as "similar" with diff "מארז של 6" (the real count), and give the pack price as shown.
 ship = home delivery price in shekels for this item as the store states it (0 if free at this price, null if not stated). days = delivery time in days as the store states it, null if not stated.
 Up to 10 offers from different stores. Use only URLs you saw in the search results.`;
 
@@ -888,6 +889,7 @@ async function chipiLive(env, request, origin, ctx) {
   }
 
   const T1 = Date.now();
+  const osmEarly = osmBranches(cand, lat, lng);
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
   const T2 = Date.now();
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
@@ -910,7 +912,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), raw: raw.length };
   result.left = left;
   const toCache = JSON.stringify(result);
-  try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
+  try { await addBranches(env, ctx, verified, lat, lng, osmEarly); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   result.ms = { search: T1 - T0, pages: T2 - T1, branches: Date.now() - T2 };
   if (verified.length || unverified.length) { try { await memPut(env, key, JSON.parse(toCache)); } catch {} }
   try { await savePrices(env, prodKey(query), verified); } catch {}
@@ -1137,14 +1139,19 @@ async function storeBranches(env, ctx, o) {
   return branches;
 }
 // For every store: its branches sorted by distance from the shopper, with an exact address when we can get one.
-async function addBranches(env, ctx, offers, lat, lng) {
+// The map search for branches is free, so it can start early, while the store pages are still being read.
+function osmBranches(offers, lat, lng) {
+  const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
+  if (!me || !offers.length) return Promise.resolve([]);
+  const RE = [...new Set(offers.flatMap(namesOf))].map(n => reEsc(n).replace(/"/g, '\\"')).join('|');
+  const a = `(around:40000,${me[0]},${me[1]})`;
+  return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`).catch(() => []);
+}
+
+async function addBranches(env, ctx, offers, lat, lng, osmEarly) {
   if (!offers.length) return;
   const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
-  const RE = [...new Set(offers.flatMap(namesOf))].map(n => reEsc(n).replace(/"/g, '\\"')).join('|');
-  const osmP = me ? (() => {
-    const a = `(around:40000,${me[0]},${me[1]})`;
-    return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`);
-  })() : Promise.resolve([]);
+  const osmP = osmEarly || osmBranches(offers, lat, lng);
   const listP = Promise.all(offers.map((o, i) => i < 6 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
   const [els, lists] = await Promise.all([osmP, listP]);
   const jobs = [];
