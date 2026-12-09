@@ -1881,7 +1881,7 @@ async function superLookup(d){
  const cn=nums(best.n+' '+best.s),sim=!d.barcode&&qn.some(n=>!cn.includes(n));
  d.il=rows.slice(0,12).map(r=>({store:r.name,price:r.price,live:1,sp:1,stock:'',allbr:[],sim,diff:sim?tr('בדוק את הגודל או האחוז'):'',pn:best.n+(best.s?' · '+best.s:''),spRange:r.min!=null&&r.min<r.price?tr('בחלק מהסניפים {s}').replace('{s}',nis(r.min)):'',city:''}));
  d._spName=best.n;d.ab=d.ab||[];return true}
-window.superLookup=superLookup;
+window.superLookup=superLookup;window.spFind=spFind;
 /* ---------- "Ask Chipi": the floating helper ---------- */
 let CHAT=[];
 const QS=['📸 איך סורקים מוצר?','🔔 איך מקבלים התראה כשהמחיר יורד?','💰 טיפים לחסוך בקניות','🛒 מה לבדוק לפני שקונים?','🧾 מה הזכויות שלי כצרכן?','📍 איך מוצאים סניף קרוב?'];

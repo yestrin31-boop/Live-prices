@@ -1775,18 +1775,31 @@ async function directStores() {
   } catch {}
   return DIRECT_STORES;
 }
-const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#8211;/g, '–').replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, "'").replace(/&quot;/g, '"').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
-async function directSearch(env, q, he, max) {
-  const stores = (await directStores()).slice(0, max || 10);
+const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, "'").replace(/&quot;/g, '"').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
+async function directSearch(env, q, he, max, only) {
+  const stores = (await directStores()).filter(x => !only || x.host === only).slice(0, max || 10);
   const one = async (st) => {
     const base = 'https://www.' + st.host;
-    const url = base + '/wp-json/wc/store/v1/products?per_page=4&search=' + encodeURIComponent(q);
-    try {
-      if (!(await robotsOk(env, url))) return [];
+    const ask = async (qq, n) => {
+      const url = base + '/wp-json/wc/store/v1/products?per_page=' + (n || 6) + '&search=' + encodeURIComponent(qq);
+      if (!(await robotsOk(env, url))) return null;
       const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });
-      if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return [];
-      const list = await r.json();
-      if (!Array.isArray(list)) return [];
+      if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return null;
+      const l = await r.json(); return Array.isArray(l) ? l : null;
+    };
+    try {
+      let list = await ask(q);
+      // A store's own search often wants fewer words: try again with the model number and the longest words.
+      if (list && !list.length) {
+        const ws = unHtml(q).split(/[^0-9a-zA-Z\u0590-\u05ff.+-]+/).filter(w => w.length > 1);
+        const models = ws.filter(w => /\d/.test(w) && /[a-z]/i.test(w)), words = ws.filter(w => !/\d/.test(w) && !/^(good|pharm|the|and|של|עם)$/i.test(w)).sort((a, b) => b.length - a.length);
+        for (const short of [[...models, ...words].slice(0, 3).join(' '), [...models, ...words].slice(0, 2).join(' '), words[0]]) {
+          if (!short || short === q) continue;
+          list = await ask(short, 20);
+          if (!list || list.length) break;
+        }
+      }
+      if (!list) return [];
       return list.map(x => {
         const pr = x.prices || {}, mu = Number(pr.currency_minor_unit) || 0;
         const price = Number(pr.price) / Math.pow(10, mu);
@@ -1794,9 +1807,14 @@ async function directSearch(env, q, he, max) {
         const lvl = samePro(q, he, name, name);
         if (!lvl || !(price > 0) || x.is_purchasable === false || (pr.currency_code && pr.currency_code !== 'ILS')) return null;
         const vd = variantDiff(q, he, name);
+        // "Exact" only when most words of the search are in the store's name for the product.
+        const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1 && !/^(של|עם|ל|the|and|for|with)$/.test(w));
+        const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
+        const exact = lvl === 'exact' && !vd && cover >= 0.7;
         return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
-          how: 'store-api', page_name: clean(name, 120), match: vd || lvl !== 'exact' ? 'similar' : 'exact', diff: vd, ship: null, ship_how: '', days: '', imp: '', warranty: '' };
-      }).filter(Boolean).sort((a, b) => (a.match !== 'exact') - (b.match !== 'exact') || a.price - b.price).slice(0, 1);
+          how: 'store-api', page_name: clean(name, 120), match: exact ? 'exact' : 'similar', diff: vd || (exact ? '' : clean(name, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' };
+      }).filter(Boolean).map(o => { const Q = new Set(unHtml(q).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1)); o._s = String(o.page_name).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => Q.has(w)).length; return o; })
+        .sort((a, b) => (a.match !== 'exact') - (b.match !== 'exact') || b._s - a._s || a.price - b.price).slice(0, 1).map(o => { delete o._s; return o; });
     } catch { return []; }
   };
   return (await Promise.all(stores.map(one))).flat();
