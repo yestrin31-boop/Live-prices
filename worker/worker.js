@@ -1135,6 +1135,18 @@ async function chipiLive(env, request, origin, ctx) {
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
+  // First the stores with an open product search (free). Three exact matches or more answer without AI.
+  const direct = b.style === true ? [] : await directSearch(env, query, he).catch(() => []);
+  if (direct.filter(d => d.match === 'exact').length >= 3) {
+    dropOdd(direct);
+    const result = { q: query, verified: direct, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: DIRECT_STORES.length, direct: true, left };
+    // A free answer does not use the phone's check.
+    if (liveQ && env.DB) { const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?'; try { await env.DB.batch([env.DB.prepare(down).bind(liveQ.day, liveQ.ip), ...(liveQ.devId ? [env.DB.prepare(down).bind(liveQ.month, 'livedev:' + liveQ.devId), env.DB.prepare(down).bind(liveQ.day, 'livedev:' + liveQ.devId)] : [])]); } catch {} result.left = left + 1; }
+    try { await memPut(env, key, result); } catch {}
+    try { await savePrices(env, prodKey(query), direct); } catch {}
+    await bump(env, thisMonth(), 'direct:live', 1);
+    return json(result, 200, origin);
+  }
   const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), LIVE_SEARCHES, 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
   if (s1.error) {
@@ -1175,6 +1187,8 @@ async function chipiLive(env, request, origin, ctx) {
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   // A price far away from all the others is a wrong reading (a part, a sample, a deposit): drop it.
+  for (const d of direct) if (!verified.some(v => v.host === d.host)) verified.push(d);
+  verified.sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   dropOdd(verified);
   // Found on the store's site but the page did not let us read the price.
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
@@ -1471,7 +1485,7 @@ async function chainFile(h) {
 async function osmBranches(offers, lat, lng, env) {
   const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
   if (!me || !offers.length) return [];
-  const hs = [...new Set(offers.flatMap(namesOf).map(n => chainKey(n)).filter(x => x.k.length >= 2).map(x => x.h))].slice(0, 30);
+  const hs = [...new Set(offers.flatMap(namesOf).map(n => chainKey(n)).filter(x => x.k.length >= 2).map(x => x.h))].slice(0, 12);
   const files = await Promise.all(hs.map(chainFile));
   const seen = new Set(), els = [];
   for (const f of files) for (const it of f) {
@@ -1722,6 +1736,59 @@ async function chipiAdmin(env, request, origin) {
     watches: await one('SELECT COUNT(*) FROM watches'),
     off: flagRows,
   }, 200, origin);
+}
+
+// ---------- Direct store search: stores that publish an open product search (no AI, free) ----------
+// Only stores whose public search answers a normal request and whose robots.txt allows it. Stores that answer with a
+// bot check are not used (we never get around a block). The list grows with data/stores.py, which tests candidates monthly.
+const DIRECT_STORES = [
+  { host: 'goodpharm.co.il', name: 'גוד פארם', kind: 'woo' },
+  { host: 'newpharm.co.il', name: 'ניו פארם', kind: 'woo' },
+  { host: 'tamnoon.com', name: 'תמנון', kind: 'woo' },
+  { host: 'michal-negrin.com', name: 'מיכל נגרין', kind: 'woo' },
+  { host: 'kolboyehuda.co.il', name: 'כלבו יהודה', kind: 'woo' },
+  { host: 'mstore.co.il', name: 'M Store', kind: 'woo' },
+  { host: 'mtb.co.il', name: 'MTB', kind: 'woo' },
+  { host: 'hamachsan.co.il', name: 'המחסן', kind: 'woo' },
+];
+let DSTORES = null, DSTORES_T = 0;
+async function directStores() {
+  if (DSTORES && Date.now() - DSTORES_T < 6 * 3600_000) return DSTORES;
+  try {
+    const r = await fetch(DATA_GEO.replace(/geo\/$/, '') + 'stores.json', { cf: { cacheTtl: 3600, cacheEverything: true }, signal: AbortSignal.timeout(5000) });
+    const j = r.ok ? await r.json() : null;
+    if (j && Array.isArray(j.stores) && j.stores.length) {
+      DSTORES = j.stores.filter(x => x && x.kind === 'woo' && /^[a-z0-9.-]+$/.test(x.host)).map(x => DIRECT_STORES.find(d => d.host === x.host) || { host: x.host, name: x.host.split('.')[0], kind: 'woo' });
+      DSTORES_T = Date.now(); return DSTORES;
+    }
+  } catch {}
+  return DIRECT_STORES;
+}
+const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#8211;/g, '–').replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, "'").replace(/&quot;/g, '"').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
+async function directSearch(env, q, he, max) {
+  const stores = (await directStores()).slice(0, max || 10);
+  const one = async (st) => {
+    const base = 'https://www.' + st.host;
+    const url = base + '/wp-json/wc/store/v1/products?per_page=4&search=' + encodeURIComponent(q);
+    try {
+      if (!(await robotsOk(env, url))) return [];
+      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });
+      if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return [];
+      const list = await r.json();
+      if (!Array.isArray(list)) return [];
+      return list.map(x => {
+        const pr = x.prices || {}, mu = Number(pr.currency_minor_unit) || 0;
+        const price = Number(pr.price) / Math.pow(10, mu);
+        const name = unHtml(x.name);
+        const lvl = samePro(q, he, name, name);
+        if (!lvl || !(price > 0) || x.is_purchasable === false || (pr.currency_code && pr.currency_code !== 'ILS')) return null;
+        const vd = variantDiff(q, he, name);
+        return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
+          how: 'store-api', page_name: clean(name, 120), match: vd || lvl !== 'exact' ? 'similar' : 'exact', diff: vd, ship: null, ship_how: '', days: '', imp: '', warranty: '' };
+      }).filter(Boolean).sort((a, b) => (a.match !== 'exact') - (b.match !== 'exact') || a.price - b.price).slice(0, 1);
+    } catch { return []; }
+  };
+  return (await Promise.all(stores.map(one))).flat();
 }
 
 // ---------- Subscriptions: only a purchase that Google confirms counts ----------

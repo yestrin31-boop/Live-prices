@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['data/build.py', 'data/geo.py', '.github/workflows/supermarket-prices.yml']
+    paths: ['data/build.py', 'data/geo.py', 'data/stores.py', 'data/store_candidates.txt', '.github/workflows/supermarket-prices.yml']
 permissions:
   contents: write
 concurrency:
@@ -28,6 +28,9 @@ jobs:
           STORES_PER_GROUP: '3'
       - name: Map data for all of Israel from the OpenStreetMap extract (ATMs, fuel, chain branches, towns)
         run: python data/geo.py out
+        continue-on-error: true
+      - name: Stores with an open product search (checked daily)
+        run: python data/stores.py out
         continue-on-error: true
       - name: Publish to the data branch (no history, so the repository stays small)
         run: |
