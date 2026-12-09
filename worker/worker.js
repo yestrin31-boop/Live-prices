@@ -909,7 +909,93 @@ async function chipiLive(env, request, origin, ctx) {
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   if (verified.length || unverified.length) { try { await memPut(env, key, JSON.parse(toCache)); } catch {} }
+  try { await savePrices(env, prodKey(query), verified); } catch {}
   return json(result, 200, origin);
+}
+
+// ---------- Price history and price alerts ----------
+// Every checked price is kept, so later we can show how a price moved and re-check pages without AI.
+const FREE_WATCHES = 1;
+async function histTables(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS prices (pk TEXT NOT NULL, host TEXT NOT NULL, price REAL NOT NULL, stock TEXT, t INTEGER NOT NULL)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS prices_pk ON prices (pk, t)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, device TEXT NOT NULL, pk TEXT NOT NULL, q TEXT, he TEXT, name TEXT, base REAL, best REAL, best_store TEXT, best_url TEXT, stock_back INTEGER DEFAULT 0, urls TEXT NOT NULL, t INTEGER NOT NULL, checked INTEGER)').run();
+}
+async function savePrices(env, pk, list) {
+  if (!list || !list.length) return;
+  await histTables(env);
+  const t = Date.now();
+  const st = env.DB.prepare('INSERT INTO prices (pk, host, price, stock, t) VALUES (?, ?, ?, ?, ?)');
+  await env.DB.batch(list.filter(v => v.match !== 'similar' && v.price > 0).slice(0, 12).map(v => st.bind(pk, v.host || '', v.price, v.stock || '', t)));
+}
+function cleanDev(v) { const d = String(v || ''); return /^[a-z0-9]{8,32}$/.test(d) ? d : ''; }
+
+async function chipiWatch(env, request, origin) {
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const device = cleanDev(b.device);
+  if (!device) return json({ error: 'device' }, 400, origin);
+  await histTables(env);
+  if (b.action === 'remove') {
+    await env.DB.prepare('DELETE FROM watches WHERE id = ? AND device = ?').bind(String(b.id || ''), device).run();
+    return json({ ok: true }, 200, origin);
+  }
+  if (b.action === 'list') {
+    const r = await env.DB.prepare('SELECT id, name, base, best, best_store, best_url, stock_back, t, checked FROM watches WHERE device = ? ORDER BY t DESC').bind(device).all();
+    return json({ watches: r.results || [], max: FREE_WATCHES }, 200, origin);
+  }
+  // add
+  const q = clean(b.q, 160), he = clean(b.he, 160), name = clean(b.name || b.he || b.q, 120);
+  const urls = (Array.isArray(b.urls) ? b.urls : []).map(u => ({ url: String(u.url || ''), store: clean(u.store, 40), host: clean(u.host, 60), price: Number(u.price) || 0, out: !!u.out }))
+    .filter(u => /^https:\/\//.test(u.url) && u.price > 0).slice(0, 6);
+  if (!q || !urls.length) return json({ error: 'nothing to watch' }, 400, origin);
+  const pk = prodKey(q);
+  const have = await env.DB.prepare('SELECT id, pk FROM watches WHERE device = ?').bind(device).all();
+  const same = (have.results || []).find(w => w.pk === pk);
+  if (!same && (have.results || []).length >= FREE_WATCHES) return json({ error: 'limit', max: FREE_WATCHES, watches: have.results }, 429, origin);
+  const inStock = urls.filter(u => !u.out);
+  const base = Math.min(...(inStock.length ? inStock : urls).map(u => u.price));
+  const id = same ? same.id : crypto.randomUUID().slice(0, 12);
+  await env.DB.prepare('INSERT OR REPLACE INTO watches (id, device, pk, q, he, name, base, best, best_store, best_url, stock_back, urls, t, checked) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?, NULL)')
+    .bind(id, device, pk, q, he, name, base, JSON.stringify(urls), Date.now()).run();
+  return json({ ok: true, id, base, max: FREE_WATCHES }, 200, origin);
+}
+
+// Once a day: read the watched product pages again (no AI, no search) and note drops and returns to stock.
+async function recheckWatches(env) {
+  await histTables(env);
+  const r = await env.DB.prepare('SELECT * FROM watches ORDER BY COALESCE(checked, 0) ASC LIMIT 60').all();
+  const pageCache = new Map();
+  for (const w of r.results || []) {
+    let urls = [];
+    try { urls = JSON.parse(w.urls); } catch {}
+    const fresh = [];
+    for (const u of urls) {
+      let res = pageCache.get(u.url);
+      if (!res) {
+        try { res = await checkPage({ url: u.url, store: u.store, host: u.host, price: u.price, match: 'exact' }, w.q, w.he, env); } catch { res = null; }
+        pageCache.set(u.url, res);
+      }
+      if (res && res.status === 'verified' && res.price > 0) fresh.push({ ...u, price: res.price, out: res.stock === 'out', match: res.match });
+    }
+    if (!fresh.length) { await env.DB.prepare('UPDATE watches SET checked = ? WHERE id = ?').bind(Date.now(), w.id).run(); continue; }
+    try { await savePrices(env, w.pk, fresh.map(f => ({ host: f.host, price: f.price, stock: f.out ? 'out' : 'in', match: f.match }))); } catch {}
+    const inStock = fresh.filter(f => !f.out && f.match !== 'similar');
+    const best = inStock.sort((a, b) => a.price - b.price)[0];
+    const wasOut = urls.every(u => u.out);
+    await env.DB.prepare('UPDATE watches SET best = ?, best_store = ?, best_url = ?, stock_back = ?, checked = ? WHERE id = ?')
+      .bind(best ? best.price : null, best ? best.store : null, best ? best.url : null, wasOut && best ? 1 : 0, Date.now(), w.id).run();
+  }
+}
+
+async function chipiHistory(env, request, origin) {
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const q = clean(b.q, 160);
+  if (!q) return json({ error: 'q' }, 400, origin);
+  await histTables(env);
+  const r = await env.DB.prepare("SELECT date(t / 1000, 'unixepoch') AS day, MIN(price) AS low, COUNT(*) AS n FROM prices WHERE pk = ? GROUP BY day ORDER BY day").bind(prodKey(q)).all();
+  return json({ days: r.results || [] }, 200, origin);
 }
 
 // ---------- Chipi app: abroad prices, only when the shopper opens the abroad tab ----------
@@ -1120,8 +1206,17 @@ export default {
     if (path === '/price') return findPrices(env, request, origin, ctx);
     if (path === '/abroad') return findAbroad(env, request, origin, ctx);
     if (path === '/quota') return quotaLeft(env, request, origin);
+    if (path === '/watch') return chipiWatch(env, request, origin);
+    if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
     return recognise(env, request, origin);
+  },
+  // Daily job (see wrangler.toml): price alerts and old data clean-up.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
+      try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
+    })());
   },
 };
