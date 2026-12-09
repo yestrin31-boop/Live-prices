@@ -1057,9 +1057,10 @@ async function fuelFind(auto){const o=$('fOut');if(!auto)FN++;const row='<div cl
  const bs=[...new Set(FUEL.map(x=>x.b).filter(Boolean))].slice(0,12);if($('fB'))$('fB').innerHTML='<option value="">'+esc(tr('כל החברות'))+'</option>'+bs.map(b=>'<option value="'+esc(b)+'">'+esc(b)+(/^(paz|פז)$/i.test(b)?' / Yellow':'')+'</option>').join('');if($('fB')){$('fB').value=bs.includes(FB)?FB:'';FB=$('fB').value}
  };build();
  if(!FUEL.length&&!auto){fStage(1);return fuelFind(true)}
- fuelDraw();
+ /* show everything together: while we check what each station has, keep the "thinking" screen */
+ if(FAMOK!=='loading')fuelDraw();else{clearInterval(window.__fst);fStage(2);setTimeout(()=>{if(window.__fq===my)fStage(3)},7000)}
  if(FAMOK==='loading'&&FUEL.length){const A=j.elements.filter(e=>(e.tags||{}).amenity=='fuel').map(e=>{const [la,lo]=P(e),B=e.bounds,bx=(B&&B.minlat!=B.maxlat?[B.minlat-.0004,B.minlon-.0005,B.maxlat+.0004,B.maxlon+.0005]:[la-.0006,lo-.0007,la+.0006,lo+.0007]).map(v=>v.toFixed(5)).join(',');return 'nwr["amenity"~"^(fast_food|cafe|restaurant|car_wash|toilets|compressed_air|charging_station)$"]('+bx+');nwr["shop"~"^(convenience|kiosk|supermarket)$"]('+bx+');'}).join('');
-   FD+=' |';const j2=await race('[out:json][timeout:25];('+A+');out center qt;',false,WIN,25000);if(window.__fq!==my)return;
+   FD+=' |';const j2=await race('[out:json][timeout:15];('+A+');out center qt;',false,WIN,15000);if(window.__fq!==my)return;
    if(j2){FD+=' P='+j2.elements.length;j.elements=j.elements.concat(j2.elements);j.am=1;FAMOK=true;try{const ks=JSON.parse(localStorage.getItem('fuelc_keys')||'[]').filter(k=>k!==ck);ks.push(ck);while(ks.length>6)localStorage.removeItem(ks.shift());localStorage.setItem('fuelc_keys',JSON.stringify(ks));localStorage.setItem(ck,JSON.stringify({t:Date.now(),j:{elements:j.elements.map(e=>({lat:e.lat,lon:e.lon,center:e.center,bounds:e.bounds,tags:e.tags}))  ,am:1}}))}catch(e){}build()}else{FD+=' P:fail';FAMOK=false}
    fuelDraw()}}
 window.fuelFind=fuelFind;

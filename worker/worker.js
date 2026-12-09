@@ -862,6 +862,7 @@ async function chipiLive(env, request, origin, ctx) {
 
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
   const qen = clean(b.qen, 160) || query;
+  const T0 = Date.now();
   const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
   if (s1.error) return json({ error: 'search failed', status: s1.error }, 502, origin);
@@ -886,7 +887,9 @@ async function chipiLive(env, request, origin, ctx) {
     if (cand.length >= 12) break;
   }
 
+  const T1 = Date.now();
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
+  const T2 = Date.now();
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
@@ -908,6 +911,7 @@ async function chipiLive(env, request, origin, ctx) {
   result.left = left;
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
+  result.ms = { search: T1 - T0, pages: T2 - T1, branches: Date.now() - T2 };
   if (verified.length || unverified.length) { try { await memPut(env, key, JSON.parse(toCache)); } catch {} }
   try { await savePrices(env, prodKey(query), verified); } catch {}
   return json(result, 200, origin);
