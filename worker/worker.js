@@ -936,7 +936,8 @@ What Chipi does (use this to explain the app):
 - Free: 3 new up-to-date store checks a day; products someone already checked today are free and unlimited. One free price alert: in the results tap "🔔 Tell me when the price drops"; it is checked every morning and shown in Saved.
 - Saved ♥ tab: saved products and the alert. Tools 🧰 tab: ingredient scanner (allergens), unit-price calculator, installments calculator, real-deal checker, fuel prices, holiday lists, my dates, savings, Eilat VAT-free, clubs and benefits, Yad2.
 - Profile 👤: language (Hebrew, English, Russian, Arabic), simple mode, bigger text, read aloud, read every action aloud.
-- Paid plans (Basic, Premium) are coming soon; nothing is charged today.`;
+- Paid plans (Basic, Premium) are coming soon; nothing is charged today.
+- Supermarket items (food, drinks, cleaning, toiletries): Chipi shows the price each food chain published today under the price-transparency law, with the nearest branch; these are usually the regular shelf prices, without deals or club prices.`;
 
 async function chipiAssist(env, request, origin) {
   let b = {};
