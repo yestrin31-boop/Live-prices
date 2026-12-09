@@ -1142,13 +1142,27 @@ async function smLookup(env, q) {
   return [...found.values()].slice(0, 6);
 }
 // Read the price on those pages (free). Only the same model counts: every model code of the search must be in the page's name.
+// Latin brand and model words of the search (Apple, AirPods, MX, Dior...) must be in the product's name.
+// The first one is usually the brand: when it is missing the product is another brand, so it isn't shown at all.
+const LAT_GEN = new Set(['pro','max','mini','plus','ultra','lite','black','white','new','the','and','for','with','gb','tb','ml','inch','edition','series','set','pack','usb','type','wifi','wi-fi','bluetooth','wireless','smart','tv','led','hd','fhd','uhd','dos','win','ssd','ram','in','of']);
+const LAT_HE = {"samsung": ["סמסונג"], "apple": ["אפל"], "iphone": ["אייפון", "איפון"], "galaxy": ["גלקסי"], "xiaomi": ["שיאומי"], "redmi": ["רדמי"], "dyson": ["דייסון"], "lenovo": ["לנובו"], "sony": ["סוני"], "philips": ["פיליפס"], "bosch": ["בוש"], "dove": ["דאב"], "nike": ["נייקי", "נייק"], "adidas": ["אדידס"], "dior": ["דיור"], "garmin": ["גרמין"], "logitech": ["לוג'יטק", "לוגיטק"], "makita": ["מקיטה"], "karcher": ["קרשר"], "tefal": ["טפאל"], "nespresso": ["נספרסו"], "ninja": ["נינג'ה", "נינגה"], "kenwood": ["קנווד"], "colgate": ["קולגייט"], "gillette": ["ג'ילט", "גילט"], "lego": ["לגו"], "airpods": ["איירפודס"], "huggies": ["האגיס"], "kong": ["קונג"], "castrol": ["קסטרול"], "casio": ["קסיו", "קאסיו"], "levi": ["ליוויס", "ליווייס"], "levi's": ["ליוויס"], "milka": ["מילקה"], "electra": ["אלקטרה"], "garnier": ["גרנייה"], "cerave": ["סרווה"], "solgar": ["סולגר"], "oral-b": ["אורל בי"], "jbl": [], "hp": []};
+function latinTokens(q) { return [...new Set((String(q).toLowerCase().match(/[a-z][a-z0-9'&+-]*/g) || []).filter(w => w.length >= 2 && !LAT_GEN.has(w)))]; }
+function latinMiss(q, name) {
+  const toks = latinTokens(q); if (!toks.length) return { any: false, brand: false };
+  const n = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  const has = w => (' ' + n + ' ').includes(' ' + w.replace(/[^a-z0-9]+/g, ' ').trim() + ' ') || n.replace(/ /g, '').includes(w.replace(/[^a-z0-9]/g, ''));
+  const raw = String(name || '');
+  const miss = toks.filter(w => !has(w) && !(LAT_HE[w] || []).some(h => raw.includes(h)));
+  // A name with no Latin letters at all may simply write the brand in Hebrew we don't know: never drop it, only mark it similar.
+  return { any: miss.length > 0, brand: miss.includes(toks[0]) && /[a-z]{2}/i.test(raw) };
+}
 async function smCheck(env, q, he) {
   const list = await smLookup(env, q).catch(() => []);
   if (!list.length) return [];
   const want = modelCodes(q);
   const res = await Promise.all(list.map(o => Promise.race([checkPage({ store: o.host, store_en: '', url: o.url, host: o.host, match: 'exact', diff: '' }, q, he, env).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))])));
   return res.filter(o => o && o.status === 'verified' && o.price > 0).filter(o => { const have = new Set(modelCodes((o.page_name || '') + ' ' + o.url)); return want.every(c => have.has(c)); })
-    .map(o => ({ o, lvl: samePro(q, he, o.page_name || '', o.page_name || '') })).filter(x => x.lvl).filter(({ o }) => { const hw = (String(q).match(/[\u05d0-\u05ea]{3,}/g) || []); return !hw.length || hw.some(w => String(o.page_name || '').includes(w)); }).map(({ o, lvl }) => { const vd = variantDiff(q, he, o.page_name || ''); return { store: fixStoreName(o.store, o.host), store_en: '', host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: 'sitemap', page_name: clean(o.page_name, 120), match: vd || lvl !== 'exact' ? 'similar' : 'exact', diff: vd || '', ship: o.ship, ship_how: o.ship_how || '', days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }; });
+    .map(o => ({ o, lvl: samePro(q, he, o.page_name || '', o.page_name || '') })).filter(x => x.lvl).filter(({ o }) => { const hw = (String(q).match(/[\u05d0-\u05ea]{3,}/g) || []); return !hw.length || hw.some(w => String(o.page_name || '').includes(w)); }).map(({ o, lvl }) => { const vd = variantDiff(q, he, o.page_name || ''); const lm = latinMiss(q, o.page_name); if (lm.brand) return null; return { store: fixStoreName(o.store, o.host), store_en: '', host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: 'sitemap', page_name: clean(o.page_name, 120), match: vd || lvl !== 'exact' || lm.any ? 'similar' : 'exact', diff: vd || '', ship: o.ship, ship_how: o.ship_how || '', days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }; }).filter(Boolean);
 }
 async function checkPage(o, q, he, env) {
   const res = { ...o, status: 'blocked' };
@@ -2144,7 +2158,8 @@ async function directSearch(env, q, he, max, only) {
         const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
         // A number or model code in the search (Slim 3, 128GB, 990) must be in the product's name, or it is another model.
         const numMiss = qw.some(w => /\d/.test(w) && !nw.has(w));
-        const exact = lvl === 'exact' && !vd && !numMiss && cover >= 0.7;
+        const lm = latinMiss(q, name); if (lm.brand) return null;
+        const exact = lvl === 'exact' && !vd && !numMiss && !lm.any && cover >= 0.7;
         if (cover < 0.5) return null; // too few words in common: not shown at all, not even as similar
         return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
           how: 'store-api', page_name: clean(name, 120), match: exact ? 'exact' : 'similar', diff: vd || (exact ? '' : clean(name, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' };
