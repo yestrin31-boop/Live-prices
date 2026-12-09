@@ -833,6 +833,11 @@ function fixStoreName(store, host) {
   return st;
 }
 
+// Chipi doesn't compare tobacco, vapes or hookahs (app store rules, Israeli limits on tobacco marketing).
+// Quit-smoking products and car lighter chargers are fine.
+const TOB_RX = /סיגרי|סיגר\b|טבק|(^|[^א-ת])ו?ויי?פ(?!ר)|vape|vaping|e-?cig|cigar|tobacco|נרגיל|hookah|shisha|שישה|ניקוטין|nicotine|iqos|אייקוס|juul|ג[׳']ול\b|נוזל מילוי|e-?liquid|heets|הייטס|сигар|табак|вейп|кальян|никотин|سجائر|سيجار|تبغ|شيشة|أرجيلة|نيكوتين|فيب/i, TOB_OK = /charger|מטען|adapter|מתאם|socket|שקע|מדבק|patch|\bgum\b|מסטיק|ניקורט|nicorette|nicotinell|גמילה|להפסיק לעשן|quit/i;
+function isTobacco(t) { return TOB_RX.test(t) && !TOB_OK.test(t); }
+
 async function chipiLive(env, request, origin, ctx) {
   let b = {};
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
@@ -841,6 +846,7 @@ async function chipiLive(env, request, origin, ctx) {
   const hint = (Array.isArray(b.stores) ? b.stores : []).map(s => clean(s, 40)).filter(Boolean).slice(0, 10).join(', ');
   if (!q && !he) return json({ error: 'query missing' }, 400, origin);
   const query = q || he;
+  if (isTobacco(query + ' ' + he)) return json({ error: 'blocked', why: 'tobacco' }, 200, origin);
 
   const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
   const hit = await memGet(env, key, 24 * 3600_000);
@@ -941,7 +947,8 @@ What Chipi does (use this to explain the app):
 - Saved ♥ tab: saved products and the alert. Tools 🧰 tab: ingredient scanner (allergens), unit-price calculator, installments calculator, real-deal checker, fuel prices, holiday lists, my dates, savings, Eilat VAT-free, clubs and benefits, Yad2.
 - Profile 👤: language (Hebrew, English, Russian, Arabic), simple mode, bigger text, read aloud, read every action aloud.
 - Paid plans (Basic, Premium) are coming soon; nothing is charged today.
-- Supermarket items (food, drinks, cleaning, toiletries): Chipi shows the price each food chain published today under the price-transparency law, with the nearest branch; these are usually the regular shelf prices, without deals or club prices.`;
+- Supermarket items (food, drinks, cleaning, toiletries): Chipi shows the price each food chain published today under the price-transparency law, with the nearest branch; these are usually the regular shelf prices, without deals or club prices.
+- Do not help find, compare or buy cigarettes, tobacco, e-cigarettes, vapes or hookahs; say kindly that Chipi does not cover them. Quit-smoking products are fine.`;
 
 async function chipiAssist(env, request, origin) {
   let b = {};
