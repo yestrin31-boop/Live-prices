@@ -1254,6 +1254,60 @@ async function osmProxy(request, origin, ctx) {
   return new Response(text, { headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin) } });
 }
 
+
+// ---------- Routes for "on the way" (ATMs and fuel stations along a drive) ----------
+// The destination search (OpenStreetMap Nominatim) and the driving route (OSRM) go through here,
+// so we send one clear app name, keep answers for later, and can switch it off (env.ROUTE_OFF = "1")
+// if either service asks us to, without an app update. Both services are free and must stay free in Chipi.
+const ROUTE_PER_DAY = 40;
+const GEO_UA = 'ChipiPriceApp/1.0 (+https://yestrin31-boop.github.io/Live-prices/)';
+async function chipiRoute(env, request, origin) {
+  if (env.ROUTE_OFF === '1') return json({ error: 'off' }, 503, origin);
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const device = cleanDev(b.device);
+  const to = clean(b.to, 120), la = num(b.lat), lo = num(b.lng);
+  if (!device || !to || la == null || lo == null || la < 29 || la > 34 || lo < 34 || lo > 36.2) return json({ error: 'bad request' }, 400, origin);
+  if (env.DB) {
+    await ensureUsage(env.DB);
+    const who = 'route:' + device, day = today();
+    const n = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, who).first()) || { n: 0 }).n;
+    if (n >= ROUTE_PER_DAY) return json({ error: 'limit', per: ROUTE_PER_DAY }, 429, origin);
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, who).run();
+  }
+  const get = async (url, ms) => {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+    try { const r = await fetch(url, { headers: { 'user-agent': GEO_UA, 'accept-language': 'he' }, signal: ac.signal }); return r.ok ? await r.json() : null; }
+    catch { return null; } finally { clearTimeout(t); }
+  };
+  // 1. the destination (kept 30 days)
+  const gk = 'geo:' + to.toLowerCase();
+  let dest = await memGet(env, gk, 30 * 86400_000);
+  if (!dest) {
+    const g = await get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=il&q=' + encodeURIComponent(to), 10000);
+    if (!g || !g[0]) return json({ error: 'notfound' }, 200, origin);
+    dest = { la: +(+g[0].lat).toFixed(5), lo: +(+g[0].lon).toFixed(5), name: String(g[0].name || g[0].display_name || to).split(',')[0].slice(0, 60) };
+    await memPut(env, gk, dest);
+  }
+  // 2. the driving route (kept 7 days, start rounded to about 100 m)
+  const rk = 'rt:' + la.toFixed(3) + ',' + lo.toFixed(3) + '>' + dest.la.toFixed(3) + ',' + dest.lo.toFixed(3);
+  let rt = await memGet(env, rk, 7 * 86400_000);
+  if (!rt) {
+    const r = await get(`https://router.project-osrm.org/route/v1/driving/${lo.toFixed(5)},${la.toFixed(5)};${dest.lo.toFixed(5)},${dest.la.toFixed(5)}?overview=full&geometries=geojson`, 15000);
+    const g = r && r.routes && r.routes[0];
+    if (g) {
+      const pts = g.geometry.coordinates.map((c) => [+c[1].toFixed(5), +c[0].toFixed(5)]);
+      const out = [pts[0]];
+      const far = (a, b) => Math.abs(a[0] - b[0]) * 111 + Math.abs(a[1] - b[1]) * 95 > 0.15;
+      for (const p of pts) if (far(out[out.length - 1], p)) out.push(p);
+      out.push(pts[pts.length - 1]);
+      rt = { km: +(g.distance / 1000).toFixed(1), min: Math.round(g.duration / 60), line: out };
+      await memPut(env, rk, rt);
+    }
+  }
+  return json({ dest, route: rt || null }, 200, origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -1262,6 +1316,7 @@ export default {
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, origin);
     if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: 'origin not allowed' }, 403, origin);
     if (new URL(request.url).pathname === '/osm') return osmProxy(request, origin, ctx);
+    if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     const path = new URL(request.url).pathname;
