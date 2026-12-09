@@ -1064,7 +1064,8 @@ async function chipiLive(env, request, origin, ctx) {
     if (env.DB) { await ensureUsage(env.DB); await bump(env, thisMonth(), 'hit:live', 1); }
     dropOdd(hit.verified || []);
     try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {}
-    return json({ ...hit, cached: true, ...(extra || {}) }, 200, origin);
+    // left belongs to whoever searched first: never show it to someone else
+    return json({ ...hit, left: null, cached: true, ...(extra || {}) }, 200, origin);
   };
   // 1. Shared memory: somebody checked this product in the last day. Free, and shown with the time it was checked.
   // An answer that found nothing is kept for 6 hours only, so a product that just arrived in stores is searched again soon.
@@ -1293,6 +1294,14 @@ async function chipiWatch(env, request, origin) {
   await histTables(env);
   // Alerts cost no AI (pages are read directly), so the plan only sets how many.
   const sw = await getSub(env, device), MAXW = sw ? (sw.plan === 'premium' ? 30 : 10) : FREE_WATCHES;
+  if (!b.action) {
+    // New alerts per internet address per day: stops a bot from filling the nightly checks with fake phones.
+    await ensureUsage(env.DB);
+    const ipk = 'watchip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+    const nIp = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipk).first()) || { n: 0 }).n;
+    if (nIp >= 20) return json({ error: 'limit', why: 'ip' }, 429, origin);
+    await bump(env, today(), ipk, 1);
+  }
   if (b.action === 'remove') {
     await env.DB.prepare('DELETE FROM watches WHERE id = ? AND device = ?').bind(String(b.id || ''), device).run();
     return json({ ok: true }, 200, origin);
