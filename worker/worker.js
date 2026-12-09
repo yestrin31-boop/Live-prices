@@ -1828,9 +1828,11 @@ async function directSearch(env, q, he, max, only) {
         if (!lvl || !(price > 0) || x.is_purchasable === false || (pr.currency_code && pr.currency_code !== 'ILS')) return null;
         const vd = variantDiff(q, he, name);
         // "Exact" only when most words of the search are in the store's name for the product.
-        const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1 && !/^(של|עם|ל|the|and|for|with)$/.test(w));
+        const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => (w.length > 1 || /^\d$/.test(w)) && !/^(של|עם|ל|the|and|for|with)$/.test(w));
         const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
-        const exact = lvl === 'exact' && !vd && cover >= 0.7;
+        // A number or model code in the search (Slim 3, 128GB, 990) must be in the product's name, or it is another model.
+        const numMiss = qw.some(w => /\d/.test(w) && !nw.has(w));
+        const exact = lvl === 'exact' && !vd && !numMiss && cover >= 0.7;
         if (cover < 0.5) return null; // too few words in common: not shown at all, not even as similar
         return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
           how: 'store-api', page_name: clean(name, 120), match: exact ? 'exact' : 'similar', diff: vd || (exact ? '' : clean(name, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' };
