@@ -934,7 +934,59 @@ function warrantyOf(text) {
   const m = String(text).match(/אחריות(?:\s*(?:יבואן|רשמית?|יצרן|של|למשך|מלאה))*\s*(\d{1,2}|שנה|שנתיים|שלוש שנים|חצי שנה)\s*(שנים|שנה|חודשים|חודש)?/);
   return m ? ('אחריות ' + m[1] + (m[2] ? ' ' + m[2] : '')).slice(0, 30) : '';
 }
+// ---------- Is it the same kind of product? (shared by every price source) ----------
+// The product type is the first meaningful Hebrew, Russian or Arabic word of the search ("רמקול", "מפתחות"); words like
+// "סט", "זוג", "מארז" are skipped. In a name written in that script, the type must be among its first words (names start
+// with the product), or the found item is another product that only mentions it ("מארז בושם + מחזיק מפתחות").
+// Bundles and accessories ("+", "מארז", "נרתיק", "כיסוי", "case for") count only when the search asks for them.
+const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
+const normW = (w) => String(w).toLowerCase().replace(/[םןץףך]/g, c => FINALS[c]).replace(/["״'׳]/g, '');
+const stemW = (w) => { w = normW(w); if (/^[\u05d0-\u05ea]{5,}$/.test(w)) w = w.replace(/(ימ|ות)$/, ''); else if (/^[a-z]{4,}$/.test(w)) w = w.replace(/(es|s)$/, ''); return w; };
+function lev1(a, b) { if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return d + (a.length - i) + (b.length - j) <= 1; }
+const GENERIC_W = /^(סט|זוג|מארז|חבילה|ערכה|ערכת|מוצר|חדש|מקורי|set|pack|kit|new|набор|комплект|مجموعة|طقم)$/i;
+const SCRIPT = [/^[\u05d0-\u05ea]+$/, /^[\u0400-\u04ff]+$/, /^[\u0600-\u06ff]+$/];
+const ACC_W = /(^|[\s(\-–])(\+|מארז|כולל|מתנה|נרתיק|כיסוי|מגן|רצועה|מחזיק|מעמד|תושבת|ספוגים|כריות|מילוי|ריפיל|תואם|gift set|bundle|\bcase\b|\bcover\b|\bstrap\b|protector|holder|\bmount\b|refill|compatible|replacement|чехол|ремешок|غطاء|حافظة)/i;
+// The type is the first one or two meaningful words in the same script ("תיק גב", "שואב אבק", "כרטיס מסך").
+function typeWords(q, he) {
+  for (const t of [he, q]) {
+    const ws = String(t || '').split(/[^\u05d0-\u05ea\u0400-\u04ff\u0600-\u06ff"״'׳]+/).map(normW).filter(w => w.length >= 2 && !GENERIC_W.test(w));
+    if (ws.length) { const sc = SCRIPT.find(r => r.test(ws[0])); return ws.filter(w => sc && sc.test(w)).slice(0, 2); }
+  }
+  return [];
+}
+const PFX = /^[ולבהמשכ]/;
+function wordIn(t, head) {
+  const st = stemW(t), bare = t.length > 3 ? t.replace(PFX, '') : t;
+  return head.some(h => { const hs = stemW(h), hb = h.length > 3 ? h.replace(PFX, '') : h;
+    return h === t || hs === st || hs.startsWith(st) || hb === bare || stemW(hb) === stemW(bare) || lev1(h, t) || lev1(hs, st); });
+}
+function typeOk(q, he, name) {
+  const ts = typeWords(q, he); if (!ts.length) return true;
+  const sc = SCRIPT.find(r => r.test(ts[0])); if (!sc) return true;
+  const nw = String(name || '').split(/[^\u05d0-\u05ea\u0400-\u04ff\u0600-\u06ff"״'׳]+/).map(normW).filter(w => w && sc.test(w));
+  if (!nw.length) return true;                       // the name is in another script (English): nothing to compare
+  const head = nw.slice(0, 6);
+  return ts.every(t => wordIn(t, head));
+}
+function accessoryOnly(q, he, name) {
+  const m = String(name || '').match(ACC_W); if (!m) return false;
+  return !ACC_W.test(String(q || '') + ' ' + String(he || ''));
+}
 function samePro(q, he, pageText, nameText) {
+  const base = sameProBase(q, he, pageText, nameText);
+  if (!base) return base;
+  const name = nameText === undefined ? pageText : (nameText || '');
+  if (!String(name).trim()) return base;
+  if (!typeOk(q, he, name)) {
+    // Another product that mentions it: never shown, unless the full model number matches (then only as similar).
+    const models = String(q + ' ' + (he || '')).toLowerCase().split(/[^0-9a-z]+/).filter(w => /\d/.test(w) && /[a-z]/.test(w));
+    const flat = units(name).replace(/[\s-]/g, '');
+    return models.length && models.every(m => flat.includes(m)) ? 'similar' : false;
+  }
+  if (accessoryOnly(q, he, name)) return 'similar';
+  return base;
+}
+function sameProBase(q, he, pageText, nameText) {
   q = units(q); he = units(he);
   const P = units(pageText);
   const N = units(nameText === undefined ? pageText : nameText || '');
@@ -943,7 +995,8 @@ function samePro(q, he, pageText, nameText) {
   const all = [...new Set([...words(q), ...words(he)])];
   const models = all.filter(w => /\d/.test(w) && /[a-z]/.test(w));
   const strong = all.filter(w => !/^(the|and|for|with|של|עם|את|לכל|new|חדש)$/.test(w));
-  const anyWord = !strong.length || strong.some(w => P.includes(w));
+  const pw = P.split(/[^0-9a-z\u0590-\u05ff]+/).filter(Boolean).map(normW);
+  const anyWord = !strong.length || strong.some(w => P.includes(w) || pw.some(x => lev1(x, normW(w))));   // one typo is forgiven in long words
   if (models.length) {
     const flat = N.replace(/[\s-]/g, '');
     if (models.every(m => flat.includes(m.replace(/-/g, '')))) return 'exact';
