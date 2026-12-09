@@ -51,7 +51,7 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
   <p class="mut">השרת לא יאשר יותר מההכנסה נטו של החודש, פחות מה שמגיע למנויים. הכסף האישי שלך לא גדל.</p></div>
  <div class="card"><h2>משתמשים</h2><div class="tiles" id="users"></div></div>
  <div class="card"><h2>מתגי חירום</h2><p class="mut">כיבוי עובד תוך כחצי דקה, בלי עדכון אפליקציה. מה שכבוי, האפליקציה מציגה כ״מושהה זמנית״.</p><div id="sw"></div></div>
- <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th><th>$ בלי תשובה</th><th>$ מעל ההערכה</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
+ <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th><th>$ בלי תשובה</th><th>$ מעל ההערכה</th><th>מנוי מתקציב כללי</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
  <div class="card"><h2>משובים אחרונים</h2><div id="fb" class="mut"></div></div>
 </div>
 </main>
@@ -84,7 +84,7 @@ function draw(d){
  const R=d.revenue_ils;$('rev').innerHTML=tile('מנויים','₪'+R.subs)+tile('פרסומות','₪'+R.ads)+tile('שותפים','₪'+R.aff)+tile('סה״כ','₪'+(R.subs+R.ads+R.aff));
  const U=d.users;$('users').innerHTML=tile('פעילים היום',U.today)+tile('פעילים החודש',U.month)+tile('חדשים החודש',U.new_month)+tile('כל המכשירים',U.all)+tile('התראות מחיר פעילות',d.watches);
  $('sw').innerHTML=Object.keys(NAMES).map(f=>{const off=d.off.includes(f);return '<div class="sw"><span>'+esc(NAMES[f])+(off?' · <b class="err">כבוי</b>':'')+'</span><button class="'+(off?'on':'off')+'" onclick="flag(\''+f+'\','+(!off)+')">'+(off?'להדליק':'לכבות')+'</button></div>'}).join('');
- $('feat').innerHTML=d.features.map(f=>'<tr><td>'+esc(NAMES[f.feature]||f.feature)+'</td><td>'+f.calls+'</td><td>'+f.usd+'</td><td>'+f.today_usd+'</td><td>'+f.errors+'</td><td>'+f.refused_today+'</td><td>'+(f.held_usd||0)+'</td><td>'+(f.over_usd||0)+'</td></tr>').join('');
+ $('feat').innerHTML=d.features.map(f=>'<tr><td>'+esc(NAMES[f.feature]||f.feature)+'</td><td>'+f.calls+'</td><td>'+f.usd+'</td><td>'+f.today_usd+'</td><td>'+f.errors+'</td><td>'+f.refused_today+'</td><td>'+(f.held_usd||0)+'</td><td>'+(f.over_usd||0)+'</td><td>'+(f.sub_fallback||0)+'</td></tr>').join('');
  $('hits').textContent='בדיקות שנענו מהזיכרון (בלי עלות): '+d.live_cache_hits+' החודש.';
  $('fb').innerHTML=(d.feedback_latest||[]).length?d.feedback_latest.map(x=>'<p>'+'★'.repeat(+x.stars||0)+' '+esc(x.text)+' <small>('+esc(x.lang)+', '+esc(String(x.created_at).slice(0,10))+')</small></p>').join(''):'אין עדיין.';
 }

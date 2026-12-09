@@ -155,9 +155,13 @@ async function reserveSpend(env, micro, feature, assist, sub) {
     const m = thisMonth(), who = 'sub:' + sub.device;
     await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(m, who).run();
     const a = await env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= ? RETURNING n').bind(micro, m, who, micro, sub.cap).first();
-    if (!a) { await bump(env, today(), 'deny:' + feature, 1); return { ok: false, why: 'subscriber allowance used' }; }
-    await bump(env, m, 'spendpaid', micro);
-    return { ok: true, micro, sub: who, m, d: today() };
+    if (a) {
+      await bump(env, m, 'spendpaid', micro);
+      return { ok: true, micro, sub: who, m, d: today() };
+    }
+    // His allowance is spent but he still has checks left in his plan (checks cost more than usual this month):
+    // the promise is kept from the owner's budget, which stays under the owner's caps. Counted for the admin page.
+    await bump(env, m, 'subfall:' + feature, 1);
   }
   const c = caps(env, assist, await growMicro(env)), d = today(), m = thisMonth();
   await env.DB.batch([
@@ -1735,7 +1739,7 @@ async function chipiAdmin(env, request, origin) {
   const c = caps(env, true, grow);
   const monthUsd = usd(v(m, 'spend')), dayUsd = usd(v(d, 'spend'));
   const one = async (q, ...a) => { try { const r = await env.DB.prepare(q).bind(...a).first(); return r ? Object.values(r)[0] : 0; } catch { return 0; } };
-  const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f), held_usd: usd(v(m, 'held:' + f)), over_usd: usd(v(m, 'over:' + f)) }));
+  const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f), held_usd: usd(v(m, 'held:' + f)), over_usd: usd(v(m, 'over:' + f)), sub_fallback: v(m, 'subfall:' + f) }));
   const flagRows = ((await env.DB.prepare('SELECT k, v FROM flags').all()).results || []).filter(x => x.v === '1').map(x => x.k.replace('off:', ''));
   return json({
     now: now.toISOString(),
