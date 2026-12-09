@@ -83,6 +83,14 @@ async function callClaude(env, body, opt) {
   return { ok: res.ok, status: res.status, data, text };
 }
 const AI_TIMEOUT_MS = 90_000;
+const TEST_HASH = '79317c1bb365abfde85fe7a81a078a464ff3ac90dfecbdf9c453fa58722040b4';
+const TEST_CAP_MICRO = 1_200_000;   // the owner approved at most $1.20 for measuring runs, ever
+async function isTest(request) {
+  const t = request.headers.get('x-chipi-test') || '';
+  if (!t || t.length > 100) return false;
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+  return sameText(h, TEST_HASH);
+}
 const MAX_CALL_MICRO = 120_000;      // no single AI call may be estimated above 12 cents
 const NOT_BILLED = [400, 401, 402, 403, 404, 413, 429, 529];
 
@@ -773,7 +781,8 @@ function salvage(text) {
 async function searchJson(env, prompt, maxUses, feat, sub) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
-  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages }, { feature: feat || 'live', sub });
+  const meter = { micro: 0, searches: 0, calls: 0 };
+  const ask = async () => { const x = await callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages }, { feature: feat || 'live', sub }); meter.calls++; if (x.data && x.data.usage) { meter.micro += costMicro(x.data.usage); meter.searches += (x.data.usage.server_tool_use && x.data.usage.server_tool_use.web_search_requests) || 0; } return x; };
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 1; n++) {
@@ -784,7 +793,7 @@ async function searchJson(env, prompt, maxUses, feat, sub) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask();
   }
-  if (!r.ok) return { error: r.status + ' ' + String(r.text || '').slice(0, 200) };
+  if (!r.ok) return { error: r.status + ' ' + String(r.text || '').slice(0, 200), meter };
   const blocks = (r.data && r.data.content) || [];
   // Every URL that really appeared in the search results: an answer URL not in this set was made up.
   const seen = new Set();
@@ -792,7 +801,7 @@ async function searchJson(env, prompt, maxUses, feat, sub) {
   let lastTool = -1;
   blocks.forEach((b, i) => { if (b.type === 'web_search_tool_result' || b.type === 'server_tool_use') lastTool = i; });
   const answer = blocks.slice(lastTool + 1).filter(b => b.type === 'text').map(b => b.text).join('') || textOf(r.data);
-  return { parsed: readJson(answer) || salvage(answer), seen, answer };
+  return { parsed: readJson(answer) || salvage(answer), seen, answer, meter };
 }
 
 function normUrl(u) {
@@ -1062,6 +1071,25 @@ async function chipiLive(env, request, origin, ctx) {
   const query = q || he;
   if (isTobacco(query + ' ' + he)) return json({ error: 'blocked', why: 'tobacco' }, 200, origin);
 
+  // Owner's measuring run: a private token (only its hash is here). It skips memory and the free stores so the AI search
+  // itself is measured, may ask for fewer searches, never counts a phone's checks, and stops for good at TEST_CAP_MICRO.
+  // It still spends inside the normal daily and monthly caps, like any other check.
+  const test = await isTest(request);
+  if (test) {
+    if (!env.DB) return json({ error: 'no database' }, 503, origin);
+    await ensureUsage(env.DB);
+    const spent = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind('all', 'test:spend').first()) || { n: 0 }).n;
+    if (spent + MAX_CALL_MICRO > TEST_CAP_MICRO) return json({ error: 'test budget used', spent_usd: spent / 1e6 }, 429, origin);
+    if (b.dry === true) {
+      // Before spending anything: show that the money guards are on, without any AI call.
+      const c = caps(env, false, await growMicro(env));
+      const g = async (k, w) => (((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n);
+      return json({ dry: true, ai_key: !!env.ANTHROPIC_API_KEY, live_off: await isOff(env, 'livetest'), budget_ok: await budgetOk(env),
+        day_spent: await g(today(), 'spend'), day_cap: c.day, month_spent: await g(thisMonth(), 'spend'), month_cap: c.month,
+        test_spent: spent, test_cap: TEST_CAP_MICRO, max_call: MAX_CALL_MICRO, bill_guard: !!env.ANTHROPIC_ADMIN_KEY, alerts: !!(env.TG_TOKEN && env.TG_CHAT) }, 200, origin);
+    }
+    b.full = true; b.style = false;
+  }
   const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
   const devId = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : null;
   const fromMemory = async (hit, extra) => {
@@ -1123,7 +1151,7 @@ async function chipiLive(env, request, origin, ctx) {
   }
   try {
   let left = null, liveQ = null;
-  if (env.DB) {
+  if (env.DB && !test) {
     await ensureUsage(env.DB);
     // Fair use: each phone (a random id the app keeps) gets LIVE_PER_MONTH new checks a month, at most LIVE_PER_DAY_MAX a day,
     // plus LIVE_NEW_BONUS in its first week. A subscriber gets his plan's checks. The internet address gets a wider daily cap,
@@ -1153,7 +1181,7 @@ async function chipiLive(env, request, origin, ctx) {
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
   // First the stores with an open product search (free). Three exact matches or more answer without AI.
-  const direct = b.style === true ? [] : await directSearch(env, query, he).catch(() => []);
+  const direct = b.style === true || test ? [] : await directSearch(env, query, he).catch(() => []);
   if (direct.filter(d => d.match === 'exact').length >= 3) {
     dropOdd(direct);
     const result = { q: query, verified: direct, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: DIRECT_STORES.length, direct: true, left };
@@ -1164,9 +1192,11 @@ async function chipiLive(env, request, origin, ctx) {
     await bump(env, thisMonth(), 'direct:live', 1);
     return json(result, 200, origin);
   }
-  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), LIVE_SEARCHES, 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
+  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), test ? Math.max(1, Math.min(LIVE_SEARCHES, Number(b.searches) || LIVE_SEARCHES)) : LIVE_SEARCHES, test ? 'livetest' : 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
+  if (test && s1.meter) await bump(env, 'all', 'test:spend', s1.meter.micro);
   if (s1.error) {
+    if (test) return json({ error: 'search failed', status: s1.error, _test: { ...s1.meter, ms: Date.now() - T0 } }, 502, origin);
     // The check did not happen, so it does not count.
     if (liveQ && env.DB) {
       const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?';
@@ -1225,6 +1255,12 @@ async function chipiLive(env, request, origin, ctx) {
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng, osmEarly); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   result.ms = { search: T1 - T0, pages: T2 - T1, branches: Date.now() - T2 };
+  if (test) {
+    const c = caps(env, false, await growMicro(env));
+    const g = async (k, w) => (((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n);
+    result._test = { ...s1.meter, ms: Date.now() - T0, raw_offers: raw.length, candidates: cand.length,
+      budget: { day_spent: await g(today(), 'spend'), day_cap: c.day, month_spent: await g(thisMonth(), 'spend'), month_cap: c.month, test_spent: await g('all', 'test:spend'), test_cap: TEST_CAP_MICRO } };
+  }
   try { await memPut(env, key, JSON.parse(toCache)); } catch {}
   try { await savePrices(env, prodKey(query), verified); } catch {}
   return json(result, 200, origin);
@@ -1692,7 +1728,7 @@ async function chipiRoute(env, request, origin) {
 
 // ---------- Admin page data (only with the owner's ADMIN_KEY, a Cloudflare secret) ----------
 // Counts only: no names, no searches, no locations. Wrong keys are counted per internet address and blocked after 10 a day.
-const FEATURES = ['live', 'identify', 'assist', 'abroad', 'branches'];
+const FEATURES = ['live', 'livetest', 'identify', 'assist', 'abroad', 'branches'];
 // Compare secrets in the same time whatever they contain, so timing does not leak them.
 function sameText(a, b) { a = String(a || ''); b = String(b || ''); let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; }
 async function chipiAdmin(env, request, origin) {
