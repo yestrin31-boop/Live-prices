@@ -545,11 +545,27 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 Up to 8 offers, from different stores. Look hard for the EXACT same product (same brand, model, size, colour). Only if a store does not sell the exact one, you may give its closest similar product with match "similar". Use only URLs you actually saw in the search results. Price in ILS as shown in the result, or null if you did not see it.`;
 
 const STORES_PROMPT = (q, he, hint) => `Find where this exact product is sold online in Israel right now, checking stores one by one: "${q}"${he && he !== q ? ` (Hebrew: "${he}")` : ''}.
-Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital, Payngo, Office Depot, Super-Pharm, Shufersal, Terminal X, Home Center, Ace'} — and also other Israeli stores, chains, boutiques and small shops that sell this kind of product. Search in Hebrew and in English; you may use zap.co.il only to discover which stores sell it.
+Search each of these stores directly (for example with site:ksp.co.il): ${hint || 'the main Israeli chains for this kind of product, for example: electronics KSP, Ivory, Bug, Machsanei Hashmal, Shekem Electric, iDigital; pharmacy and beauty Super-Pharm, Be, Good Pharm; food and drink Shufersal, Rami Levy, Tiv Taam, Yochananof, Paneco, Wine Route; home Home Center, Ace, Vardinon, Naaman; fashion Terminal X, Factory 54, Hamashbir; toys and baby Toys R Us, Shilav; books Steimatzky, Tzomet Sfarim; pets the big pet-supply chains'} — and also other Israeli stores, chains, boutiques and small shops that sell this kind of product. Search in Hebrew and in English; you may use zap.co.il only to discover which stores sell it.
 For each store that sells it, give the PRODUCT PAGE on the store's own website (never a search or category page).
 Answer with ONLY one JSON object, no markdown, never a " character inside a value:
-{"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew"}]}
+{"offers":[{"store":"store name in Hebrew","store_en":"Latin name","url":"https://...","price":123.9,"match":"exact or similar","diff":"if similar: what is different, up to 6 words in Hebrew","ship":29,"days":"2-4"}]}
+ship = home delivery price in shekels for this item as the store states it (0 if free at this price, null if not stated). days = delivery time in days as the store states it, null if not stated.
 Up to 10 offers from different stores. Use only URLs you saw in the search results.`;
+
+// Delivery price as a number of shekels: 0 = free, null = unknown.
+function shipNum(v) {
+  if (v === 0 || v === '0') return 0;
+  if (v == null || v === '') return null;
+  if (/free|חינם/i.test(String(v))) return 0;
+  const n = toNum(v);
+  return n != null && n >= 0 && n < 500 ? n : null;
+}
+// "Free delivery over 299 ₪" written on the store's page.
+function freeShipOver(text) {
+  const t = String(text || '');
+  const m = t.match(/משלוח(?:ים)?\s+(?:חינם|חינמי)[^0-9₪]{0,25}?(?:מעל|מ-|בקני[יה]+\s+(?:מעל|מ-?|של))\s*₪?\s*(\d{2,4})/) || t.match(/free (?:shipping|delivery)[^0-9₪$]{0,20}?(?:over|above|from|on orders over)\s*₪?\s*(\d{2,4})/i);
+  return m ? Number(m[1]) : null;
+}
 
 // A cut-off answer: keep every complete {...} object in it.
 function salvage(text) {
@@ -727,6 +743,13 @@ async function checkPage(o, q, he) {
     } else {
       res.status = 'noprice';
     }
+    // The page itself says delivery is free above some amount, and this price is above it.
+    if (res.status === 'verified') {
+      try {
+        const over = freeShipOver(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\s+/g, ' '));
+        if (over && res.price >= over) { res.ship = 0; res.ship_how = 'page'; }
+      } catch {}
+    }
     res.url = finalUrl;
     return res;
   } catch (e) {
@@ -738,7 +761,10 @@ async function checkPage(o, q, he) {
 // Big chains and their real websites: a chain's name on another site is a mistake of the search.
 const CHAINS = [['שופרסל', 'shufersal'], ['KSP', 'ksp'], ['קיי אס פי', 'ksp'], ['איוורי', 'ivory'], ['באג', 'bug'], ['מחסני חשמל', 'payngo'], ['סופר-פארם', 'super-pharm'], ['סופר פארם', 'super-pharm'],
   ['רמי לוי', 'rami-levy'], ['ויקטורי', 'victory'], ['יוחננוף', 'yochananof'], ['אושר עד', 'osherad'], ['קרפור', 'carrefour'], ['הום סנטר', 'homecenter'], ['איקאה', 'ikea'], ['ACE', 'ace'],
-  ['קסטרו', 'castro'], ['פוקס', 'fox'], ['רנואר', 'renuar'], ['טרמינל', 'terminalx'], ['גולף', 'golf'], ['נעמן', 'naamanp'], ['טויס אר אס', 'toysrus'], ['מגה ספורט', 'megasport'], ['דקאתלון', 'decathlon'], ['אלקטרה', 'electra'], ['שקם', 'shekem']];
+  ['קסטרו', 'castro'], ['פוקס', 'fox'], ['רנואר', 'renuar'], ['טרמינל', 'terminalx'], ['גולף', 'golf'], ['נעמן', 'naamanp'], ['טויס אר אס', 'toysrus'], ['מגה ספורט', 'megasport'], ['דקאתלון', 'decathlon'], ['אלקטרה', 'electra'], ['שקם', 'shekem'],
+  ['טיב טעם', 'tivtaam'], ['פרשמרקט', 'freshmarket'],
+  ['גוד פארם', 'good-pharm'], ['פקטורי 54', 'factory54'], ['המשביר', 'mashbir'], ['ורדינון', 'vardinon'], ['סטימצקי', 'steimatzky'], ['צומת ספרים', 'booknet'],
+  ['שילב', 'shilav'], ['פנקו', 'paneco'], ['דרך היין', 'wineroute'], ['אופיס דיפו', 'officedepot'], ['איידיגיטל', 'idigital']];
 function fixStoreName(store, host) {
   const st = String(store || ''), h = String(host || '').toLowerCase();
   for (const [name, dom] of CHAINS) {
@@ -804,13 +830,13 @@ async function chipiLive(env, request, origin, ctx) {
     byHost.add(host);
     const branches = (Array.isArray(o.branches) ? o.branches : []).filter(x => x && (x.address || x.name)).slice(0, 12).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
     const fixed = fixStoreName(clean(o.store, 40) || host, host);
-    cand.push({ store: fixed, store_en: fixed === clean(o.store, 40) ? clean(o.store_en, 40) : '', url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60) });
+    cand.push({ store: fixed, store_en: fixed === clean(o.store, 40) ? clean(o.store_en, 40) : '', url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60), ship: shipNum(o.ship), days: clean(o.days, 12) });
     if (cand.length >= 12) break;
   }
 
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he)));
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
-    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '' }))
+    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   // Found on the store's site but the page did not let us read the price.
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
@@ -942,7 +968,7 @@ async function addBranches(env, ctx, offers, lat, lng) {
       const t = e.tags || {}, la = e.lat || (e.center || {}).lat, lo = e.lon || (e.center || {}).lon;
       if (!la || ![t.name, t.brand, t['name:en'], t['name:he']].filter(Boolean).some(n => al.some(r => r.test(n)))) return;
       const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
-      res.push({ name: t['addr:place'] || '', address: [street, t['addr:city']].filter(Boolean).join(', '), lat: la, lon: lo, km: km(me[0], me[1], la, lo), src: 'map' });
+      res.push({ name: t['addr:place'] || '', address: [street, t['addr:city']].filter(Boolean).join(', '), lat: la, lon: lo, km: km(me[0], me[1], la, lo), src: 'map', hours: clean(t.opening_hours, 160) });
     });
     (lists[i] || []).forEach(b => {
       const ll = cityLL(b.address + ' ' + b.name);
