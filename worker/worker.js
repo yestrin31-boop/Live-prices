@@ -83,6 +83,7 @@ async function callClaude(env, body, opt) {
   return { ok: res.ok, status: res.status, data, text };
 }
 const AI_TIMEOUT_MS = 90_000;
+const MAX_CALL_MICRO = 120_000;      // no single AI call may be estimated above 12 cents
 const NOT_BILLED = [400, 401, 402, 403, 404, 413, 429, 529];
 
 // ---------- Money: what each AI call costs, and hard daily and monthly caps ----------
@@ -97,7 +98,7 @@ const NOT_BILLED = [400, 401, 402, 403, 404, 413, 429, 529];
 const DAILY_BUDGET_USD = 0.75;
 const MONTHLY_BUDGET_USD = 20;
 const SAFE_USD_ILS = 4.0;              // a dollar counted at 4.0 ILS on purpose (today it is less)
-const SUB_AI_SHARE = 0.8;              // the most of a subscriber's net payment that may go to AI
+const SUB_AI_SHARE = 0.95;             // the most of a subscriber's net payment that may go to AI (covers the promised checks even at the highest cost)
 const PLANS = {                        // price with VAT, live checks a month
   basic: { m: 9.90, y: 99, checks: 20 },
   premium: { m: 19.90, y: 199, checks: 40 },
@@ -146,6 +147,8 @@ async function growMicro(env) {
 async function reserveSpend(env, micro, feature, assist, sub) {
   if (!env.DB) return { ok: false, why: 'no database: AI is off' };
   if (await isOff(env, feature)) return { ok: false, why: 'switched off' };
+  // Hard ceiling for one call, checked before it is made.
+  if (micro > MAX_CALL_MICRO) return { ok: false, why: 'one call would cost too much' };
   await ensureUsage(env.DB);
   if (sub && sub.device && sub.cap > 0) {
     // A subscriber spends from his own allowance only.
@@ -770,6 +773,10 @@ async function searchJson(env, prompt, maxUses, feat, sub) {
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
   for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 1; n++) {
+    // A second round may only use the searches left, so one check never goes over its search count (and its cost).
+    const used = (r.data.usage && r.data.usage.server_tool_use && r.data.usage.server_tool_use.web_search_requests) || tool.max_uses;
+    tool.max_uses = Math.max(0, (maxUses || 4) - used);
+    if (!tool.max_uses) break;
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask();
   }
