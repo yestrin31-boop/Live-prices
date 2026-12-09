@@ -1,0 +1,37 @@
+# Once a day: read the supermarket price files (price-transparency law) and publish
+# small JSON files to the "data" branch. The app reads them from raw.githubusercontent.com.
+name: Supermarket prices
+on:
+  schedule:
+    - cron: '40 3 * * *'   # about 05:40 in Israel (winter time)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['data/build.py', '.github/workflows/supermarket-prices.yml']
+permissions:
+  contents: write
+concurrency:
+  group: supermarket-prices
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python data/build.py out
+        env:
+          STORES_PER_GROUP: '3'
+      - name: Publish to the data branch (no history, so the repository stays small)
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "chipi-bot"
+          git config user.email "chipi-bot@users.noreply.github.com"
+          git add -A
+          git commit -qm "Supermarket prices $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

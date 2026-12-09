@@ -1,0 +1,215 @@
+# Chipi supermarket prices.
+# Every big food chain in Israel must publish the price of every product in every store, every day
+# (the price-transparency law). This script downloads a few stores of each chain, keeps the usual
+# price of each product in each chain, and writes small JSON files that the app reads directly.
+# It runs once a day on GitHub Actions (.github/workflows/supermarket-prices.yml).
+import gzip, io, json, os, re, sys, time, zipfile, collections, statistics
+import xml.etree.ElementTree as ET
+import requests
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else 'out'
+UA = 'Mozilla/5.0 ChipiPriceCheck/1.0 (+https://yestrin31-boop.github.io/Live-prices/)'
+STORES_PER_GROUP = int(os.environ.get('STORES_PER_GROUP', '3'))
+
+# Chains on the shared "publishedprices" site: login name -> name shown in the app.
+CERBERUS = {
+    'RamiLevi': 'רמי לוי', 'osherad': 'אושר עד', 'yohananof': 'יוחננוף', 'TivTaam': 'טיב טעם',
+    'doralon': 'AM:PM / אלונית', 'Keshet': 'קשת טעמים', 'freshmarket': 'פרשמרקט', 'Stop_Market': 'סטופ מרקט',
+    'politzer': 'פוליצר', 'SalachD': 'סאלח דבאח',
+}
+# Shufersal publishes on its own site; its formats have different prices.
+SHUFERSAL_SUB = {'1': 'שופרסל שלי', '2': 'שופרסל דיל', '3': 'שערי רווחה', '5': 'Be', '6': 'יש חסד', '7': 'שופרסל אקספרס', '8': 'יוניברס', '15': 'יש בשכונה', '18': 'יש Good'}
+SKIP_SUB = {'32'}   # Cash & Carry: wholesale
+
+log = lambda *a: print(*a, flush=True)
+
+
+def text_of(raw):
+    """Bytes of a (maybe zipped/gzipped) XML file -> str, whatever the encoding."""
+    if raw[:2] == b'\x1f\x8b':
+        raw = gzip.decompress(raw)
+    elif raw[:2] == b'PK':
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        raw = z.read(z.namelist()[0])
+    for bom, enc in ((b'\xff\xfe', 'utf-16-le'), (b'\xfe\xff', 'utf-16-be'), (b'\xef\xbb\xbf', 'utf-8')):
+        if raw.startswith(bom):
+            return raw[len(bom):].decode(enc, 'replace')
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return raw.decode('windows-1255', 'replace')
+
+
+def items_of(xml_text):
+    """All products in one PriceFull file: code, name, maker, size, price, weighted."""
+    xml_text = re.sub(r'^\s*<\?xml[^>]*\?>', '', xml_text.lstrip('﻿'))
+    root = ET.fromstring(xml_text)
+    out = []
+    for el in root.iter():
+        if el.tag.lower() != 'item':
+            continue
+        f = {c.tag.lower(): (c.text or '').strip() for c in el}
+        code = re.sub(r'\D', '', f.get('itemcode', ''))
+        try:
+            price = float(f.get('itemprice') or 0)
+        except ValueError:
+            continue
+        if not code or price <= 0 or price > 5000:
+            continue
+        qty = f.get('quantity', '')
+        unit = f.get('unitqty', '') or f.get('unitofmeasure', '')
+        out.append({
+            'code': code.lstrip('0') or code,
+            'name': f.get('itemname', ''),
+            'maker': f.get('manufacturername', '') or f.get('manufacturename', ''),
+            'size': (re.sub(r'\.0+$', '', qty) + ' ' + unit).strip() if qty and qty not in ('0', '0.00') else '',
+            'price': round(price, 2),
+            'w': f.get('biswEighted'.lower(), f.get('bisweighted', '0')) in ('1', 'true'),
+        })
+    return out
+
+
+def pick(files):
+    """Newest PriceFull per store, then a few stores of each sub-chain (spread over the list)."""
+    best = {}
+    for name, url in files:
+        m = re.search(r'PriceFull(\d+)-(\d+)-(\d+)-(\d{8})-?(\d{4,6})?', name, re.I)
+        if not m:
+            continue
+        key = (m.group(2), m.group(3))
+        stamp = m.group(4) + (m.group(5) or '')
+        if key not in best or stamp > best[key][0]:
+            best[key] = (stamp, name, url)
+    groups = collections.defaultdict(list)
+    for (sub, store), v in sorted(best.items()):
+        groups[sub].append(v)
+    chosen = []
+    for sub, lst in groups.items():
+        step = max(1, len(lst) // STORES_PER_GROUP)
+        chosen += [(sub,) + x[1:] for x in lst[::step][:STORES_PER_GROUP]]
+    return chosen
+
+
+def cerberus(user):
+    s = requests.Session()
+    s.headers['User-Agent'] = UA
+    base = 'https://url.publishedprices.co.il'
+    r = s.get(base + '/login', timeout=40)
+    tok = re.search(r'name="csrftoken" content="([^"]+)"', r.text).group(1)
+    r = s.post(base + '/login/user', data={'username': user, 'password': '', 'Submit': 'Sign in', 'r': '', 'csrftoken': tok}, timeout=40)
+    t2 = re.search(r'name="csrftoken" content="([^"]+)"', r.text)
+    j = s.post(base + '/file/json/dir', data={'iDisplayLength': 100000, 'sSearch': 'PriceFull', 'cd': '/', 'csrftoken': (t2 or re.search(r'(.*)', tok)).group(1)}, timeout=90).json()
+    files = [(x['name'], base + '/file/d/' + x['name']) for x in j.get('aaData', [])]
+    return s, pick(files)
+
+
+def shufersal():
+    s = requests.Session()
+    s.headers['User-Agent'] = UA
+    files = []
+    for page in range(1, 40):
+        h = s.get(f'https://prices.shufersal.co.il/FileObject/UpdateCategory?catID=2&storeId=0&page={page}', timeout=40).text
+        urls = [u.replace('&amp;', '&') for u in re.findall(r'https://pricesprodpublic[^"]+', h)]
+        if not urls:
+            break
+        files += [(re.search(r'/(PriceFull[^?]+)', u).group(1), u) for u in urls]
+    return s, pick(files)
+
+
+def collect():
+    data = {}      # code -> {'names': Counter, 'maker', 'size', 'w', 'p': {chainKey: [prices]}}
+    chains = {}
+    jobs = [('shufersal', None)] + [('cerberus', u) for u in CERBERUS]
+    for kind, user in jobs:
+        try:
+            s, chosen = shufersal() if kind == 'shufersal' else cerberus(user)
+        except Exception as e:
+            log('skip', kind, user, e)
+            continue
+        log(kind, user or '', 'stores', len(chosen))
+        for sub, name, url in chosen:
+            if kind == 'shufersal' and sub.lstrip('0') in SKIP_SUB:
+                continue
+            if kind == 'shufersal':
+                key, label = 'sh' + sub, SHUFERSAL_SUB.get(sub.lstrip('0'), 'שופרסל')
+            else:
+                key, label = user.lower(), CERBERUS[user]
+            chains[key] = label
+            try:
+                raw = s.get(url, timeout=120).content
+                items = items_of(text_of(raw))
+            except Exception as e:
+                log('  bad file', name, e)
+                continue
+            for it in items:
+                d = data.setdefault(it['code'], {'names': collections.Counter(), 'maker': '', 'size': '', 'w': it['w'], 'p': collections.defaultdict(list)})
+                d['names'][it['name']] += 1
+                d['maker'] = d['maker'] or it['maker']
+                d['size'] = d['size'] or it['size']
+                d['p'][key].append(it['price'])
+            time.sleep(0.3)
+    return data, chains
+
+
+HEB_FINAL = str.maketrans('ךםןףץ', 'כמנפצ')
+STOP_WORDS = ['גרם', 'גר', 'ג', 'קג', 'ק"ג', 'מל', 'מ"ל', 'ליטר', 'ל', 'יח', 'יחידות', 'של', 'עם', 'בטעם', 'מארז', 'x']
+
+
+def norm(t):
+    return re.sub(r'[\u0591-\u05C7"\'\u05f4\u05f3`]', '', t.lower()).translate(HEB_FINAL)
+
+
+STOP = {norm(w) for w in STOP_WORDS}
+
+
+def tokens(name):
+    """Words of a product name, in a fixed form; numbers split from the words stuck to them (330מל -> 330 מל)."""
+    t = norm(name)
+    t = re.sub(r'(\d)([^\d\s.,%])', r'\1 \2', t)
+    t = re.sub(r'([^\d\s.,])(\d)', r'\1 \2', t)
+    return [w for w in re.split(r'[^0-9a-z\u05d0-\u05ea]+', t) if len(w) >= 2 and w not in STOP]
+
+
+def write(data, chains):
+    os.makedirs(OUT + '/p', exist_ok=True)
+    os.makedirs(OUT + '/i', exist_ok=True)
+    shards = collections.defaultdict(dict)
+    index = collections.defaultdict(lambda: collections.defaultdict(list))
+    kept = 0
+    for code, d in data.items():
+        if len(code) < 7:          # store-internal codes (fruit, bakery) differ between chains
+            continue
+        prices = {}
+        for key, ps in d['p'].items():
+            try:
+                mode = statistics.mode(ps)
+            except statistics.StatisticsError:
+                mode = sorted(ps)[len(ps) // 2]
+            prices[key] = [mode, min(ps)] if min(ps) != mode else [mode]
+        if not prices:
+            continue
+        name = d['names'].most_common(1)[0][0]
+        shards[code[-2:]][code] = {'n': name, 'm': d['maker'][:40], 's': d['size'], 'w': 1 if d['w'] else 0, 'c': prices}
+        size_nums = [w for w in tokens(d['size']) if w[0].isdigit()]
+        for t in set(tokens(name) + tokens(d['maker'])[:2] + size_nums):
+            index[t[:2]][t].append(code)
+        kept += 1
+    for k, v in shards.items():
+        with open(f'{OUT}/p/{k}.json', 'w', encoding='utf-8') as f:
+            json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
+    for k, v in index.items():
+        # very common words (more than 4000 products) do not help to find a product
+        v = {t: codes for t, codes in v.items() if len(codes) <= 4000}
+        safe = re.sub(r'[^0-9a-zא-ת]', '_', k)
+        with open(f'{OUT}/i/{safe}.json', 'w', encoding='utf-8') as f:
+            json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
+    with open(f'{OUT}/chains.json', 'w', encoding='utf-8') as f:
+        json.dump(chains, f, ensure_ascii=False)
+    with open(f'{OUT}/meta.json', 'w', encoding='utf-8') as f:
+        json.dump({'date': time.strftime('%Y-%m-%d'), 'products': kept, 'chains': len(chains)}, f)
+    log('products', kept, 'chains', len(chains))
+
+
+if __name__ == '__main__':
+    d, c = collect()
+    write(d, c)
