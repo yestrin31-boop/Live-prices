@@ -139,18 +139,26 @@ function costMicro(u) {
   const inT = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
   return Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
 }
+// FIXED: what the owner pays this month for other services (for example a paid hosting plan, if he ever approves one),
+// entered on the admin page. It comes out of the same monthly limit, so everything together stays under it.
+let FIXED_MICRO = 0;
 function caps(env, assist, grow) {
   // A Cloudflare variable may lower the caps, never raise them above the owner's limit.
-  const g = Math.max(0, Number(grow) || 0);
-  const day = (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) + g / 30;
-  const month = (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, MONTHLY_BUDGET_USD) * 1e6) + g;
+  const g = Math.max(0, Number(grow) || 0), fx = Math.max(0, FIXED_MICRO || 0);
+  const day = Math.max(0, (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) - fx / 30) + g / 30;
+  const month = Math.max(0, (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, MONTHLY_BUDGET_USD) * 1e6) - fx) + g;
   // The helper may use the whole day; everything else stops at 85%, so the helper keeps working.
   return { day: Math.round(assist ? day : day * 0.85), month: Math.round(assist ? month : month * 0.85) };
 }
 const ADD = 'INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n';
-async function bump(env, key, who, n) { try { await env.DB.prepare(ADD).bind(key, who, n).run(); } catch {} }
+async function bump(env, key, who, n) { try { await env.DB.prepare(ADD).bind(key, who, n).run(); if (who !== 'dbw~' && ++WRITES_SEEN % TIER_SAMPLE === 0) await env.DB.prepare(ADD).bind(today(), 'dbw~', 1).run(); } catch {} }
 async function growMicro(env) {
-  try { const r = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(thisMonth(), 'grow').first(); return r ? r.n : 0; } catch { return 0; }
+  try {
+    const rows = ((await env.DB.prepare("SELECT who, n FROM usage WHERE day = ? AND who IN ('grow','fixed')").bind(thisMonth()).all()).results || []);
+    const get = (w) => (rows.find(r => r.who === w) || { n: 0 }).n;
+    FIXED_MICRO = get('fixed');
+    return get('grow');
+  } catch { return 0; }
 }
 async function reserveSpend(env, micro, feature, assist, sub) {
   if (!env.DB) return { ok: false, why: 'no database: AI is off' };
@@ -178,6 +186,7 @@ async function reserveSpend(env, micro, feature, assist, sub) {
       if (ok) { await bump(env, m, 'subfall:' + feature, 1); await bump(env, m, 'spendpaid', micro); return { ok: true, micro, sub: 'subres', m, d: today() }; }
     }
     await bump(env, m, 'subshort:' + feature, 1);
+    if (feature === 'live') await bump(env, m, 'carry:' + sub.device, 1);   // given back next month, on top of his plan
     return { ok: false, why: 'subscriber allowance used' };
   }
   const c = caps(env, assist, await growMicro(env)), d = today(), m = thisMonth();
@@ -207,9 +216,16 @@ async function noteSubCaps(env) {
   await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = MAX(n, excluded.n)').bind(m, 'subcaps', t).run();
 }
 // The reserve this month: last month's allowances minus what subscribers really spent last month (own allowance and reserve).
+// Only money that really arrived counts: the owner enters last month's payout from Google on the admin page
+// (after Google's fee and refunds). From it: VAT out, OPS_SHARE kept for running costs and taxes, then the AI share.
+// The reserve is the smaller of that and the subscribers' allowances, minus what they really spent. No payout entered: no reserve.
+const OPS_SHARE = 0.10;
 async function subReserveLeft(env) {
   const p = prevMonth(), m = thisMonth();
-  const surplus = Math.max(0, (await usageN(env, p, 'subcaps')) - (await usageN(env, p, 'spendpaid')));
+  const paidIls = await usageN(env, p, 'rev:subs');
+  const forAi = Math.floor(paidIls / 1.18 * (1 - OPS_SHARE) * SUB_AI_SHARE / SAFE_USD_ILS * 1e6);
+  const spent = await usageN(env, p, 'spendpaid');
+  const surplus = Math.max(0, Math.min(await usageN(env, p, 'subcaps'), forAi) - spent);
   return Math.max(0, surplus - (await usageN(env, m, 'subres')));
 }
 async function settleSpend(env, r, usage, feature, failed, hold) {
@@ -368,8 +384,11 @@ async function recognise(env, request, origin) {
 const FREE_DAILY = 5;      // price checks per phone per day
 const FREE_DAILY_IP = 20;  // per internet connection per day (stops easy workarounds)
 
+let USAGE_READY = null;   // created once per running copy of the server, not on every request
 async function ensureUsage(db) {
+  if (USAGE_READY === db) return;
   await db.prepare('CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))').run();
+  USAGE_READY = db;
 }
 function quotaIds(request, device) {
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -1186,7 +1205,9 @@ function isTobacco(t) { return TOB_RX.test(t) && !TOB_OK.test(t); }
 // ---------- What to add next: anonymous demand and source quality ----------
 // demand: per product (no phone, no person), how often it was checked and how often no store had the exact product.
 // srcq: per store per day, how its pages behaved: price read, blocked us, no price, a price far from the others, a similar product only.
+let QT_READY = null;
 async function qTables(env) {
+  if (QT_READY === env.DB) return; QT_READY = env.DB;
   await env.DB.batch([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS demand (pk TEXT PRIMARY KEY, q TEXT NOT NULL, n INTEGER NOT NULL, miss INTEGER NOT NULL, last INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS srcq (day TEXT NOT NULL, host TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, noprice INTEGER NOT NULL DEFAULT 0, odd INTEGER NOT NULL DEFAULT 0, similar INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, host))'),
@@ -1302,7 +1323,7 @@ async function chipiLive(env, request, origin, ctx) {
     const get = async (k, w) => ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n;
     const nIp = await get(day, ip);
     if (!sub && nIp >= (Number(env.LIVE_PER_IP_DAY) || LIVE_PER_IP_DAY)) return json({ error: 'limit', left: 0, per: 0, why: 'ip' }, 429, origin);
-    let per = sub ? sub.checks : (Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH), nM = 0, nD = 0;
+    let per = sub ? sub.checks + Math.min(10, await usageN(env, prevMonth(), 'carry:' + devId)) : (Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH), nM = 0, nD = 0;
     const perDay = sub ? SUB_PER_DAY_MAX : LIVE_PER_DAY_MAX;
     if (devId) {
       await seen(env, devId);
@@ -1410,7 +1431,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (!cand.length) result.debug = { s1: s1.error || String(s1.answer || '').slice(-300), raw: raw.length };
   result.left = left;
   const toCache = JSON.stringify(result);
-  try { await addBranches(env, ctx, verified, lat, lng, osmEarly); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
+  try { await addBranches(env, ctx, verified, lat, lng, osmEarly, sub ? { device: devId, cap: sub.cap } : null); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   result.ms = { search: T1 - T0, pages: T2 - T1, branches: Date.now() - T2 };
   if (test) {
     const c = caps(env, false, await growMicro(env));
@@ -1672,12 +1693,13 @@ async function reverse0(lat, lon) {
     return [[a.road, a.house_number].filter(Boolean).join(' '), a.city || a.town || a.village || a.suburb].filter(Boolean).join(', ');
   } catch { return ''; }
 }
-async function storeBranches(env, ctx, o) {
+async function storeBranches(env, ctx, o, sub) {
   const key = 'br:' + (o.host || o.store).toLowerCase();
   const hit = await memGet(env, key, 30 * 86400_000);
   if (hit) return hit.branches || [];
-  if (!(await budgetOk(env))) return [];
-  const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2, 'branches');
+  // A subscriber's check pays for a new store's branch search from his own allowance (and the reserve), never the owner's budget.
+  if (!sub && !(await budgetOk(env))) return [];
+  const s = await searchJson(env, BR_PROMPT(o.store, o.host), 2, 'branches', sub || null);
   const branches = ((s.parsed && Array.isArray(s.parsed.branches)) ? s.parsed.branches : [])
     .filter(x => x && (x.address || x.name)).slice(0, 40).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
   if (!s.error) { try { await memPut(env, key, { branches }); } catch {} }
@@ -1719,11 +1741,11 @@ async function osmBranches(offers, lat, lng, env) {
   return els;
 }
 
-async function addBranches(env, ctx, offers, lat, lng, osmEarly) {
+async function addBranches(env, ctx, offers, lat, lng, osmEarly, sub) {
   if (!offers.length) return;
   const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
   const osmP = osmEarly || osmBranches(offers, lat, lng, env);
-  const listP = Promise.all(offers.map((o, i) => i < 6 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
+  const listP = Promise.all(offers.map((o, i) => i < 6 ? storeBranches(env, ctx, o, sub).catch(() => []) : Promise.resolve([])));
   const [els, lists] = await Promise.all([osmP, listP]);
   const jobs = [];
   offers.forEach((o, i) => {
@@ -1907,6 +1929,10 @@ async function chipiAdmin(env, request, origin) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     FLAGS = null;
   }
+  if (b.action === 'fixed') {
+    const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
+  }
   if (b.action === 'revenue' && /^(subs|ads|aff)$/.test(String(b.kind || ''))) {
     const ils = Math.max(0, Math.round(Number(b.ils) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'rev:' + b.kind, ils).run();
@@ -1942,6 +1968,7 @@ async function chipiAdmin(env, request, origin) {
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
+    tier: { req_today_est: v(d, 'req~') * TIER_SAMPLE, writes_today_est: v(d, 'dbw~') * TIER_SAMPLE, req_free: FREE_REQ_DAY, writes_free: FREE_WRITES_DAY, fixed_usd: usd(v(m, 'fixed')) },
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
     free_direct: v(m, 'direct:live'),
@@ -2114,7 +2141,7 @@ async function chipiSub(env, request, origin) {
   try { b = await request.json(); } catch {}
   const device = cleanDev(b.device);
   if (!env.DB) return json({ error: 'no database' }, 500, origin);
-  if (b.action === 'status') { const s = await getSub(env, device); return json({ plan: s ? s.plan : 'free', checks: s ? s.checks : LIVE_PER_MONTH }, 200, origin); }
+  if (b.action === 'status') { const s = await getSub(env, device); const carry = s ? Math.min(10, await usageN(env, prevMonth(), 'carry:' + device)) : 0; return json({ plan: s ? s.plan : 'free', checks: s ? s.checks + carry : LIVE_PER_MONTH, carried: carry }, 200, origin); }
   if (!env.PLAY_SA || !env.PLAY_PACKAGE) return json({ error: 'billing not set up' }, 503, origin);
   const token = String(b.token || '');
   if (!device || token.length < 20 || token.length > 2000) return json({ error: 'bad request' }, 400, origin);
@@ -2143,6 +2170,19 @@ async function notifyOwner(env, text) {
   if (!env.TG_TOKEN || !env.TG_CHAT) return false;
   const r = await fetch('https://api.telegram.org/bot' + env.TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text }), signal: AbortSignal.timeout(8000) });
   return r.ok;
+}
+
+const FREE_REQ_DAY = 100000, FREE_WRITES_DAY = 100000, TIER_SAMPLE = 20;
+let WRITES_SEEN = 0;
+function sampleReq(env) { if (env.DB && Math.random() < 1 / TIER_SAMPLE) bump(env, today(), 'req~', 1).catch(() => {}); }
+async function freeTierWatch(env) {
+  if (!env.DB) return;
+  const d = today(), req = (await usageN(env, d, 'req~')) * TIER_SAMPLE, wr = (await usageN(env, d, 'dbw~')) * TIER_SAMPLE;
+  for (const [k, v, cap, name] of [['req', req, FREE_REQ_DAY, 'בקשות לשרת'], ['dbw', wr, FREE_WRITES_DAY, 'כתיבות למסד הנתונים']]) {
+    if (v < cap * 0.7) continue;
+    const fresh = await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO NOTHING RETURNING n').bind(d, 'tieralert:' + k).first();
+    if (fresh) await notifyOwner(env, `צ׳יפי: היום כבר כ־${Math.round(v / 1000)} אלף ${name}, ${Math.round(v / cap * 100)}% מהמכסה החינמית היומית של Cloudflare. אם עוברים אותה, חלק מהבקשות ייכשלו עד חצות UTC. שום דבר לא יחויב בלי אישורך.`).catch(() => {});
+  }
 }
 async function spendAlert(env) {
   const m = thisMonth();
@@ -2255,6 +2295,7 @@ export default {
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
+    sampleReq(env);
     const path = new URL(request.url).pathname;
     if (path === '/feedback') return chipiFeedback(env, request, origin);
     if (path === '/identify') return chipiIdentify(env, request, origin);
@@ -2273,7 +2314,10 @@ export default {
     return json({ error: 'not found' }, 404, origin);
   },
   // Daily job (see wrangler.toml): price alerts and old data clean-up.
+  // Free plan limits (Cloudflare, Dec 2026): 100,000 requests a day, 100,000 database rows written a day.
+  // Counted by sampling (1 in 20), so watching costs almost nothing. The owner is told at 70%, before anything stops.
   async scheduled(event, env, ctx) {
+      try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
