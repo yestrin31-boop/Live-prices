@@ -67,7 +67,7 @@ async function callClaude(env, body) {
 // Prices of claude-haiku-5-5: $0.10 per million input tokens, $0.50 per million output tokens, web search $10 per 1,000.
 // Kept in micro-dollars (1,000,000 = $1). Change the budget with the Worker variable DAILY_BUDGET_USD.
 const DAILY_BUDGET_USD = 1.0;          // about 3.3 ILS a day, about 100 ILS a month
-const LIVE_PER_USER = 5;               // new live checks per person (internet connection) per day
+const LIVE_PER_USER = 3;               // new live checks per person (internet connection) per day
 const today = () => new Date().toISOString().slice(0, 10);
 async function addCost(env, u) {
   if (!env.DB) return;
