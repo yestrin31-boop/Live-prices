@@ -2092,7 +2092,7 @@ async function directStores() {
     const r = await fetch(DATA_GEO.replace(/geo\/$/, '') + 'stores.json', { cf: { cacheTtl: 3600, cacheEverything: true }, signal: AbortSignal.timeout(5000) });
     const j = r.ok ? await r.json() : null;
     if (j && Array.isArray(j.stores) && j.stores.length) {
-      DSTORES = j.stores.filter(x => x && x.kind === 'woo' && /^[a-z0-9.-]+$/.test(x.host)).map(x => DIRECT_STORES.find(d => d.host === x.host) || { host: x.host, name: x.host, kind: 'woo' });
+      DSTORES = j.stores.filter(x => x && (x.kind === 'woo' || x.kind === 'shopify') && /^[a-z0-9.-]+$/.test(x.host)).map(x => ({ ...(DIRECT_STORES.find(d => d.host === x.host) || { host: x.host, name: x.host }), kind: x.kind, base: /^https:\/\/(www\.)?[a-z0-9.-]+$/.test(x.base || '') ? x.base : 'https://www.' + x.host }));
       DSTORES_T = Date.now(); return DSTORES;
     }
   } catch {}
@@ -2102,8 +2102,17 @@ const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#(\d+);
 async function directSearch(env, q, he, max, only) {
   const stores = (await directStores()).filter(x => !only || x.host === only).slice(0, max || 10);
   const one = async (st) => {
-    const base = 'https://www.' + st.host;
+    const base = st.base || 'https://www.' + st.host;
     const ask = async (qq, n) => {
+      if (st.kind === 'shopify') {
+        // Shopify's public storefront search: the same answer the store's own search box gets. Prices are in the store's currency (checked: ILS).
+        const url = base + '/search/suggest.json?q=' + encodeURIComponent(qq) + '&resources[type]=product&resources[limit]=' + Math.min(10, n || 6);
+        if (!(await robotsOk(env, url))) return null;
+        const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });
+        if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) return null;
+        const j = await r.json(); const l = j && j.resources && j.resources.results && j.resources.results.products;
+        return Array.isArray(l) ? l.map(p => ({ name: p.title, permalink: new URL(String(p.url || '').split('?')[0], base).href, prices: { price: String(Math.round(Number(p.price) * 100)), currency_minor_unit: 2, currency_code: 'ILS' }, is_in_stock: p.available !== false, is_purchasable: true })) : null;
+      }
       const url = base + '/wp-json/wc/store/v1/products?per_page=' + (n || 6) + '&search=' + encodeURIComponent(qq);
       if (!(await robotsOk(env, url))) return null;
       const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(6000), cf: { cacheTtl: 3600, cacheEverything: true } });

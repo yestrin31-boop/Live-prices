@@ -35,11 +35,21 @@ def probe(d):
     for base in ('https://www.' + d, 'https://' + d):
         st, robots, _ = get(base + '/robots.txt', 6)
         if st not in (200, 404): continue
+        rb = robots if st == 200 else ''
+        # WooCommerce: the store's own public product API
         path = '/wp-json/wc/store/v1/products'
-        if not allowed(robots if st == 200 else '', path): return None
-        st, body, ct = get(base + path + '?per_page=1&search=a')
-        if st == 200 and 'json' in ct and body.strip().startswith('['):
-            return {'host': d, 'kind': 'woo'}
+        if allowed(rb, path):
+            st2, body, ct = get(base + path + '?per_page=1&search=a')
+            if st2 == 200 and 'json' in ct and body.strip().startswith('['):
+                return {'host': d, 'kind': 'woo', 'base': base}
+        # Shopify: the storefront's public search suggestions, only for a store that sells in shekels
+        path = '/search/suggest.json'
+        if allowed(rb, path):
+            st2, body, ct = get(base + path + '?q=a&resources[type]=product&resources[limit]=1')
+            if st2 == 200 and 'json' in ct and '"resources"' in body:
+                st3, cart, _ = get(base + '/cart.js', 6)
+                if st3 == 200 and '"currency":"ILS"' in cart.replace(' ', ''):
+                    return {'host': d, 'kind': 'shopify', 'base': base}
         return None
     return None
 
@@ -50,4 +60,4 @@ if __name__ == '__main__':
         ok = [r for r in ex.map(probe, doms) if r]
     os.makedirs(OUT, exist_ok=True)
     json.dump({'stores': ok, 'checked': len(doms)}, open(os.path.join(OUT, 'stores.json'), 'w'))
-    print(len(ok), 'stores with an open search, of', len(doms), 'checked')
+    print(len(ok), 'stores with an open search, of', len(doms), 'checked:', sum(1 for x in ok if x['kind'] == 'woo'), 'woo,', sum(1 for x in ok if x['kind'] == 'shopify'), 'shopify')
