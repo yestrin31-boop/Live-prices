@@ -122,6 +122,7 @@ const LIVE_PER_DAY_MAX = 5;            // and at most this many in one day
 const LIVE_NEW_BONUS = 5;              // extra checks in a phone's first 7 days
 const LIVE_PER_IP_DAY = 30;            // per internet connection per day, against reinstalls and bots
 const SUB_PER_DAY_MAX = 10;            // a subscriber: at most this many new checks a day
+const DYN_FIRST = 3;                   // searches in the first round of a live check; more only when needed (see dynamic search)
 const LIVE_SEARCHES = 5;               // web searches in one live check: the most one check can cost is about 6.5 cents
 const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -1358,7 +1359,8 @@ async function chipiLive(env, request, origin, ctx) {
     ctx.waitUntil(noteDemand(env, query, true).catch(() => {}));
     return json(result, 200, origin);
   }
-  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), test ? Math.max(1, Math.min(LIVE_SEARCHES, Number(b.searches) || LIVE_SEARCHES)) : LIVE_SEARCHES, test ? 'livetest' : 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
+  const dyn = !(test && Number(b.searches));   // the measuring run may fix the number of searches to compare
+  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), test && Number(b.searches) ? Math.max(1, Math.min(LIVE_SEARCHES, Number(b.searches))) : DYN_FIRST, test ? 'livetest' : 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
   if (test && s1.meter) await bump(env, 'all', 'test:spend', s1.meter.micro);
   if (s1.error) {
@@ -1377,30 +1379,55 @@ async function chipiLive(env, request, origin, ctx) {
     }
     return json({ error: 'search failed', status: s1.error }, 502, origin);
   }
-  const s = { seen: new Set([...(s1.seen || [])]) };
-  const seenHosts = new Set([...s.seen].map(u => u.split('/')[0]));
-  const raw = [s1].flatMap(x => (x.parsed && Array.isArray(x.parsed.offers)) ? x.parsed.offers : []);
-
   // Keep real product pages only: a URL from the search results, on a store's own site, not a search page.
-  const byHost = new Set();
-  const cand = [];
-  for (const o of raw) {
-    const url = String(o && o.url || '');
-    let host = '';
-    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
-    if (!/^https?:/.test(url) || NOT_STORES.test(host) || SEARCH_PAGE.test(url)) continue;
-    if (s.seen.size && !s.seen.has(normUrl(url)) && !seenHosts.has(host)) continue;
-    if (byHost.has(host)) continue;
-    byHost.add(host);
-    const branches = (Array.isArray(o.branches) ? o.branches : []).filter(x => x && (x.address || x.name)).slice(0, 12).map(x => ({ name: clean(x.name, 40), address: clean(x.address, 80) }));
-    const fixed = fixStoreName(clean(o.store, 40) || host, host);
-    cand.push({ store: fixed, store_en: fixed === clean(o.store, 40) ? clean(o.store_en, 40) : '', url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60), ship: shipNum(o.ship), days: clean(o.days, 12) });
-    if (cand.length >= 12) break;
-  }
+  const pickCand = (sx, skipHosts) => {
+    const seen = new Set([...(sx.seen || [])]), seenHosts = new Set([...seen].map(u => u.split('/')[0]));
+    const out = [];
+    for (const o of ((sx.parsed && Array.isArray(sx.parsed.offers)) ? sx.parsed.offers : [])) {
+      const url = String(o && o.url || '');
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
+      if (!/^https?:/.test(url) || NOT_STORES.test(host) || SEARCH_PAGE.test(url)) continue;
+      if (seen.size && !seen.has(normUrl(url)) && !seenHosts.has(host)) continue;
+      if (skipHosts.has(host)) continue;
+      skipHosts.add(host);
+      const fixed = fixStoreName(clean(o.store, 40) || host, host);
+      out.push({ store: fixed, store_en: fixed === clean(o.store, 40) ? clean(o.store_en, 40) : '', url, host, price: toNum(o.price) || null, match: o.match === 'similar' ? 'similar' : 'exact', diff: clean(o.diff, 60), ship: shipNum(o.ship), days: clean(o.days, 12) });
+      if (out.length >= 12) break;
+    }
+    return out;
+  };
+  const raw = (s1.parsed && Array.isArray(s1.parsed.offers)) ? s1.parsed.offers.slice() : [];
+  const byHost = new Set(direct.map(d => d.host));
+  const cand = pickCand(s1, byHost);
 
   const T1 = Date.now();
   const osmEarly = osmBranches(cand, lat, lng, env);
-  const checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
+  let checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
+  // Dynamic search: the first round uses few searches. A second round is paid for only when there are fewer than two
+  // stores with the exact product, searches are left, the money allows it, and the missing prices are not just stores
+  // that block us (more searches would not change that). It asks only for stores not tried yet.
+  const meter = { ...(s1.meter || {}) };
+  if (dyn) {
+    const exactN = checked.filter(o => o.status === 'verified' && o.price > 0 && o.match !== 'similar').length + direct.filter(d => d.match === 'exact').length;
+    const blockedN = checked.filter(o => o.status === 'blocked').length;
+    const left = LIVE_SEARCHES - (meter.searches || 0);
+    const mostlyBlocked = blockedN >= 2 && blockedN >= checked.length * 0.6;
+    if (exactN < 2 && left >= 2 && !mostlyBlocked && (sub || await budgetOk(env))) {
+      const tried = [...byHost].slice(0, 20).join(', ');
+      const s2 = await searchJson(env, STORES_PROMPT(query, he, hint, false) + `\nThese stores were already checked, do not list them again: ${tried}. Find other Israeli stores that sell this exact product.`, left, test ? 'livetest' : 'live', sub ? { device: devId, cap: sub.cap } : null);
+      if (s2.meter) { meter.micro = (meter.micro || 0) + s2.meter.micro; meter.searches = (meter.searches || 0) + s2.meter.searches; meter.calls = (meter.calls || 0) + s2.meter.calls; }
+      if (test && s2.meter) await bump(env, 'all', 'test:spend', s2.meter.micro);
+      if (!s2.error) {
+        const more = pickCand(s2, byHost);
+        if (s2.parsed && Array.isArray(s2.parsed.offers)) raw.push(...s2.parsed.offers);
+        cand.push(...more);
+        checked = checked.concat(await Promise.all(more.map(o => checkPage(o, query, he, env))));
+        meter.round2 = true;
+      }
+    } else meter.round2 = false;
+    meter.why_stop = exactN >= 2 ? 'enough' : left < 2 ? 'no searches left' : mostlyBlocked ? 'stores block us' : 'budget';
+  }
   const T2 = Date.now();
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }))
@@ -1436,7 +1463,7 @@ async function chipiLive(env, request, origin, ctx) {
   if (test) {
     const c = caps(env, false, await growMicro(env));
     const g = async (k, w) => (((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n);
-    result._test = { ...s1.meter, ms: Date.now() - T0, raw_offers: raw.length, candidates: cand.length,
+    result._test = { ...meter, ms: Date.now() - T0, raw_offers: raw.length, candidates: cand.length,
       budget: { day_spent: await g(today(), 'spend'), day_cap: c.day, month_spent: await g(thisMonth(), 'spend'), month_cap: c.month, test_spent: await g('all', 'test:spend'), test_cap: TEST_CAP_MICRO } };
   }
   try { await memPut(env, key, JSON.parse(toCache)); } catch {}
