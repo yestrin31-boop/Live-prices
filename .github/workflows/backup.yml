@@ -1,0 +1,36 @@
+# Once a day: an encrypted backup of the database tables that matter (subscriptions, price alerts, switches, monthly
+# counters, feedback, 90 days of prices). No internet addresses are included.
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   BACKUP_KEY  the same value as the BACKUP_KEY secret in Cloudflare (24+ characters)
+#   BACKUP_PASS a long password; the backup is encrypted with it, so only you can open it
+# Kept as a workflow artifact for 90 days. To open one:  openssl enc -d -aes-256-cbc -pbkdf2 -in backup.json.enc -out backup.json
+name: Daily backup
+on:
+  schedule:
+    - cron: '20 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download and encrypt
+        env:
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+          BACKUP_PASS: ${{ secrets.BACKUP_PASS }}
+        run: |
+          if [ -z "$BACKUP_KEY" ] || [ -z "$BACKUP_PASS" ]; then echo "BACKUP_KEY or BACKUP_PASS is not set: no backup today."; exit 0; fi
+          curl -sf -X POST https://live-prices.chipiapp1.workers.dev/admin \
+            -H "Origin: https://yestrin31-boop.github.io" -H "content-type: application/json" \
+            -H "x-admin-key: $BACKUP_KEY" -d '{"action":"backup"}' -o backup.json
+          python3 -c "import json;d=json.load(open('backup.json'));print('tables:', {k: len(v) for k, v in d['tables'].items()})"
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in backup.json -out backup.json.enc -pass env:BACKUP_PASS
+          rm backup.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chipi-backup-${{ github.run_id }}
+          path: backup.json.enc
+          retention-days: 90
+          if-no-files-found: ignore

@@ -32,7 +32,8 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
 <div class="card" id="login">
  <h2>כניסה</h2>
  <p class="mut">המפתח הוא הערך של ADMIN_KEY שהגדרת ב־Cloudflare. הוא נשמר רק בלשונית הזו, ונמחק כשסוגרים אותה. אחרי 10 ניסיונות שגויים ביום הכניסה נחסמת עד מחר.</p>
- <div class="row"><input id="key" type="password" autocomplete="off" placeholder="מפתח ניהול" aria-label="מפתח ניהול" style="flex:1"><button onclick="login()">כניסה</button></div>
+ <div class="row"><input id="key" type="password" autocomplete="off" placeholder="מפתח ניהול" aria-label="מפתח ניהול" style="flex:1"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="קוד מהאפליקציה" aria-label="קוד אימות בן 6 ספרות" style="width:150px"><button onclick="login()">כניסה</button></div>
+ <p class="mut">הקוד בן 6 הספרות נדרש רק אם הגדרת ADMIN_TOTP (כניסה דו־שלבית). הוא מתחלף כל 30 שניות.</p>
  <p id="lerr" class="err" role="alert"></p>
 </div>
 
@@ -40,12 +41,16 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
  <div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mut" id="upd"></span><span class="row"><button class="sec" onclick="load()">רענון</button><button class="sec" onclick="logout()">יציאה</button></span></div>
 
  <div class="card"><h2>הוצאה על AI (דולר)</h2><div class="tiles" id="spend"></div><p class="mut" id="spendNote"></p></div>
+ <div class="card"><h2>בטיחות</h2><div id="safe"></div><div class="row" style="margin-top:8px"><button class="sec" onclick="load({action:'testalert'})">שליחת התראת בדיקה</button><button class="sec" onclick="backup()">הורדת גיבוי</button></div><p id="note" class="mut" role="status"></p></div>
+ <div class="card"><h2>מנויים</h2><div class="tiles" id="subs"></div><p class="mut">כל מנוי משתמש רק בחלק ממה שהוא שילם (אחרי מע״מ ועמלת Google), כך שמנוי לא יכול לגרום להפסד, ומשתמשים בחינם לא חוסמים אותו.</p></div>
  <div class="card"><h2>הכנסות החודש (₪, הזנה ידנית)</h2><div class="tiles" id="rev"></div>
   <div class="row" style="margin-top:10px"><select id="rk" aria-label="סוג הכנסה"><option value="subs">מנויים, אחרי עמלת Google</option><option value="ads">פרסומות</option><option value="aff">עמלות שותפים</option></select><input id="rv" type="number" min="0" inputmode="numeric" placeholder="₪ שהתקבלו בפועל" aria-label="סכום בשקלים" style="width:160px"><button onclick="rev()">שמירה</button></div>
-  <p class="mut">רק כסף שנכנס בפועל לחשבון. התקציב לא גדל אוטומטית מהמספרים האלה.</p></div>
+  <p class="mut">רק כסף שנכנס בפועל לחשבון. התקציב לא גדל אוטומטית מהמספרים האלה.</p>
+  <div class="row" style="margin-top:10px"><input id="gv" type="number" min="0" step="0.5" inputmode="decimal" placeholder="$ תוספת לתקציב החינמי" aria-label="תוספת לתקציב בדולרים" style="width:200px"><button onclick="grow()">הגדלה מההכנסה</button></div>
+  <p class="mut">השרת לא יאשר יותר מההכנסה נטו של החודש, פחות מה שמגיע למנויים. הכסף האישי שלך לא גדל.</p></div>
  <div class="card"><h2>משתמשים</h2><div class="tiles" id="users"></div></div>
  <div class="card"><h2>מתגי חירום</h2><p class="mut">כיבוי עובד תוך כחצי דקה, בלי עדכון אפליקציה. מה שכבוי, האפליקציה מציגה כ״מושהה זמנית״.</p><div id="sw"></div></div>
- <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
+ <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th><th>$ בלי תשובה</th><th>$ מעל ההערכה</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
  <div class="card"><h2>משובים אחרונים</h2><div id="fb" class="mut"></div></div>
 </div>
 </main>
@@ -54,11 +59,11 @@ const API='https://live-prices.chipiapp1.workers.dev/admin';
 const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let KEY='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
+let KEY='',CODE='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
 async function call(body){
- const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-admin-key':KEY},body:JSON.stringify(body||{})});
+ const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-admin-key':KEY,'x-admin-code':CODE},body:JSON.stringify(body||{})});
  const j=await r.json().catch(()=>({}));
- if(r.status==401)throw new Error('המפתח שגוי, או ש־ADMIN_KEY לא הוגדר ב־Cloudflare (נדרשים 16 תווים לפחות).');
+ if(r.status==401)throw new Error(j.error=='code'?'קוד האימות שגוי או שפג תוקפו. הקלד את הקוד הנוכחי מהאפליקציה.':'המפתח שגוי, או ש־ADMIN_KEY לא הוגדר ב־Cloudflare (נדרשים 16 תווים לפחות).');
  if(r.status==429)throw new Error('יותר מדי ניסיונות שגויים היום מהרשת הזו. נסה מחר או מרשת אחרת.');
  if(!r.ok)throw new Error('שגיאה '+r.status+(j.error?': '+j.error:''));
  return j}
@@ -66,19 +71,25 @@ function tile(label,val,sub,pct){const cls=pct==null?'':pct>=90?' b':pct>=75?' w
 function draw(d){
  $('upd').textContent='עודכן: '+new Date(d.now).toLocaleString('he-IL');
  const B=d.budget,S=d.spend,dp=Math.round(S.today_usd/B.day_cap_usd*100),fp=Math.round(S.forecast_month_usd/B.month_cap_usd*100);
- $('spend').innerHTML=tile('היום','$'+S.today_usd,'מתוך $'+B.day_cap_usd,dp)+tile('החודש','$'+S.month_usd,'מתוך $'+B.month_cap_usd,S.month_pct)+tile('תחזית לסוף החודש','$'+S.forecast_month_usd,fp+'% מהתקרה',fp);
+ $('spend').innerHTML=tile('היום','$'+S.today_usd,'מתוך $'+B.day_cap_usd,dp)+tile('החודש','$'+S.month_usd,'מתוך $'+B.month_cap_usd,S.month_pct)+tile('תחזית לסוף החודש','$'+S.forecast_month_usd,fp+'% מהתקרה',fp)+(B.grow_usd?tile('מתוכה מההכנסות','$'+B.grow_usd):'');
+ const Y=(ok,t)=>'<div class="sw"><span>'+t+'</span><b class="'+(ok?'':'err')+'" style="color:var('+(ok?'--ok':'--bad')+')">'+(ok?'פעיל':'לא מוגדר')+'</b></div>';
+ const F=d.safety||{};$('safe').innerHTML=Y(F.alerts_ready,'התראות הוצאה ב־Telegram (50%, 75%, 90%)'+(F.alerts_sent&&F.alerts_sent.length?' · נשלחו החודש: '+F.alerts_sent.join('%, ')+'%':''))+Y(F.two_step,'כניסה דו־שלבית')+Y(F.backup_ready,'גיבוי יומי אוטומטי')+Y(d.subscribers&&d.subscribers.billing_ready,'אימות רכישות מול Google');
+ if(d.note)$('note').textContent=d.note;
+ const SB=d.subscribers||{};$('subs').innerHTML=tile('מנויים פעילים',SB.count||0)+tile('עלות AI של מנויים החודש','$'+(SB.spend_usd||0))+tile('בדיקות חינם מהזיכרון',(d.live_cache_hits||0)+(d.free_rechecks||0));
  $('spendNote').textContent='התקרה נאכפת בשרת לפני כל קריאה ל־AI. ההערכה מכוונת גבוה, ולכן ההוצאה בפועל נמוכה מהתקרה. הסכום כאן הוא חישוב לפי מחירון Anthropic; החיוב הרשמי מופיע ב־console.anthropic.com.'+(B.paid_pool_usd?' תוספת מכסף שהתקבל: $'+B.paid_pool_usd+'.':'');
  const R=d.revenue_ils;$('rev').innerHTML=tile('מנויים','₪'+R.subs)+tile('פרסומות','₪'+R.ads)+tile('שותפים','₪'+R.aff)+tile('סה״כ','₪'+(R.subs+R.ads+R.aff));
  const U=d.users;$('users').innerHTML=tile('פעילים היום',U.today)+tile('פעילים החודש',U.month)+tile('חדשים החודש',U.new_month)+tile('כל המכשירים',U.all)+tile('התראות מחיר פעילות',d.watches);
  $('sw').innerHTML=Object.keys(NAMES).map(f=>{const off=d.off.includes(f);return '<div class="sw"><span>'+esc(NAMES[f])+(off?' · <b class="err">כבוי</b>':'')+'</span><button class="'+(off?'on':'off')+'" onclick="flag(\''+f+'\','+(!off)+')">'+(off?'להדליק':'לכבות')+'</button></div>'}).join('');
- $('feat').innerHTML=d.features.map(f=>'<tr><td>'+esc(NAMES[f.feature]||f.feature)+'</td><td>'+f.calls+'</td><td>'+f.usd+'</td><td>'+f.today_usd+'</td><td>'+f.errors+'</td><td>'+f.refused_today+'</td></tr>').join('');
+ $('feat').innerHTML=d.features.map(f=>'<tr><td>'+esc(NAMES[f.feature]||f.feature)+'</td><td>'+f.calls+'</td><td>'+f.usd+'</td><td>'+f.today_usd+'</td><td>'+f.errors+'</td><td>'+f.refused_today+'</td><td>'+(f.held_usd||0)+'</td><td>'+(f.over_usd||0)+'</td></tr>').join('');
  $('hits').textContent='בדיקות שנענו מהזיכרון (בלי עלות): '+d.live_cache_hits+' החודש.';
  $('fb').innerHTML=(d.feedback_latest||[]).length?d.feedback_latest.map(x=>'<p>'+'★'.repeat(+x.stars||0)+' '+esc(x.text)+' <small>('+esc(x.lang)+', '+esc(String(x.created_at).slice(0,10))+')</small></p>').join(''):'אין עדיין.';
 }
 async function load(body){try{draw(await call(body));$('login').hidden=true;$('app').hidden=false}catch(e){$('lerr').textContent=e.message;$('login').hidden=false;$('app').hidden=true}}
-function login(){KEY=$('key').value.trim();$('key').value='';try{sessionStorage.setItem('chipi_admin',KEY)}catch(e){}load()}
+function login(){KEY=$('key').value.trim();CODE=$('code').value.trim();$('key').value='';$('code').value='';try{sessionStorage.setItem('chipi_admin',KEY)}catch(e){}load()}
 function logout(){KEY='';try{sessionStorage.removeItem('chipi_admin')}catch(e){}$('app').hidden=true;$('login').hidden=false}
 function flag(f,off){if(off&&f=='all'&&!confirm('לכבות את כל הפונקציות שעולות כסף?'))return;load({action:'flag',feature:f,off})}
+function grow(){const v=+$('gv').value;if(!(v>=0))return;load({action:'grow',usd:v});$('gv').value=''}
+async function backup(){try{const d=await call({action:'backup'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='chipi-backup-'+d.at.slice(0,10)+'.json';a.click()}catch(e){$('note').textContent=e.message}}
 function rev(){const v=+$('rv').value;if(!(v>=0))return;load({action:'revenue',kind:$('rk').value,ils:v});$('rv').value=''}
 $('key').addEventListener('keydown',e=>{if(e.key=='Enter')login()});
 if(KEY)load();

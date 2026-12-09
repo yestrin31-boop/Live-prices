@@ -4,6 +4,7 @@
 
 const ALLOWED_ORIGINS = [
   'https://yestrin31-boop.github.io',
+  'https://live-prices.chipiapp1.workers.dev', // the app served by this same worker
 ];
 const MODEL = 'claude-haiku-5-5';
 const MAX_IMAGE_BYTES = 4_000_000; // ~3 MB image after base64
@@ -53,7 +54,7 @@ async function callClaude(env, body, opt) {
   const o = opt || {};
   const feature = o.feature || body.__f || 'other';
   delete body.__f;
-  const res0 = await reserveSpend(env, estimateMicro(body), feature, o.assist === true);
+  const res0 = await reserveSpend(env, estimateMicro(body), feature, o.assist === true, o.sub);
   if (!res0.ok) return { ok: false, status: 429, data: null, text: res0.why, budget: true };
   let res, text = '', data = null;
   try {
@@ -65,29 +66,54 @@ async function callClaude(env, body, opt) {
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
     text = await res.text();
     try { data = JSON.parse(text); } catch {}
   } catch (e) {
-    await settleSpend(env, res0, null, feature, true);
+    // No answer (timeout or a dropped line): the provider may still have done the work and charged for it,
+    // so the reserved amount stays counted as spent.
+    await settleSpend(env, res0, null, feature, true, true);
     return { ok: false, status: 599, data: null, text: String(e && e.message || e) };
   }
-  await settleSpend(env, res0, data && data.usage, feature, !res.ok);
+  // An error reply with no usage: refused before any work (bad request, rate limit, overloaded) costs nothing;
+  // an internal error or a timeout on their side might have cost, so the reservation is kept.
+  const hold = !res.ok && !(data && data.usage) && !NOT_BILLED.includes(res.status);
+  await settleSpend(env, res0, data && data.usage, feature, !res.ok, hold);
   return { ok: res.ok, status: res.status, data, text };
 }
+const AI_TIMEOUT_MS = 90_000;
+const NOT_BILLED = [400, 401, 402, 403, 404, 413, 429, 529];
 
 // ---------- Money: what each AI call costs, and hard daily and monthly caps ----------
 // Prices of claude-haiku-5-5: $0.10 per million input tokens, $0.50 per million output tokens, web search $10 per 1,000.
 // Kept in micro-dollars (1,000,000 = $1).
-// MONTHLY_BUDGET_USD: the most the owner pays in a month (25 dollars, about 92 ILS, leaving room for the exchange rate). DAILY_BUDGET_USD spreads it over the month.
-// PAID_BUDGET_USD: money that paying subscribers really paid (after Google's fee and refunds), set by the owner by hand.
-// It is a separate pool, used only by subscribers, so free users can never use it up. Today it is 0.
-const DAILY_BUDGET_USD = 1.0;
-const MONTHLY_BUDGET_USD = 25;
+// MONTHLY_BUDGET_USD: the most the owner pays from his own money in a month. 20 dollars is about 73 ILS today.
+// Even with 18% VAT added, a dollar at 4.0 ILS and a 3% card fee it stays under 100 ILS (20 x 1.18 x 4.0 x 1.03 = 97).
+// DAILY_BUDGET_USD spreads it over the month. GROW: extra budget the owner moved in from income really received (admin page),
+// never more than that income minus what subscribers are owed.
+// Subscribers have their own pool: each one may use up to SUB_AI_SHARE of what he paid (after VAT and Google's fee),
+// so a subscriber never costs more than he pays, and free users can never use up a subscriber's checks.
+const DAILY_BUDGET_USD = 0.75;
+const MONTHLY_BUDGET_USD = 20;
+const SAFE_USD_ILS = 4.0;              // a dollar counted at 4.0 ILS on purpose (today it is less)
+const SUB_AI_SHARE = 0.8;              // the most of a subscriber's net payment that may go to AI
+const PLANS = {                        // price with VAT, live checks a month
+  basic: { m: 9.90, y: 99, checks: 20 },
+  premium: { m: 19.90, y: 199, checks: 40 },
+};
+// What one subscriber may cost in a month, in micro-dollars: price without 18% VAT, minus Google's 15%, times the share.
+function subCapMicro(plan, yearly) {
+  const p = PLANS[plan]; if (!p) return 0;
+  const netIls = (yearly ? p.y / 12 : p.m) / 1.18 * 0.85;
+  return Math.floor(netIls * SUB_AI_SHARE / SAFE_USD_ILS * 1e6);
+}
 const LIVE_PER_MONTH = 10;             // new live checks per phone per month (free plan)
 const LIVE_PER_DAY_MAX = 5;            // and at most this many in one day
 const LIVE_NEW_BONUS = 5;              // extra checks in a phone's first 7 days
 const LIVE_PER_IP_DAY = 30;            // per internet connection per day, against reinstalls and bots
+const SUB_PER_DAY_MAX = 10;            // a subscriber: at most this many new checks a day
+const LIVE_SEARCHES = 5;               // web searches in one live check: the most one check can cost is about 6.5 cents
 const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 function estimateMicro(body) {
@@ -104,19 +130,33 @@ function costMicro(u) {
   const inT = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
   return Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
 }
-function caps(env, assist) {
-  const day = (Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD) * 1e6;
-  const month = (Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD) * 1e6;
+function caps(env, assist, grow) {
+  // A Cloudflare variable may lower the caps, never raise them above the owner's limit.
+  const g = Math.max(0, Number(grow) || 0);
+  const day = (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) + g / 30;
+  const month = (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, MONTHLY_BUDGET_USD) * 1e6) + g;
   // The helper may use the whole day; everything else stops at 85%, so the helper keeps working.
   return { day: Math.round(assist ? day : day * 0.85), month: Math.round(assist ? month : month * 0.85) };
 }
 const ADD = 'INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n';
 async function bump(env, key, who, n) { try { await env.DB.prepare(ADD).bind(key, who, n).run(); } catch {} }
-async function reserveSpend(env, micro, feature, assist) {
+async function growMicro(env) {
+  try { const r = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(thisMonth(), 'grow').first(); return r ? r.n : 0; } catch { return 0; }
+}
+async function reserveSpend(env, micro, feature, assist, sub) {
   if (!env.DB) return { ok: false, why: 'no database: AI is off' };
   if (await isOff(env, feature)) return { ok: false, why: 'switched off' };
   await ensureUsage(env.DB);
-  const c = caps(env, assist), d = today(), m = thisMonth();
+  if (sub && sub.device && sub.cap > 0) {
+    // A subscriber spends from his own allowance only.
+    const m = thisMonth(), who = 'sub:' + sub.device;
+    await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(m, who).run();
+    const a = await env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= ? RETURNING n').bind(micro, m, who, micro, sub.cap).first();
+    if (!a) { await bump(env, today(), 'deny:' + feature, 1); return { ok: false, why: 'subscriber allowance used' }; }
+    await bump(env, m, 'spendpaid', micro);
+    return { ok: true, micro, sub: who, m, d: today() };
+  }
+  const c = caps(env, assist, await growMicro(env)), d = today(), m = thisMonth();
   await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(d, 'spend'),
     env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(m, 'spend'),
@@ -132,19 +172,28 @@ async function reserveSpend(env, micro, feature, assist) {
   }
   return { ok: true, micro, d, m };
 }
-async function settleSpend(env, r, usage, feature, failed) {
+async function settleSpend(env, r, usage, feature, failed, hold) {
   if (!r || !r.ok || !env.DB) return;
-  const real = costMicro(usage), delta = real - r.micro;
+  // hold: no usage came back but the provider may have charged, so the whole reservation counts as the cost.
+  const real = hold ? r.micro : costMicro(usage), delta = real - r.micro;
   try {
     await env.DB.batch([
-      env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.d, 'spend'),
-      env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.m, 'spend'),
+      ...(r.sub ? [
+        env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.m, r.sub),
+        env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.m, 'spendpaid'),
+      ] : [
+        env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.d, 'spend'),
+        env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ?').bind(delta, r.m, 'spend'),
+      ]),
+      ...(real > r.micro ? [env.DB.prepare(ADD).bind(r.m, 'over:' + feature, real - r.micro)] : []),
       env.DB.prepare(ADD).bind(r.m, 'fc:' + feature, real),
       env.DB.prepare(ADD).bind(r.m, 'fn:' + feature, 1),
       env.DB.prepare(ADD).bind(r.d, 'fc:' + feature, real),
       ...(failed ? [env.DB.prepare(ADD).bind(r.m, 'err:' + feature, 1)] : []),
+      ...(hold ? [env.DB.prepare(ADD).bind(r.m, 'held:' + feature, real)] : []),
     ]);
   } catch {}
+  if (!r.sub) { try { await spendAlert(env); } catch {} }
 }
 async function spentToday(env) {
   if (!env.DB) return Infinity;
@@ -155,8 +204,8 @@ async function spentToday(env) {
 // A quick check before starting work. The real guard is the reservation in callClaude.
 async function budgetOk(env, forAssist) {
   if (!env.DB) return false;
-  const c = caps(env, forAssist);
   await ensureUsage(env.DB);
+  const c = caps(env, forAssist, await growMicro(env));
   const [d, m] = await Promise.all([
     env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), 'spend').first(),
     env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(thisMonth(), 'spend').first(),
@@ -200,6 +249,23 @@ async function memGet(env, k, maxAgeMs) {
   if (!row || Date.now() - row.t > maxAgeMs) return null;
   try { return JSON.parse(row.v); } catch { return null; }
 }
+async function memGetT(env, k, maxAgeMs) {
+  if (!env.DB) return null;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
+  const row = await env.DB.prepare('SELECT v, t FROM memory WHERE k = ?').bind(k).first();
+  if (!row || Date.now() - row.t > maxAgeMs) return null;
+  try { return { v: JSON.parse(row.v), t: row.t }; } catch { return null; }
+}
+// One search at a time per product: whoever comes second waits for the first answer instead of paying again.
+async function lockTake(env, k) {
+  if (!env.DB) return true;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS inflight (k TEXT PRIMARY KEY, t INTEGER NOT NULL)').run();
+  const now = Date.now();
+  const r = await env.DB.prepare('INSERT INTO inflight (k, t) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET t = excluded.t WHERE inflight.t < ? RETURNING k').bind(k, now, now - LOCK_MS).first();
+  return !!r;
+}
+async function lockFree(env, k) { if (env.DB) { try { await env.DB.prepare('DELETE FROM inflight WHERE k = ?').bind(k).run(); } catch {} } }
+const LOCK_MS = 120_000, WAIT_MS = 75_000;
 async function memPut(env, k, v) {
   if (!env.DB) return;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
@@ -342,7 +408,7 @@ async function findPrices(env, request, origin, ctx) {
     r = await ask(tool);
   }
   // Long searches can pause; let it continue up to twice.
-  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 1; n++) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask(tool);
   }
@@ -427,7 +493,7 @@ async function abroadCore(env, ctx, q) {
   const ask = (t) => callClaude(env, { model: MODEL, max_tokens: 4000, tools: [t], messages }, { feature: 'abroad' });
   let r = await ask(tool);
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(tool); }
-  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 1; n++) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask(tool);
   }
@@ -564,7 +630,7 @@ function cors(origin) {
   return {
     'Access-Control-Allow-Origin': ok ? origin : ALLOWED_ORIGINS[0],
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, x-admin-code',
     'Vary': 'Origin',
   };
 }
@@ -697,13 +763,13 @@ function salvage(text) {
   return offers.length || branches.length ? { offers, branches } : null;
 }
 
-async function searchJson(env, prompt, maxUses, feat) {
+async function searchJson(env, prompt, maxUses, feat, sub) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: maxUses || 4 };
   const messages = [{ role: 'user', content: prompt }];
-  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages }, { feature: feat || 'live' });
+  const ask = () => callClaude(env, { model: CHIPI_MODEL, max_tokens: 5000, tools: [tool], messages }, { feature: feat || 'live', sub });
   let r = await ask();
   if (!r.ok && r.status === 400 && /allowed_callers/.test(r.text)) { tool.allowed_callers = ['direct']; r = await ask(); }
-  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 2; n++) {
+  for (let n = 0; r.ok && r.data && r.data.stop_reason === 'pause_turn' && n < 1; n++) {
     messages.push({ role: 'assistant', content: r.data.content });
     r = await ask();
   }
@@ -794,6 +860,35 @@ const units = (t) => String(t || '').toLowerCase()
   .replace(/(\d)\s*(מ["״']?ל|מיליליטר|ml)/g, '$1ml').replace(/(\d)\s*(ליטר|litre|liter|ltr)/g, '$1l')
   .replace(/(\d)\s*(ג["״']?ר(?:ם)?|גרם|gr|grams?)(?![a-z])/g, '$1g').replace(/(\d)\s*(ק["״']?ג|קילו(?:גרם)?|kg)/g, '$1kg')
   .replace(/(\d)\s*(ג['׳]?יגה(?:בייט)?|gb)/g, '$1gb').replace(/(\d)\s*(טרה(?:בייט)?|tb)/g, '$1tb').replace(/(\d)\s*(אינץ['׳]?|inch(?:es)?|")/g, '$1inch');
+// Same model but another size, capacity or colour is a different product: it is shown as "similar", with the difference.
+const COLORS = [['שחור', 'black'], ['לבן', 'white'], ['כסוף', 'silver'], ['אפור', 'gray', 'grey', 'graphite'], ['זהב', 'gold'], ['כחול', 'blue'], ['אדום', 'red'],
+  ['ירוק', 'green'], ['ורוד', 'pink'], ['סגול', 'purple'], ['צהוב', 'yellow'], ['כתום', 'orange'], ['חום', 'brown'], ['בז', 'beige']];
+function variantDiff(q, he, name) {
+  const Q = units(q + ' ' + (he || '')), N = units(name || '');
+  if (!N.trim()) return '';
+  for (const u of ['gb', 'tb', 'ml', 'l', 'g', 'kg', 'inch']) {
+    const re = new RegExp('(\\d+(?:\\.\\d+)?)' + u + '(?![a-z])', 'g');
+    const want = [...Q.matchAll(re)].map(m => +m[1]), has = [...N.matchAll(re)].map(m => +m[1]);
+    if (want.length && has.length && !want.some(w => has.includes(w))) return has[0] + ' ' + u.toUpperCase() + ' (' + want[0] + ' ' + u.toUpperCase() + ')';
+  }
+  const col = (t) => COLORS.filter(c => c.some(w => new RegExp('(^|[^a-z\u0590-\u05ff])' + w + '(?![a-z\u0590-\u05ff])', 'i').test(t))).map(c => c[0]);
+  const cw = col(Q), cn = col(N);
+  if (cw.length && cn.length && !cw.some(c => cn.includes(c))) return cn[0];
+  const pk = (t) => (t.match(/(?:מארז|pack of|x)\s*(\d+)|(\d+)\s*(?:יח['׳]?|יחידות|pack|pcs)/i) || []).slice(1).find(Boolean);
+  const pq = pk(Q), pn = pk(N);
+  if (pq && pn && pq !== pn) return pn + ' יח׳';
+  return '';
+}
+// Importer and warranty, when the page says so.
+function importerOf(text) {
+  if (/יבוא(?:ן)?\s*מקביל|parallel import/i.test(text)) return 'parallel';
+  if (/יבואן\s*רשמי|יבוא\s*רשמי|official importer/i.test(text)) return 'official';
+  return '';
+}
+function warrantyOf(text) {
+  const m = String(text).match(/אחריות(?:\s*(?:יבואן|רשמית?|יצרן|של|למשך|מלאה))*\s*(\d{1,2}|שנה|שנתיים|שלוש שנים|חצי שנה)\s*(שנים|שנה|חודשים|חודש)?/);
+  return m ? ('אחריות ' + m[1] + (m[2] ? ' ' + m[2] : '')).slice(0, 30) : '';
+}
 function samePro(q, he, pageText, nameText) {
   q = units(q); he = units(he);
   const P = units(pageText);
@@ -880,6 +975,12 @@ async function checkPage(o, q, he, env) {
     // A page with no product details and without the model in its name is a list or category page.
     if (!lvl || (lvl === 'similar' && !p.name)) { res.status = 'other_product'; return res; }
     res.match = lvl === 'exact' && o.match !== 'similar' ? 'exact' : 'similar';
+    const vd = variantDiff(q, he, nm);
+    if (vd) { res.match = 'similar'; res.diff = vd; }
+    {
+      const plain = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\s+/g, ' ').slice(0, 200000);
+      res.imp = importerOf(plain); res.warranty = warrantyOf(plain);
+    }
     // A digital book or a used item is not the same as a new physical one.
     const qq = (q + ' ' + (he || '')).toLowerCase();
     if (/e-vrit|ebook|e-book|ספר דיגיטלי|ספר אלקטרוני|קינדל|kindle edition/i.test(o.url + ' ' + nm) && !/ebook|e-book|דיגיטלי|אלקטרוני|kindle|קינדל/i.test(qq)) { res.match = 'similar'; res.diff = 'ספר דיגיטלי'; }
@@ -951,29 +1052,79 @@ async function chipiLive(env, request, origin, ctx) {
   if (isTobacco(query + ' ' + he)) return json({ error: 'blocked', why: 'tobacco' }, 200, origin);
 
   const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
-  const hit = await memGet(env, key, 24 * 3600_000);
-  if (hit) { if (env.DB) { await ensureUsage(env.DB); await bump(env, thisMonth(), 'hit:live', 1); } dropOdd(hit.verified || []); try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
+  const devId = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : null;
+  const fromMemory = async (hit, extra) => {
+    if (env.DB) { await ensureUsage(env.DB); await bump(env, thisMonth(), 'hit:live', 1); }
+    dropOdd(hit.verified || []);
+    try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {}
+    return json({ ...hit, cached: true, ...(extra || {}) }, 200, origin);
+  };
+  // 1. Shared memory: somebody checked this product in the last day. Free, and shown with the time it was checked.
+  // An answer that found nothing is kept for 6 hours only, so a product that just arrived in stores is searched again soon.
+  const fresh = async () => { const h = await memGetT(env, key, 24 * 3600_000); return h && ((h.v.verified || []).length || (h.v.unverified || []).length || Date.now() - h.t < 6 * 3600_000) ? h.v : null; };
+  const hit = await fresh();
+  if (hit && b.full !== true) return fromMemory(hit);
+
+  // 2. Free re-check: we already know this product's pages from an older check (up to 30 days). Reading them again costs nothing.
+  if (b.full !== true) {
+    const old = await memGetT(env, key, 30 * 24 * 3600_000).catch(() => null);
+    const known = old && (old.v.verified || []).filter(o => o.url).slice(0, 8);
+    if (known && known.length) {
+      const again = await Promise.all(known.map(o => checkPage({ store: o.store, store_en: o.store_en, url: o.url, host: o.host, match: o.match, diff: o.diff, ship: o.ship, days: o.days }, query, he, env)));
+      const verified = again.filter(o => o.status === 'verified' && o.price > 0)
+        .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || '', days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }))
+        .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
+      dropOdd(verified);
+      if (verified.some(v => v.match === 'exact')) {
+        const result = { q: query, verified, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: known.length, recheck: true, first_found: new Date(old.t).toISOString() };
+        try { await memPut(env, key, result); } catch {}
+        try { await savePrices(env, prodKey(query), verified); } catch {}
+        if (env.DB) await bump(env, thisMonth(), 'recheck:live', 1);
+        try { await addBranches(env, ctx, verified, lat, lng); } catch {}
+        return json(result, 200, origin);
+      }
+    }
+  }
 
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
-  if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+  // A subscriber uses his own allowance; everybody else the free budget.
+  const sub = devId ? await getSub(env, devId) : null;
+  if (!sub && !(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
+
+  // 3. Somebody else is checking the same product right now: wait for that answer instead of paying twice.
+  const lockK = 'lock:' + key;
+  if (!(await lockTake(env, lockK))) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < WAIT_MS) {
+      await new Promise(r => setTimeout(r, 2000));
+      const h = await fresh();
+      if (h) return fromMemory(h, { shared: true });
+      const still = await env.DB.prepare('SELECT t FROM inflight WHERE k = ?').bind(lockK).first().catch(() => null);
+      if (!still) break; // the other search failed: say so now instead of waiting
+    }
+    return json({ error: 'busy' }, 503, origin);
+  }
+  try {
   let left = null, liveQ = null;
   if (env.DB) {
     await ensureUsage(env.DB);
     // Fair use: each phone (a random id the app keeps) gets LIVE_PER_MONTH new checks a month, at most LIVE_PER_DAY_MAX a day,
-    // plus LIVE_NEW_BONUS in its first week. The internet address gets a wider daily cap, so reinstalling the app or a bot
-    // cannot take the budget of everyone else.
+    // plus LIVE_NEW_BONUS in its first week. A subscriber gets his plan's checks. The internet address gets a wider daily cap,
+    // so reinstalling the app or a bot cannot take the budget of everyone else.
     const day = today(), month = thisMonth(), ip = 'liveip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
-    const devId = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : null;
     const get = async (k, w) => ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(k, w).first()) || { n: 0 }).n;
     const nIp = await get(day, ip);
-    if (nIp >= (Number(env.LIVE_PER_IP_DAY) || LIVE_PER_IP_DAY)) return json({ error: 'limit', left: 0, per: 0, why: 'ip' }, 429, origin);
-    let per = Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH, nM = 0, nD = 0;
+    if (!sub && nIp >= (Number(env.LIVE_PER_IP_DAY) || LIVE_PER_IP_DAY)) return json({ error: 'limit', left: 0, per: 0, why: 'ip' }, 429, origin);
+    let per = sub ? sub.checks : (Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH), nM = 0, nD = 0;
+    const perDay = sub ? SUB_PER_DAY_MAX : LIVE_PER_DAY_MAX;
     if (devId) {
       await seen(env, devId);
-      const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(devId).first().catch(() => null);
-      if (first && (Date.now() - Date.parse(first.first)) < 7 * 86400_000) per += LIVE_NEW_BONUS;
+      if (!sub) {
+        const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(devId).first().catch(() => null);
+        if (first && (Date.now() - Date.parse(first.first)) < 7 * 86400_000) per += LIVE_NEW_BONUS;
+      }
       nM = await get(month, 'livedev:' + devId); nD = await get(day, 'livedev:' + devId);
-      if (nM >= per || nD >= LIVE_PER_DAY_MAX) return json({ error: 'limit', left: Math.max(0, per - nM), per, period: nM >= per ? 'month' : 'day' }, 429, origin);
+      if (nM >= per || nD >= perDay) return json({ error: 'limit', left: Math.max(0, per - nM), per, period: nM >= per ? 'month' : 'day', plan: sub ? sub.plan : 'free' }, 429, origin);
     }
     const up = 'INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1';
     await env.DB.batch([env.DB.prepare(up).bind(day, ip), ...(devId ? [env.DB.prepare(up).bind(month, 'livedev:' + devId), env.DB.prepare(up).bind(day, 'livedev:' + devId)] : [])]);
@@ -984,7 +1135,7 @@ async function chipiLive(env, request, origin, ctx) {
   // One search that goes store by store. Abroad is searched only when the app asks (when the abroad tab opens).
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
-  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), 6), b.abroad === true ? abroadCore(env, ctx, qen).catch(() => null) : null]);
+  const [s1, ab] = await Promise.all([searchJson(env, STORES_PROMPT(query, he, hint, b.style === true), LIVE_SEARCHES, 'live', sub ? { device: devId, cap: sub.cap } : null), b.abroad === true && !sub ? abroadCore(env, ctx, qen).catch(() => null) : null]);
   const s2 = { error: 'skipped' };
   if (s1.error) {
     // The check did not happen, so it does not count.
@@ -1017,11 +1168,11 @@ async function chipiLive(env, request, origin, ctx) {
   }
 
   const T1 = Date.now();
-  const osmEarly = osmBranches(cand, lat, lng);
+  const osmEarly = osmBranches(cand, lat, lng, env);
   const checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
   const T2 = Date.now();
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
-    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '' }))
+    .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
   // A price far away from all the others is a wrong reading (a part, a sample, a deposit): drop it.
   dropOdd(verified);
@@ -1042,9 +1193,10 @@ async function chipiLive(env, request, origin, ctx) {
   const toCache = JSON.stringify(result);
   try { await addBranches(env, ctx, verified, lat, lng, osmEarly); } catch (e) { result.branch_error = String(e && e.message || e).slice(0, 80); }
   result.ms = { search: T1 - T0, pages: T2 - T1, branches: Date.now() - T2 };
-  if (verified.length || unverified.length) { try { await memPut(env, key, JSON.parse(toCache)); } catch {} }
+  try { await memPut(env, key, JSON.parse(toCache)); } catch {}
   try { await savePrices(env, prodKey(query), verified); } catch {}
   return json(result, 200, origin);
+  } finally { await lockFree(env, lockK); }
 }
 
 // ---------- Chipi helper chat: only about Chipi and shopping, no web search (cheap) ----------
@@ -1118,13 +1270,15 @@ async function chipiWatch(env, request, origin) {
   const device = cleanDev(b.device);
   if (!device) return json({ error: 'device' }, 400, origin);
   await histTables(env);
+  // Alerts cost no AI (pages are read directly), so the plan only sets how many.
+  const sw = await getSub(env, device), MAXW = sw ? (sw.plan === 'premium' ? 30 : 10) : FREE_WATCHES;
   if (b.action === 'remove') {
     await env.DB.prepare('DELETE FROM watches WHERE id = ? AND device = ?').bind(String(b.id || ''), device).run();
     return json({ ok: true }, 200, origin);
   }
   if (b.action === 'list') {
     const r = await env.DB.prepare('SELECT id, name, base, best, best_store, best_url, stock_back, t, checked FROM watches WHERE device = ? ORDER BY t DESC').bind(device).all();
-    return json({ watches: r.results || [], max: FREE_WATCHES }, 200, origin);
+    return json({ watches: r.results || [], max: MAXW }, 200, origin);
   }
   // add
   const q = clean(b.q, 160), he = clean(b.he, 160), name = clean(b.name || b.he || b.q, 120);
@@ -1134,13 +1288,13 @@ async function chipiWatch(env, request, origin) {
   const pk = prodKey(q);
   const have = await env.DB.prepare('SELECT id, pk FROM watches WHERE device = ?').bind(device).all();
   const same = (have.results || []).find(w => w.pk === pk);
-  if (!same && (have.results || []).length >= FREE_WATCHES) return json({ error: 'limit', max: FREE_WATCHES, watches: have.results }, 429, origin);
+  if (!same && (have.results || []).length >= MAXW) return json({ error: 'limit', max: MAXW, watches: have.results }, 429, origin);
   const inStock = urls.filter(u => !u.out);
   const base = Math.min(...(inStock.length ? inStock : urls).map(u => u.price));
   const id = same ? same.id : crypto.randomUUID().slice(0, 12);
   await env.DB.prepare('INSERT OR REPLACE INTO watches (id, device, pk, q, he, name, base, best, best_store, best_url, stock_back, urls, t, checked) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?, NULL)')
     .bind(id, device, pk, q, he, name, base, JSON.stringify(urls), Date.now()).run();
-  return json({ ok: true, id, base, max: FREE_WATCHES }, 200, origin);
+  return json({ ok: true, id, base, max: MAXW }, 200, origin);
 }
 
 // Once a day: read the watched product pages again (no AI, no search) and note drops and returns to stock.
@@ -1254,14 +1408,31 @@ async function overpass(q) {
   }, wait));
   try { return await Promise.any(OSM_SERVERS.map((u, i) => ask(u, [0, 2500, 6000, 10000][i]))); } catch { return []; }
 }
-async function geocode(addr) {
+// Address lookups are kept 30 days, so the same address is never asked twice (Nominatim's rules ask for caching).
+async function geocode(addr, env) {
+  const k = 'gc:' + String(addr).toLowerCase().slice(0, 120);
+  const hit = env ? await memGet(env, k, 30 * 86400_000).catch(() => null) : null;
+  if (hit) return hit.ll;
+  const ll = await geocode0(addr);
+  if (env && ll) { try { await memPut(env, k, { ll }); } catch {} }
+  return ll;
+}
+async function reverse(lat, lon, env) {
+  const k = 'rv:' + (+lat).toFixed(4) + ',' + (+lon).toFixed(4);
+  const hit = env ? await memGet(env, k, 30 * 86400_000).catch(() => null) : null;
+  if (hit) return hit.a;
+  const a = await reverse0(lat, lon);
+  if (env && a) { try { await memPut(env, k, { a }); } catch {} }
+  return a;
+}
+async function geocode0(addr) {
   try {
     const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=il&limit=1&accept-language=he&q=' + encodeURIComponent(addr), { headers: { 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(6000) });
     const j = await r.json();
     return j && j[0] ? [+j[0].lat, +j[0].lon] : null;
   } catch { return null; }
 }
-async function reverse(lat, lon) {
+async function reverse0(lat, lon) {
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=he&lat=${lat}&lon=${lon}`, { headers: { 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(6000) });
     const j = await r.json(), a = j.address || {};
@@ -1281,18 +1452,44 @@ async function storeBranches(env, ctx, o) {
 }
 // For every store: its branches sorted by distance from the shopper, with an exact address when we can get one.
 // The map search for branches is free, so it can start early, while the store pages are still being read.
-function osmBranches(offers, lat, lng) {
+// Branches come from the daily OpenStreetMap extract (data branch, geo/chain/<key>.json): one small file per chain name.
+// The public Overpass servers are used only if the owner turns OSM_LIVE on (their rules do not allow commercial apps).
+const DATA_GEO = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/geo/';
+// The same key in data/geo.py and index.html: keep the three identical.
+function chainKey(name) {
+  const k = String(name || '').toLowerCase().replace(/[^0-9a-z\u0590-\u05ff]/g, '');
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(k)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return { k, h: h.toString(16).padStart(8, '0') };
+}
+async function chainFile(h) {
+  try {
+    const r = await fetch(DATA_GEO + 'chain/' + h + '.json', { cf: { cacheTtl: 6 * 3600, cacheEverything: true }, signal: AbortSignal.timeout(6000) });
+    return r.ok ? await r.json() : [];
+  } catch { return []; }
+}
+async function osmBranches(offers, lat, lng, env) {
   const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
-  if (!me || !offers.length) return Promise.resolve([]);
-  const RE = [...new Set(offers.flatMap(namesOf))].map(n => reEsc(n).replace(/"/g, '\\"')).join('|');
-  const a = `(around:40000,${me[0]},${me[1]})`;
-  return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`).catch(() => []);
+  if (!me || !offers.length) return [];
+  const hs = [...new Set(offers.flatMap(namesOf).map(n => chainKey(n)).filter(x => x.k.length >= 2).map(x => x.h))].slice(0, 30);
+  const files = await Promise.all(hs.map(chainFile));
+  const seen = new Set(), els = [];
+  for (const f of files) for (const it of f) {
+    const id = it.la + ',' + it.lo; if (seen.has(id)) continue; seen.add(id);
+    if (km(me[0], me[1], it.la, it.lo) <= 40) els.push({ lat: it.la, lon: it.lo, tags: it.t || {} });
+  }
+  if (!els.length && env && env.OSM_LIVE === '1') {
+    const RE = [...new Set(offers.flatMap(namesOf))].map(n => reEsc(n).replace(/"/g, '\\"')).join('|');
+    const a = `(around:40000,${me[0]},${me[1]})`;
+    return overpass(`[out:json][timeout:20];(nwr["name"~"${RE}",i]${a};nwr["brand"~"${RE}",i]${a};nwr["name:en"~"${RE}",i]${a};nwr["name:he"~"${RE}",i]${a};);out center 300;`).catch(() => []);
+  }
+  return els;
 }
 
 async function addBranches(env, ctx, offers, lat, lng, osmEarly) {
   if (!offers.length) return;
   const me = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? [lat, lng] : null;
-  const osmP = osmEarly || osmBranches(offers, lat, lng);
+  const osmP = osmEarly || osmBranches(offers, lat, lng, env);
   const listP = Promise.all(offers.map((o, i) => i < 6 ? storeBranches(env, ctx, o).catch(() => []) : Promise.resolve([])));
   const [els, lists] = await Promise.all([osmP, listP]);
   const jobs = [];
@@ -1316,8 +1513,8 @@ async function addBranches(env, ctx, offers, lat, lng, osmEarly) {
     const seen = new Set();
     o.branches = res.filter(b => { const k = (b.address || b.name).replace(/\s/g, ''); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
     const best = o.branches[0];
-    if (geoOk && best && best.src === 'map' && !best.address) jobs.push(reverse(best.lat, best.lon).then(a => { best.address = a; }));
-    if (geoOk && best && best.src === 'site' && best.address) jobs.push(geocode(best.address).then(ll => { if (ll) { best.lat = ll[0]; best.lon = ll[1]; if (me) { best.km = km(me[0], me[1], ll[0], ll[1]); best.approx = false; } } }));
+    if (geoOk && best && best.src === 'map' && !best.address) jobs.push(reverse(best.lat, best.lon, env).then(a => { best.address = a; }));
+    if (geoOk && best && best.src === 'site' && best.address) jobs.push(geocode(best.address, env).then(ll => { if (ll) { best.lat = ll[0]; best.lon = ll[1]; if (me) { best.km = km(me[0], me[1], ll[0], ll[1]); best.approx = false; } } }));
   });
   // Nominatim allows about one request a second: space them out.
   for (let i = 0; i < jobs.length; i++) { await jobs[i]; }
@@ -1390,6 +1587,19 @@ async function osmProxy(request, origin, ctx) {
 // if either service asks us to, without an app update. Both services are free and must stay free in Chipi.
 const ROUTE_PER_DAY = 40;
 const GEO_UA = 'ChipiPriceApp/1.0 (+https://yestrin31-boop.github.io/Live-prices/)';
+let PLACES = null, PLACES_T = 0;
+async function placeOf(to) {
+  try {
+    if (!PLACES || Date.now() - PLACES_T > 86400_000) {
+      const r = await fetch(DATA_GEO + 'places.json', { cf: { cacheTtl: 6 * 3600, cacheEverything: true }, signal: AbortSignal.timeout(8000) });
+      if (r.ok) { PLACES = {}; PLACES_T = Date.now(); const rank = { city: 3, town: 2, village: 1 };
+        for (const p of await r.json()) for (const n of Object.values(p.n || {})) { const k = chainKey(n).k; if (k.length < 2) continue; const was = PLACES[k]; if (!was || (rank[p.p] || 0) > (rank[was.p] || 0)) PLACES[k] = { la: p.la, lo: p.lo, name: p.n['name:he'] || p.n.name, p: p.p }; } }
+    }
+    const k = chainKey(String(to).replace(/^ה(?=\S{3,})/, '')).k, k2 = chainKey(to).k;
+    const hit = PLACES && (PLACES[k2] || PLACES[k]);
+    return hit ? { la: hit.la, lo: hit.lo, name: hit.name } : null;
+  } catch { return null; }
+}
 async function chipiRoute(env, request, origin) {
   if (env.ROUTE_OFF === '1') return json({ error: 'off' }, 503, origin);
   let b = {};
@@ -1409,9 +1619,9 @@ async function chipiRoute(env, request, origin) {
     try { const r = await fetch(url, { headers: { 'user-agent': GEO_UA, 'accept-language': 'he' }, signal: ac.signal }); return r.ok ? await r.json() : null; }
     catch { return null; } finally { clearTimeout(t); }
   };
-  // 1. the destination (kept 30 days)
+  // 1. the destination: a town from the daily list (no outside service), otherwise one address lookup, kept 30 days
   const gk = 'geo:' + to.toLowerCase();
-  let dest = await memGet(env, gk, 30 * 86400_000);
+  let dest = await placeOf(to) || await memGet(env, gk, 30 * 86400_000);
   if (!dest) {
     const g = await get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=il&q=' + encodeURIComponent(to), 10000);
     if (!g || !g[0]) return json({ error: 'notfound' }, 200, origin);
@@ -1420,8 +1630,10 @@ async function chipiRoute(env, request, origin) {
   }
   // 2. the driving route (kept 7 days, start rounded to about 100 m)
   const rk = 'rt:' + la.toFixed(3) + ',' + lo.toFixed(3) + '>' + dest.la.toFixed(3) + ',' + dest.lo.toFixed(3);
-  let rt = await memGet(env, rk, 7 * 86400_000);
-  if (!rt) {
+  // The free OSRM demo server does not allow commercial use, so it is off unless the owner sets ROUTE_OSRM=1 for a test.
+  // Without it the app looks along the straight line to the destination, with a wider band, and says so; Waze drives the way.
+  let rt = env.ROUTE_OSRM === '1' ? await memGet(env, rk, 7 * 86400_000) : null;
+  if (!rt && env.ROUTE_OSRM === '1') {
     const r = await get(`https://router.project-osrm.org/route/v1/driving/${lo.toFixed(5)},${la.toFixed(5)};${dest.lo.toFixed(5)},${dest.la.toFixed(5)}?overview=full&geometries=geojson`, 15000);
     const g = r && r.routes && r.routes[0];
     if (g) {
@@ -1448,9 +1660,13 @@ async function chipiAdmin(env, request, origin) {
   const bad = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipKey).first()) || { n: 0 }).n;
   if (bad >= 10) return json({ error: 'blocked for today' }, 429, origin);
   const key = request.headers.get('x-admin-key') || '';
-  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || key !== env.ADMIN_KEY) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
   let b = {};
   try { b = await request.json(); } catch {}
+  // The daily backup job has its own key and can only read the backup.
+  if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && key === env.BACKUP_KEY) return json(await backupData(env), 200, origin);
+  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || key !== env.ADMIN_KEY) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
+  if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
+  let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
   if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch)$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
@@ -1460,19 +1676,37 @@ async function chipiAdmin(env, request, origin) {
     const ils = Math.max(0, Math.round(Number(b.ils) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'rev:' + b.kind, ils).run();
   }
+  if (b.action === 'grow') {
+    // Extra budget for free users, only from income really received this month, after what subscribers are owed.
+    const rev = (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who IN ('rev:subs','rev:ads','rev:aff')").bind(thisMonth()).first()) || {}).s) || 0;
+    let owed = 0;
+    try { await subsTable(env); for (const r of ((await env.DB.prepare("SELECT plan, yearly FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')").bind(Date.now()).all()).results || [])) owed += subCapMicro(r.plan, !!r.yearly); } catch {}
+    const maxMicro = Math.max(0, Math.floor(rev / SAFE_USD_ILS * 1e6) - owed);
+    const want = Math.max(0, Math.round((Number(b.usd) || 0) * 1e6));
+    const set = Math.min(want, maxMicro);
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'grow', set).run();
+    note = set < want ? 'הוגבל ל־$' + (set / 1e6).toFixed(2) + ': זה מה שההכנסה נטו מאפשרת' : 'נשמר';
+  }
+  if (b.action === 'testalert') note = (await notifyOwner(env, 'צ׳יפי: בדיקת התראה. אם ההודעה הגיעה, ההתראות עובדות.').catch(() => false)) ? 'נשלחה' : 'לא נשלחה: חסרים TG_TOKEN או TG_CHAT, או שהם שגויים';
+  if (b.action === 'backup') return json(await backupData(env), 200, origin);
   const d = today(), m = thisMonth();
   const rows = (await env.DB.prepare('SELECT day, who, n FROM usage WHERE day IN (?, ?)').bind(d, m).all()).results || [];
   const v = (k, w) => { const r = rows.find(x => x.day === k && x.who === w); return r ? r.n : 0; };
   const now = new Date(), dom = now.getUTCDate(), dim = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
   const usd = (x) => Math.round(x / 1e4) / 100;
-  const c = caps(env, true);
+  const grow = v(m, 'grow');
+  const c = caps(env, true, grow);
   const monthUsd = usd(v(m, 'spend')), dayUsd = usd(v(d, 'spend'));
   const one = async (q, ...a) => { try { const r = await env.DB.prepare(q).bind(...a).first(); return r ? Object.values(r)[0] : 0; } catch { return 0; } };
-  const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f) }));
+  const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f), held_usd: usd(v(m, 'held:' + f)), over_usd: usd(v(m, 'over:' + f)) }));
   const flagRows = ((await env.DB.prepare('SELECT k, v FROM flags').all()).results || []).filter(x => x.v === '1').map(x => x.k.replace('off:', ''));
   return json({
     now: now.toISOString(),
-    budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), paid_pool_usd: Number(env.PAID_BUDGET_USD) || 0 },
+    note,
+    budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
+    subscribers: { spend_usd: usd(v(m, 'spendpaid')), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
+    safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
+    free_rechecks: v(m, 'recheck:live'),
     spend: { today_usd: dayUsd, month_usd: monthUsd, forecast_month_usd: Math.round(monthUsd / dom * dim * 100) / 100, month_pct: Math.round(monthUsd / usd(c.month) * 100) },
     revenue_ils: { subs: v(m, 'rev:subs'), ads: v(m, 'rev:ads'), aff: v(m, 'rev:aff') },
     features: feats,
@@ -1490,6 +1724,153 @@ async function chipiAdmin(env, request, origin) {
   }, 200, origin);
 }
 
+// ---------- Subscriptions: only a purchase that Google confirms counts ----------
+// The app never says "I am premium": it sends Google's purchase token, the server asks Google, and keeps the answer.
+// Needs two Cloudflare settings from the owner: PLAY_PACKAGE (the app id) and PLAY_SA (a Google service-account key, secret).
+// Without them no one is a subscriber (fail closed). Product ids in Play Console: chipi_basic_m, chipi_basic_y, chipi_premium_m, chipi_premium_y.
+const PRODUCTS = { chipi_basic_m: ['basic', false], chipi_basic_y: ['basic', true], chipi_premium_m: ['premium', false], chipi_premium_y: ['premium', true] };
+async function subsTable(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS subs (tok TEXT PRIMARY KEY, device TEXT NOT NULL, plan TEXT NOT NULL, yearly INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL, moves INTEGER NOT NULL DEFAULT 0, raw TEXT)').run();
+}
+async function getSub(env, device) {
+  if (!env.DB || !device) return null;
+  try {
+    await subsTable(env);
+    const r = await env.DB.prepare("SELECT plan, yearly FROM subs WHERE device = ? AND expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED') ORDER BY plan = 'premium' DESC LIMIT 1").bind(device, Date.now()).first();
+    if (!r || !PLANS[r.plan]) return null;
+    return { plan: r.plan, yearly: !!r.yearly, checks: PLANS[r.plan].checks, cap: subCapMicro(r.plan, !!r.yearly) };
+  } catch { return null; }
+}
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uStr = (str) => b64u(new TextEncoder().encode(str));
+let GTOK = null;
+async function googleToken(env) {
+  if (GTOK && GTOK.exp > Date.now() + 60_000) return GTOK.t;
+  const sa = JSON.parse(env.PLAY_SA);
+  const pem = String(sa.private_key).replace(/-----[^-]+-----|\s/g, '');
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = b64uStr(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64uStr(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + unsigned + '.' + b64u(sig), signal: AbortSignal.timeout(10000) });
+  const j = await r.json();
+  if (!j.access_token) throw new Error('google token');
+  GTOK = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return GTOK.t;
+}
+async function sha(t) { return b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))); }
+// Ask Google about one purchase token and save what it says.
+async function playCheck(env, token, device) {
+  const at = await googleToken(env);
+  const base = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + encodeURIComponent(env.PLAY_PACKAGE) + '/purchases/';
+  const r = await fetch(base + 'subscriptionsv2/tokens/' + encodeURIComponent(token), { headers: { authorization: 'Bearer ' + at }, signal: AbortSignal.timeout(10000) });
+  if (r.status === 404 || r.status === 410 || r.status === 400) return { ok: false, why: 'unknown purchase' };
+  if (!r.ok) return { ok: false, why: 'google ' + r.status, retry: true };
+  const j = await r.json();
+  const li = (j.lineItems || [])[0] || {};
+  const prod = PRODUCTS[li.productId];
+  if (!prod) return { ok: false, why: 'unknown product' };
+  const state = String(j.subscriptionState || '').replace('SUBSCRIPTION_STATE_', '');
+  const expires = Date.parse(li.expiryTime || '') || 0;
+  const tok = await sha(token);
+  await subsTable(env);
+  const was = await env.DB.prepare('SELECT device, moves FROM subs WHERE tok = ?').bind(tok).first();
+  // One purchase serves one phone. Moving it to a new phone is allowed a few times (a new phone, a reinstall), not for sharing.
+  let dev = device || (was && was.device), moves = was ? was.moves : 0;
+  if (was && device && was.device !== device) { if (was.moves >= 3) return { ok: false, why: 'too many phones' }; moves++; }
+  await env.DB.prepare('INSERT INTO subs (tok, device, plan, yearly, expires, state, test, checked, moves, raw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tok) DO UPDATE SET device = excluded.device, plan = excluded.plan, yearly = excluded.yearly, expires = excluded.expires, state = excluded.state, test = excluded.test, checked = excluded.checked, moves = excluded.moves, raw = excluded.raw')
+    .bind(tok, dev, prod[0], prod[1] ? 1 : 0, expires, state, j.testPurchase ? 1 : 0, Date.now(), moves, token).run();
+  // Google refunds a purchase that is not acknowledged within 3 days.
+  if (j.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING' && ['ACTIVE', 'IN_GRACE_PERIOD'].includes(state)) {
+    try { await fetch(base + 'subscriptions/' + encodeURIComponent(li.productId) + '/tokens/' + encodeURIComponent(token) + ':acknowledge', { method: 'POST', headers: { authorization: 'Bearer ' + at, 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(10000) }); } catch {}
+  }
+  return { ok: ['ACTIVE', 'IN_GRACE_PERIOD', 'CANCELED'].includes(state) && expires > Date.now(), plan: prod[0], yearly: prod[1], expires, state, test: !!j.testPurchase };
+}
+async function chipiSub(env, request, origin) {
+  let b = {};
+  try { b = await request.json(); } catch {}
+  const device = cleanDev(b.device);
+  if (!env.DB) return json({ error: 'no database' }, 500, origin);
+  if (b.action === 'status') { const s = await getSub(env, device); return json({ plan: s ? s.plan : 'free', checks: s ? s.checks : LIVE_PER_MONTH }, 200, origin); }
+  if (!env.PLAY_SA || !env.PLAY_PACKAGE) return json({ error: 'billing not set up' }, 503, origin);
+  const token = String(b.token || '');
+  if (!device || token.length < 20 || token.length > 2000) return json({ error: 'bad request' }, 400, origin);
+  await ensureUsage(env.DB);
+  const ipKey = 'subtry:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+  const tries = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipKey).first()) || { n: 0 }).n;
+  if (tries >= 20) return json({ error: 'limit' }, 429, origin);
+  await bump(env, today(), ipKey, 1);
+  try { const r = await playCheck(env, token, device); return json(r.ok ? { plan: r.plan, yearly: r.yearly, expires: r.expires } : { error: r.why }, r.ok ? 200 : 402, origin); }
+  catch (e) { return json({ error: 'check failed' }, 502, origin); }
+}
+// Every few hours: ask Google again about subscriptions, so a refund, a cancellation or a payment failure takes effect.
+async function recheckSubs(env) {
+  if (!env.DB || !env.PLAY_SA || !env.PLAY_PACKAGE) return;
+  await subsTable(env);
+  const rows = (await env.DB.prepare('SELECT tok, raw FROM subs WHERE checked < ? AND expires > ? LIMIT 20').bind(Date.now() - 12 * 3600_000, Date.now() - 30 * 86400_000).all()).results || [];
+  for (const r of rows) {
+    try { if (r.raw) await playCheck(env, r.raw, null); else await env.DB.prepare('UPDATE subs SET checked = ? WHERE tok = ?').bind(Date.now(), r.tok).run(); }
+    catch { await env.DB.prepare('UPDATE subs SET checked = ? WHERE tok = ?').bind(Date.now() - 11 * 3600_000, r.tok).run(); }
+  }
+}
+
+// ---------- Spending alerts: a message at 50%, 75% and 90% of the month's budget ----------
+// Sent by Telegram (free): the owner makes a bot with @BotFather and puts TG_TOKEN and TG_CHAT in Cloudflare (secret).
+async function notifyOwner(env, text) {
+  if (!env.TG_TOKEN || !env.TG_CHAT) return false;
+  const r = await fetch('https://api.telegram.org/bot' + env.TG_TOKEN + '/sendMessage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: env.TG_CHAT, text }), signal: AbortSignal.timeout(8000) });
+  return r.ok;
+}
+async function spendAlert(env) {
+  const m = thisMonth();
+  const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(m, 'spend').first();
+  const c = caps(env, true, await growMicro(env));
+  const pct = row ? row.n / c.month * 100 : 0;
+  for (const at of [90, 75, 50]) {
+    if (pct < at) continue;
+    const fresh = await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO NOTHING RETURNING n').bind(m, 'alert:' + at).first();
+    if (fresh) {
+      const sent = await notifyOwner(env, `צ׳יפי: ההוצאה החודשית הגיעה ל־${Math.round(pct)}% מהתקרה ($${(row.n / 1e6).toFixed(2)} מתוך $${(c.month / 1e6).toFixed(2)}). בבדיקות מחיר העצירה היא ב־85%, ובעוזר ב־100%.`).catch(() => false);
+      if (!sent) await env.DB.prepare('UPDATE usage SET n = 0 WHERE day = ? AND who = ?').bind(m, 'alert:' + at).run();
+    }
+    break;
+  }
+}
+
+// ---------- Admin two-step login: a 6-digit code from an authenticator app ----------
+// The owner puts a random base32 secret in Cloudflare as ADMIN_TOTP (secret) and adds the same secret to Google Authenticator.
+async function totpOk(secret, code) {
+  const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of String(secret).toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += B.indexOf(ch).toString(2).padStart(5, '0');
+  const bytes = new Uint8Array(Math.floor(bits.length / 8)).map((_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2));
+  const key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const step = Math.floor(Date.now() / 30000);
+  for (const w of [-1, 0, 1]) {
+    const msg = new ArrayBuffer(8); new DataView(msg).setUint32(4, step + w);
+    const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
+    const o = h[19] & 15;
+    const n = (((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6;
+    if (String(n).padStart(6, '0') === String(code || '').trim()) return true;
+  }
+  return false;
+}
+
+// ---------- Backup: the tables that matter, without internet addresses ----------
+async function backupData(env) {
+  const out = { at: new Date().toISOString(), tables: {} };
+  const take = async (name, q) => { try { out.tables[name] = (await env.DB.prepare(q).all()).results || []; } catch { out.tables[name] = []; } };
+  await take('subs', 'SELECT tok, device, plan, yearly, expires, state, test, checked, moves FROM subs');
+  await take('watches', 'SELECT * FROM watches');
+  await take('flags', 'SELECT * FROM flags');
+  await take('usage_months', "SELECT * FROM usage WHERE length(day) = 7 AND who NOT LIKE 'liveip:%' AND who NOT LIKE 'adminbad:%'");
+  await take('devices', 'SELECT * FROM devices');
+  await take('feedback', 'SELECT * FROM feedback');
+  await take('prices', 'SELECT * FROM prices WHERE t > ' + (Date.now() - 90 * 86400_000));
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
@@ -1501,7 +1882,7 @@ export default {
     const fp = FEAT[new URL(request.url).pathname];
     if (fp && await isOff(env, fp)) return json({ error: 'off', feature: fp }, 503, origin);
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
-    if (new URL(request.url).pathname === '/osm') return osmProxy(request, origin, ctx);
+    if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
@@ -1515,6 +1896,7 @@ export default {
     if (path === '/quota') return quotaLeft(env, request, origin);
     if (path === '/watch') return chipiWatch(env, request, origin);
     if (path === '/assist') return chipiAssist(env, request, origin);
+    if (path === '/sub') return chipiSub(env, request, origin);
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
@@ -1525,6 +1907,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
+      try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
       try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
     })());
   },

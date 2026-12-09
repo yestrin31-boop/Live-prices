@@ -150,6 +150,11 @@ def save_chains(shops):
             if n:
                 k, h = chain_key(n)
                 if len(k) >= 2: keys.add(h)
+                # "שופרסל דיל" and "שופרסל אקספרס" are also branches of "שופרסל": the first word of a longer name counts too
+                w = str(n).split()
+                if len(w) >= 2:
+                    k1, h1 = chain_key(w[0])
+                    if len(k1) >= 3: keys.add(h1)
         for h in keys:
             groups.setdefault(h, []).append(s)
     os.makedirs(f'{OUT}/chain', exist_ok=True)

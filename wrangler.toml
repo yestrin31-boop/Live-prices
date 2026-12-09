@@ -5,6 +5,11 @@ compatibility_date = "2025-09-01"
 
 workers_dev = true
 
+# The app itself (index.html, admin.html, icons) is served from here too, free, so it does not depend on GitHub Pages
+# (whose terms do not allow a commercial service). Files listed in .assetsignore are not published.
+[assets]
+directory = "./"
+
 # Every 15 minutes: re-read a few watched product pages for price alerts (each watch about once a day).
 [triggers]
 crons = ["*/15 * * * *"]

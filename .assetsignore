@@ -1,0 +1,11 @@
+# Not part of the public app (Cloudflare does not publish these)
+.git
+.github
+.assetsignore
+worker
+data
+old
+setup
+wrangler.toml
+README.md
+node_modules
