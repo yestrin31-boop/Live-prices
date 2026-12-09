@@ -9,6 +9,9 @@ workers_dev = true
 # (whose terms do not allow a commercial service). Files listed in .assetsignore are not published.
 [assets]
 directory = "./"
+binding = "ASSETS"
+# The worker sees every request first: POST goes to the price service, GET to the app files.
+run_worker_first = true
 
 # Every 15 minutes: re-read a few watched product pages for price alerts (each watch about once a day).
 [triggers]
