@@ -514,6 +514,7 @@ async function chipiIdentify(env, request, origin) {
   }
   const q = await chipiQuota(env, request);
   if (!q.ok) return json({ error: 'limit' }, 429, origin);
+  if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
 
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: image } });
@@ -1325,8 +1326,7 @@ export default {
     if (path === '/live') return chipiLive(env, request, origin, ctx);
     if (path === '/branches') return chipiBranches(env, request, origin, ctx);
     if (path === '/abroad2') return chipiAbroad(env, request, origin, ctx);
-    if (path === '/price') return findPrices(env, request, origin, ctx);
-    if (path === '/abroad') return findAbroad(env, request, origin, ctx);
+    // The old /price and /abroad endpoints are closed: the app no longer uses them, and every AI call must pass the daily budget.
     if (path === '/quota') return quotaLeft(env, request, origin);
     if (path === '/watch') return chipiWatch(env, request, origin);
     if (path === '/assist') return chipiAssist(env, request, origin);
