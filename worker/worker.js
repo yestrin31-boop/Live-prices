@@ -560,6 +560,9 @@ function dropOdd(list) {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].price < med * 0.3 || list[i].price > med * 3.5) list.splice(i, 1);
   return list;
 }
+// We say who we are: a normal phone browser string plus Chipi's name and address.
+const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36 ChipiPriceCheck/1.0 (+https://yestrin31-boop.github.io/Live-prices/)';
+
 // Delivery price as a number of shekels: 0 = free, null = unknown.
 function shipNum(v) {
   if (v === 0 || v === '0') return 0;
@@ -702,14 +705,51 @@ function samePro(q, he, pageText, nameText) {
   return anyWord ? 'exact' : false;
 }
 
-async function checkPage(o, q, he) {
+// A store that asks robots not to read a page (robots.txt) is respected: the page is not read.
+async function robotsOk(env, url) {
+  let u;
+  try { u = new URL(url); } catch { return true; }
+  const key = 'robots:' + u.hostname;
+  let rules = null;
+  try { rules = await memGet(env, key, 7 * 24 * 3600_000); } catch {}
+  if (!rules) {
+    rules = { d: [], a: [] };
+    try {
+      const r = await fetch(u.origin + '/robots.txt', { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        let mine = false, any = false;
+        for (const line0 of (await r.text()).slice(0, 200000).split(/\r?\n/)) {
+          const line = line0.replace(/#.*/, '').trim();
+          const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i);
+          if (!m) continue;
+          const k = m[1].toLowerCase(), v = m[2].trim();
+          if (k === 'user-agent') { if (any) mine = false; mine = mine || v === '*' || /chipi/i.test(v); any = false; continue; }
+          any = true;
+          if (!mine) continue;
+          if (k === 'disallow' && v) rules.d.push(v);
+          if (k === 'allow' && v) rules.a.push(v);
+        }
+      }
+    } catch {}
+    try { await memPut(env, key, rules); } catch {}
+  }
+  const path = u.pathname + u.search;
+  const hit = (list) => list.reduce((best, r) => {
+    const re = new RegExp('^' + r.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'));
+    return re.test(path) && r.length > best ? r.length : best;
+  }, -1);
+  return hit(rules.a) >= hit(rules.d);
+}
+
+async function checkPage(o, q, he, env) {
   const res = { ...o, status: 'blocked' };
   try {
+    if (env && !(await robotsOk(env, o.url))) { res.code = 'robots'; return res; }
     const r = await fetch(o.url, {
       redirect: 'follow',
       signal: AbortSignal.timeout(8000),
       headers: {
-        'user-agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+        'user-agent': UA,
         'accept': 'text/html,application/xhtml+xml',
         'accept-language': 'he-IL,he;q=0.9,en;q=0.8',
       },
@@ -733,6 +773,10 @@ async function checkPage(o, q, he) {
     // A page with no product details and without the model in its name is a list or category page.
     if (!lvl || (lvl === 'similar' && !p.name)) { res.status = 'other_product'; return res; }
     res.match = lvl === 'exact' && o.match !== 'similar' ? 'exact' : 'similar';
+    // A digital book or a used item is not the same as a new physical one.
+    const qq = (q + ' ' + (he || '')).toLowerCase();
+    if (/e-vrit|ebook|e-book|ספר דיגיטלי|ספר אלקטרוני|קינדל|kindle edition/i.test(o.url + ' ' + nm) && !/ebook|e-book|דיגיטלי|אלקטרוני|kindle|קינדל/i.test(qq)) { res.match = 'similar'; res.diff = 'ספר דיגיטלי'; }
+    if (/\b(used|refurbished|renewed)\b|יד שנייה|יד 2|מחודש/i.test(nm) && !/used|refurbished|renewed|יד שנייה|יד 2|מחודש/i.test(qq)) { res.match = 'similar'; res.diff = res.diff || 'יד שנייה או מחודש'; }
     res.out = p.out; res.stock = p.stock;
     const claim = toNum(o.price);
     const near = (a, b) => Math.abs(a - b) <= Math.max(1, b * 0.01);
@@ -842,7 +886,7 @@ async function chipiLive(env, request, origin, ctx) {
     if (cand.length >= 12) break;
   }
 
-  const checked = await Promise.all(cand.map(o => checkPage(o, query, he)));
+  const checked = await Promise.all(cand.map(o => checkPage(o, query, he, env)));
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
