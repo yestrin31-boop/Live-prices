@@ -552,6 +552,14 @@ Answer with ONLY one JSON object, no markdown, never a " character inside a valu
 ship = home delivery price in shekels for this item as the store states it (0 if free at this price, null if not stated). days = delivery time in days as the store states it, null if not stated.
 Up to 10 offers from different stores. Use only URLs you saw in the search results.`;
 
+// A price far away from all the others is a wrong reading: drop it (changes the list in place).
+function dropOdd(list) {
+  const ps = (list || []).map(v => v.price).sort((x, y) => x - y);
+  if (ps.length < 3) return list;
+  const med = ps[Math.floor(ps.length / 2)];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].price < med * 0.3 || list[i].price > med * 3.5) list.splice(i, 1);
+  return list;
+}
 // Delivery price as a number of shekels: 0 = free, null = unknown.
 function shipNum(v) {
   if (v === 0 || v === '0') return 0;
@@ -787,7 +795,7 @@ async function chipiLive(env, request, origin, ctx) {
 
   const key = 'live:' + prodKey(query);
   const hit = await memGet(env, key, 24 * 3600_000);
-  if (hit) { try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
+  if (hit) { dropOdd(hit.verified || []); try { await addBranches(env, ctx, hit.verified || [], lat, lng); } catch {} return json({ ...hit, cached: true }, 200, origin); }
 
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
   if (!(await budgetOk(env))) return json({ error: 'budget' }, 429, origin);
@@ -838,6 +846,8 @@ async function chipiLive(env, request, origin, ctx) {
   const verified = checked.filter(o => o.status === 'verified' && o.price > 0)
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: o.how, page_name: clean(o.page_name, 120), match: o.match || 'exact', diff: o.diff || '', ship: o.ship, ship_how: o.ship_how || (o.ship != null ? 'search' : ''), days: o.days || '' }))
     .sort((a, c) => ((a.match !== 'exact') - (c.match !== 'exact')) || (a.out - c.out) || (a.price - c.price));
+  // A price far away from all the others is a wrong reading (a part, a sample, a deposit): drop it.
+  dropOdd(verified);
   // Found on the store's site but the page did not let us read the price.
   const unverified = checked.filter(o => o.status === 'blocked' || o.status === 'noprice')
     .map(o => ({ store: o.store, store_en: o.store_en, host: o.host, url: o.url, seen_price: o.price || null, why: o.status, branches: o.branches }));
