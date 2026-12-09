@@ -1345,9 +1345,9 @@ async function chipiLive(env, request, origin, ctx) {
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
   // First the stores with an open product search (free). Three exact matches or more answer without AI.
-  const [direct, smv] = b.style === true || test ? [[], []] : await Promise.all([directSearch(env, query, he).catch(() => []), smCheck(env, query, he).catch(() => [])]);
-  for (const x of smv) if (!direct.some(d => d.host === x.host)) direct.push(x);
-  if (direct.rest) direct.rest = direct.rest.then(a => a.concat(smv.filter(x => !a.some(d => d.host === x.host))));
+  const [direct, smv, pv] = b.style === true || test ? [[], [], []] : await Promise.all([directSearch(env, query, he).catch(() => []), smCheck(env, query, he).catch(() => []), portalSearch(env, query, he)]);
+  for (const x of [...pv, ...smv]) if (!direct.some(d => d.host === x.host)) direct.push(x);
+  if (direct.rest) direct.rest = direct.rest.then(a => a.concat([...pv, ...smv].filter(x => !a.some(d => d.host === x.host))));
   if (direct.filter(d => d.match === 'exact').length >= 3) {
     dropOdd(direct);
     const result = { q: query, verified: direct, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: DIRECT_STORES.length, direct: true, left };
@@ -1956,6 +1956,11 @@ async function chipiAdmin(env, request, origin) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     FLAGS = null;
   }
+  if (b.action === 'store' && /^(live|rejected|paused)$/.test(String(b.status || ''))) {
+    await portalTables(env);
+    // A store goes live only after it proved it owns its site.
+    await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
+  }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -1992,6 +1997,7 @@ async function chipiAdmin(env, request, origin) {
     now: now.toISOString(),
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
+    stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
@@ -2211,6 +2217,243 @@ async function freeTierWatch(env) {
     if (fresh) await notifyOwner(env, `צ׳יפי: היום כבר כ־${Math.round(v / 1000)} אלף ${name}, ${Math.round(v / cap * 100)}% מהמכסה החינמית היומית של Cloudflare. אם עוברים אותה, חלק מהבקשות ייכשלו עד חצות UTC. שום דבר לא יחויב בלי אישורך.`).catch(() => {});
   }
 }
+
+// ---------- Store portal: stores join for free, prove they own the site, and send their catalog ----------
+// Nothing a store sends is shown before the owner approves it on the admin page. A store can never pay for a better place:
+// results stay sorted by price only. Protections: the site must be a public https address (no IPs, no local names),
+// ownership is proven with a code on the store's own site, every product link must be on that site, a sample of prices
+// is compared with the store's real pages, sizes and counts are limited, and joining is limited per internet address.
+const PORTAL_MAX_ITEMS = 5000, PORTAL_MAX_BYTES = 5_000_000, PORTAL_JOIN_PER_IP = 5, PORTAL_UPLOADS_PER_DAY = 6;
+let PT_READY = null;
+async function portalTables(env) {
+  if (PT_READY === env.DB) return; PT_READY = env.DB;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS stores (id TEXT PRIMARY KEY, slug TEXT UNIQUE, name TEXT NOT NULL, host TEXT NOT NULL, site TEXT NOT NULL, email TEXT NOT NULL, cat TEXT, country TEXT, token TEXT NOT NULL, keyhash TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'pending\', kind TEXT, feed TEXT, report TEXT, items INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS store_items (sid TEXT NOT NULL, sku TEXT NOT NULL, name TEXT NOT NULL, nm TEXT NOT NULL, price REAL NOT NULL, url TEXT NOT NULL, stock TEXT, ship REAL, deal TEXT, t INTEGER NOT NULL, PRIMARY KEY (sid, sku))'),
+  ]);
+}
+const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+// A public https web site only: no IP addresses, no local or internal names, a normal domain.
+function publicSite(u) {
+  let x; try { x = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u); } catch { return null; }
+  const h = x.hostname.toLowerCase().replace(/\.$/, '');
+  if (x.protocol !== 'https:' || x.port || x.username || x.password) return null;
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h) || /^\d+(\.\d+){3}$/.test(h) || /(^|\.)(localhost|local|internal|lan|home|corp|intranet|test|example|invalid)$/.test(h)) return null;
+  if (h.length > 100) return null;
+  return { origin: 'https://' + h, host: h.replace(/^www\./, '') };
+}
+const sameSite = (url, host) => { try { const u = new URL(url); const h = u.hostname.toLowerCase().replace(/^www\./, ''); return u.protocol === 'https:' && (h === host || h.endsWith('.' + host)); } catch { return false; } };
+async function limitedText(url, maxBytes, ms) {
+  const r = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(ms || 8000) });
+  if (!r.ok) throw new Error('http ' + r.status);
+  // A redirect to an internal or other address is refused too.
+  if (!publicSite(r.url || url)) throw new Error('redirect');
+  const reader = r.body.getReader(); const parts = []; let size = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > maxBytes) { try { reader.cancel(); } catch {} throw new Error('too big'); } parts.push(value); }
+  const all = new Uint8Array(size); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return { text: new TextDecoder().decode(all), type: r.headers.get('content-type') || '', url: r.url || url };
+}
+const normName = (t) => String(t || '').toLowerCase().replace(/[םןץףך]/g, c => FINALS[c]).replace(/["״'׳]/g, '').replace(/[^0-9a-z֐-׿Ѐ-ӿ؀-ۿ]+/g, ' ').trim();
+// One product row from any source, checked and cleaned. Returns [row] or [null, reason].
+function portalRow(r, host) {
+  const name = clean(r.name || r.title, 160), price = toNum(r.price || r.sale_price), url = String(r.url || r.link || '').trim();
+  if (!name) return [null, 'no name'];
+  if (!(price > 0 && price < 500000)) return [null, 'bad price'];
+  if (!sameSite(url, host)) return [null, 'link not on your site'];
+  const sku = clean(r.sku || r.id || r.barcode || r.gtin || url, 80);
+  const stock = /out|אזל|לא במלאי|false|0/i.test(String(r.stock ?? r.availability ?? '')) ? 'out' : 'in';
+  const ship = r.ship === '' || r.ship == null ? null : toNum(r.ship) >= 0 ? toNum(r.ship) : null;
+  const sale = toNum(r.sale_price), reg = toNum(r.regular_price || r.price);
+  const deal = clean(r.deal, 60) || (sale && reg && sale < reg ? 'מבצע' : '');
+  return [{ sku, name, nm: normName(name + ' ' + (r.brand || '') + ' ' + (r.model || '') + ' ' + (r.barcode || r.gtin || '')), price: sale && sale < price ? sale : price, url, stock, ship, deal }];
+}
+// Google Merchant style XML (<item> with title, price, link) or a simple <product> list. Parsed by hand, no entities expanded.
+function parseXmlFeed(x) {
+  const rows = [], get = (blk, tags) => { for (const t of tags) { const m = blk.match(new RegExp('<' + t + '(?:\\s[^>]*)?>\\s*(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?\\s*</' + t + '>', 'i')); if (m) return unent(m[1]); } return ''; };
+  for (const m of x.matchAll(/<(item|entry|product|offer)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+    const b = m[2];
+    rows.push({ name: get(b, ['g:title', 'title', 'name']), price: get(b, ['g:price', 'price']), sale_price: get(b, ['g:sale_price', 'sale_price']), url: get(b, ['g:link', 'link', 'url']), sku: get(b, ['g:id', 'id', 'sku']), gtin: get(b, ['g:gtin', 'gtin', 'barcode']), brand: get(b, ['g:brand', 'brand', 'vendor']), model: get(b, ['g:mpn', 'mpn', 'model']), availability: get(b, ['g:availability', 'availability', 'stock']), ship: get(b, ['shipping_price', 'g:shipping_price']) });
+    if (rows.length > PORTAL_MAX_ITEMS) break;
+  }
+  return rows;
+}
+function parseCsv(t) {
+  const lines = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
+    if (c === '"') q = true; else if (c === ',' || c === ';' || c === '\t') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); lines.push(row); row = []; cell = ''; if (lines.length > PORTAL_MAX_ITEMS + 1) break; } else if (c !== '\r') cell += c; }
+  if (cell || row.length) { row.push(cell); lines.push(row); }
+  if (lines.length < 2) return [];
+  const head = lines[0].map(h => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex(h => names.some(n => h === n || h.includes(n)));
+  const ix = { name: col('name', 'title', 'שם', 'מוצר'), price: col('price', 'מחיר'), url: col('url', 'link', 'קישור'), sku: col('sku', 'id', 'מקט', 'מק"ט'), barcode: col('barcode', 'gtin', 'ean', 'ברקוד'), stock: col('stock', 'availability', 'מלאי'), ship: col('ship', 'משלוח'), deal: col('deal', 'sale', 'מבצע') };
+  return lines.slice(1).map(l => Object.fromEntries(Object.entries(ix).map(([k, i]) => [k, i >= 0 ? (l[i] || '').trim() : ''])));
+}
+// The store's own platform, after it proved it owns the site: WooCommerce's public product list, or Shopify's.
+async function platformRows(kind, origin) {
+  const rows = [];
+  if (kind === 'woo') {
+    for (let page = 1; page <= 50 && rows.length < PORTAL_MAX_ITEMS; page++) {
+      const r = await limitedText(origin + '/wp-json/wc/store/v1/products?per_page=100&page=' + page, 3_000_000, 10000).catch(() => null);
+      let l = null; try { l = r && JSON.parse(r.text); } catch {}
+      if (!Array.isArray(l) || !l.length) break;
+      for (const x of l) { const pr = x.prices || {}, mu = Number(pr.currency_minor_unit) || 0; rows.push({ name: unHtml(x.name), price: Number(pr.price) / Math.pow(10, mu), regular_price: Number(pr.regular_price) / Math.pow(10, mu), sale_price: pr.sale_price && pr.sale_price !== pr.price ? '' : '', url: x.permalink, sku: x.sku || x.id, stock: x.is_in_stock === false ? 'out' : 'in' }); }
+    }
+  } else if (kind === 'shopify') {
+    for (let page = 1; page <= 20 && rows.length < PORTAL_MAX_ITEMS; page++) {
+      const r = await limitedText(origin + '/products.json?limit=250&page=' + page, 4_000_000, 10000).catch(() => null);
+      let j = null; try { j = r && JSON.parse(r.text); } catch {}
+      const l = j && Array.isArray(j.products) ? j.products : [];
+      if (!l.length) break;
+      for (const p of l) { const v = (p.variants || [])[0] || {}; rows.push({ name: p.title, price: v.price, regular_price: v.compare_at_price || v.price, url: origin + '/products/' + p.handle, sku: v.sku || v.id || p.id, barcode: v.barcode, brand: p.vendor, stock: v.available === false ? 'out' : 'in' }); }
+    }
+  }
+  return rows;
+}
+// A sample of prices compared with the store's own pages (when the page lets us read it).
+async function priceSample(items, env) {
+  const pick = [...items].sort(() => Math.random() - 0.5).slice(0, 5);
+  let read = 0, same = 0;
+  await Promise.all(pick.map(async it => {
+    try { const r = await limitedText(it.url, 1_500_000, 8000); const p = readPagePrice(r.text); const pr = (p.structured[0] || p.visible[0] || 0); if (pr > 0) { read++; if (Math.abs(pr - it.price) <= Math.max(1, it.price * 0.02)) same++; } } catch {}
+  }));
+  return { checked: pick.length, read, same };
+}
+async function storeAuth(env, b) {
+  const id = clean(b.id, 20), key = String(b.key || '');
+  if (!id || key.length < 20) return null;
+  const s = await env.DB.prepare('SELECT * FROM stores WHERE id = ?').bind(id).first();
+  if (!s || !sameText(s.keyhash, await sha(key))) return null;
+  return s;
+}
+async function saveItems(env, s, rows, kind, feed) {
+  const items = [], why = {};
+  const seen = new Set();
+  for (const r of rows.slice(0, PORTAL_MAX_ITEMS)) { const [it, reason] = portalRow(r, s.host); if (!it) { why[reason] = (why[reason] || 0) + 1; continue; } if (seen.has(it.sku)) { why['duplicate'] = (why['duplicate'] || 0) + 1; continue; } seen.add(it.sku); items.push(it); }
+  const sample = items.length ? await priceSample(items, env) : { checked: 0, read: 0, same: 0 };
+  const t = Date.now();
+  await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(s.id).run();
+  for (let i = 0; i < items.length; i += 40) {
+    const part = items.slice(i, i + 40);
+    await env.DB.prepare('INSERT INTO store_items (sid, sku, name, nm, price, url, stock, ship, deal, t) VALUES ' + part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', '))
+      .bind(...part.flatMap(it => [s.id, it.sku, it.name, it.nm, it.price, it.url, it.stock, it.ship, it.deal, t])).run();
+  }
+  const report = { ok: items.length, dropped: why, sample, at: t, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
+  await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ? WHERE id = ?').bind(kind, feed || null, JSON.stringify(report), items.length, t, s.id).run();
+  return report;
+}
+async function chipiStore(env, request, origin) {
+  if (!env.DB) return json({ error: 'db' }, 503, origin);
+  const len = Number(request.headers.get('content-length') || 0);
+  if (len > PORTAL_MAX_BYTES) return json({ error: 'too big' }, 413, origin);
+  let b = {}; try { b = JSON.parse((await request.text()).slice(0, PORTAL_MAX_BYTES)); } catch { return json({ error: 'bad request' }, 400, origin); }
+  await portalTables(env); await ensureUsage(env.DB);
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown', d = today();
+  if (b.action === 'join') {
+    if ((await usageN(env, d, 'sj:' + ip)) >= PORTAL_JOIN_PER_IP) return json({ error: 'too many', why: 'limit per day' }, 429, origin);
+    const site = publicSite(String(b.site || '')), name = clean(b.name, 60), email = clean(b.email, 100);
+    if (!site) return json({ error: 'site', why: 'a public https web address is needed' }, 400, origin);
+    if (!name || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return json({ error: 'details' }, 400, origin);
+    const was = await env.DB.prepare("SELECT id FROM stores WHERE host = ? AND status IN ('pending','live')").bind(site.host).first();
+    if (was) return json({ error: 'exists', why: 'this site already asked to join; use its management key' }, 409, origin);
+    await bump(env, d, 'sj:' + ip, 1);
+    const id = rnd(10), key = rnd(28), token = 'chipi-verify-' + rnd(16);
+    let slug = site.host.replace(/\.(co\.il|org\.il|com|net|co|il|shop|store)$/, '').replace(/[^a-z0-9]+/g, '-').slice(0, 40) || id;
+    if (await env.DB.prepare('SELECT 1 FROM stores WHERE slug = ?').bind(slug).first()) slug = slug + '-' + rnd(4);
+    await env.DB.prepare('INSERT INTO stores (id, slug, name, host, site, email, cat, country, token, keyhash, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, slug, name, site.host, site.origin, email, clean(b.cat, 30), clean(b.country, 2) || 'IL', token, await sha(key), Date.now()).run();
+    return json({ ok: true, id, key, token, file: site.origin + '/chipi-verify.txt', meta: '<meta name="chipi-verify" content="' + token + '">' }, 200, origin);
+  }
+  const s = await storeAuth(env, b);
+  if (!s) { await bump(env, d, 'sbad:' + ip, 1); return json({ error: 'not allowed' }, 401, origin); }
+  if (b.action === 'verify') {
+    let ok = false;
+    try { const r = await limitedText(s.site + '/chipi-verify.txt', 4096, 6000); ok = r.text.includes(s.token); } catch {}
+    if (!ok) { try { const r = await limitedText(s.site + '/', 600_000, 8000); ok = new RegExp('<meta[^>]+name=["\']chipi-verify["\'][^>]+content=["\']' + s.token + '["\']', 'i').test(r.text) || new RegExp('content=["\']' + s.token + '["\'][^>]+name=["\']chipi-verify', 'i').test(r.text); } catch {} }
+    if (ok) await env.DB.prepare('UPDATE stores SET verified = 1 WHERE id = ?').bind(s.id).run();
+    return json({ ok, verified: ok }, 200, origin);
+  }
+  if (b.action === 'status') {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+    const clicks = ((await env.DB.prepare("SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?").bind('go:' + s.id, since).first()) || {}).c || 0;
+    return json({ name: s.name, site: s.site, slug: s.slug, verified: !!s.verified, status: s.status, kind: s.kind, items: s.items, report: s.report ? JSON.parse(s.report) : null, clicks30: clicks, token: s.token }, 200, origin);
+  }
+  if (b.action === 'upload' || b.action === 'connect') {
+    if (!s.verified) return json({ error: 'verify first' }, 403, origin);
+    if ((await usageN(env, d, 'sup:' + s.id)) >= PORTAL_UPLOADS_PER_DAY) return json({ error: 'too many', why: 'uploads per day' }, 429, origin);
+    await bump(env, d, 'sup:' + s.id, 1);
+    let rows = [], kind = '', feed = '';
+    try {
+      if (b.action === 'upload' && Array.isArray(b.rows)) { rows = b.rows.slice(0, PORTAL_MAX_ITEMS).map(r => (r && typeof r === 'object') ? r : {}); kind = b.kind === 'manual' ? 'manual' : 'file'; }
+      else if (b.action === 'upload' && typeof b.csv === 'string') { rows = parseCsv(b.csv); kind = 'file'; }
+      else if (b.action === 'upload' && typeof b.xml === 'string') { rows = parseXmlFeed(b.xml); kind = 'file'; }
+      else if (b.action === 'connect' && b.via === 'feed') {
+        const f = String(b.feed || ''); if (!publicSite(f) || !/^https:\/\//i.test(f)) return json({ error: 'feed', why: 'a public https address' }, 400, origin);
+        const r = await limitedText(f, PORTAL_MAX_BYTES, 15000);
+        rows = /<(item|product|entry)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); kind = 'feed'; feed = f;
+      } else if (b.action === 'connect' && (b.via === 'woo' || b.via === 'shopify')) { rows = await platformRows(b.via, s.site); kind = b.via; }
+      else return json({ error: 'what' }, 400, origin);
+    } catch (e) { return json({ error: 'read', why: String(e && e.message || e).slice(0, 60) }, 400, origin); }
+    const report = await saveItems(env, s, rows, kind, feed);
+    return json({ ok: true, report }, 200, origin);
+  }
+  return json({ error: 'what' }, 400, origin);
+}
+// Daily: approved stores with a feed or a platform connection are read again, one store per run, when a day has passed.
+async function portalSync(env) {
+  await portalTables(env);
+  const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5).first();
+  if (!s) return;
+  let rows = [];
+  try { if (s.kind === 'feed') { const r = await limitedText(s.feed, PORTAL_MAX_BYTES, 15000); rows = /<(item|product|entry)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); } else rows = await platformRows(s.kind, s.site); } catch { rows = []; }
+  if (rows.length) await saveItems(env, s, rows, s.kind, s.feed);
+  else await env.DB.prepare('UPDATE stores SET updated = ? WHERE id = ?').bind(Date.now(), s.id).run();
+}
+// In a price check: products from approved stores' catalogs, same model and same kind of product only.
+async function portalSearch(env, q, he) {
+  try {
+    await portalTables(env);
+    const words = [...new Set(normName(q).split(' ').filter(w => w.length >= 3 || /\d/.test(w)))].slice(0, 3);
+    if (!words.length) return [];
+    const r = await env.DB.prepare("SELECT i.*, s.name sname, s.host FROM store_items i JOIN stores s ON s.id = i.sid WHERE s.status = 'live' AND " + words.map(() => 'i.nm LIKE ?').join(' AND ') + ' LIMIT 30').bind(...words.map(w => '%' + w + '%')).all();
+    const best = new Map();
+    for (const it of (r.results || [])) {
+      const lvl = samePro(q, he, it.name, it.name); if (!lvl) continue;
+      const vd = variantDiff(q, he, it.name), match = lvl === 'exact' && !vd ? 'exact' : 'similar';
+      const was = best.get(it.host); if (was && (was.match === 'exact' || match !== 'exact') && was.price <= it.price) continue;
+      best.set(it.host, { store: it.sname, store_en: '', host: it.host, url: it.url, sid: it.sid, price: it.price, out: it.stock === 'out', stock: it.stock || '', how: 'store-feed', page_name: clean(it.name, 120), match, diff: vd || (match === 'exact' ? '' : clean(it.name, 60)), ship: it.ship, ship_how: it.ship != null ? 'store' : '', days: '', imp: '', warranty: '', feed_at: new Date(it.t).toISOString(), deal: it.deal || '' });
+    }
+    return [...best.values()];
+  } catch { return []; }
+}
+// A click from Chipi to an approved store's product: counted per store per day (no person, no phone), then sent on.
+async function portalGo(env, url) {
+  const sid = clean(url.searchParams.get('s'), 20), to = String(url.searchParams.get('u') || '');
+  await portalTables(env);
+  const s = sid ? await env.DB.prepare("SELECT host FROM stores WHERE id = ? AND status = 'live'").bind(sid).first() : null;
+  if (!s || !sameSite(to, s.host)) return new Response('Not found', { status: 404 });
+  await ensureUsage(env.DB); await bump(env, today(), 'go:' + sid, 1);
+  return new Response(null, { status: 302, headers: { Location: to, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
+}
+const hesc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// The store's public page in Chipi: its products and deals, a QR code to it, and a link into the app.
+async function portalPage(env, slug) {
+  await portalTables(env);
+  const s = await env.DB.prepare("SELECT * FROM stores WHERE slug = ? AND status = 'live'").bind(clean(slug, 50)).first();
+  if (!s) return new Response('<!doctype html><meta charset="utf-8"><p dir="rtl">החנות לא נמצאה.</p>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  const items = ((await env.DB.prepare('SELECT name, price, url, stock, deal, t FROM store_items WHERE sid = ? ORDER BY (deal IS NULL OR deal = \'\'), t DESC LIMIT 80').bind(s.id).all()).results || []);
+  const app = 'https://live-prices.chipiapp1.workers.dev/';
+  const page = `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${hesc(s.name)} בצ׳יפי</title><meta name="description" content="המוצרים והמבצעים של ${hesc(s.name)} בצ׳יפי">
+<style>body{font:16px/1.5 system-ui,Arial;margin:0;background:#0f1f1d;color:#eaf4f2}main{max-width:720px;margin:auto;padding:18px}h1{margin:0 0 4px}a{color:#7fe3d4}.it{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #24413c}.p{font-weight:800;white-space:nowrap}.d{background:#ffd23f;color:#222;border-radius:8px;padding:0 6px;font-size:13px;margin-inline-start:6px}.mut{color:#9bbab4;font-size:14px}#qr{background:#fff;padding:10px;border-radius:12px;width:max-content;margin:12px 0}.btn{display:inline-block;background:#ffd23f;color:#222;border-radius:12px;padding:10px 16px;font-weight:800;text-decoration:none}</style></head>
+<body><main><h1>${hesc(s.name)}</h1><p class="mut"><a href="${hesc(s.site)}" rel="noopener nofollow">${hesc(s.host)}</a> · ${items.length} מוצרים · עודכן ${new Date(s.updated || s.created).toLocaleDateString('he-IL')}</p>
+<a class="btn" href="${app}">להשוות מחירים בצ׳יפי</a><div id="qr" aria-label="קוד QR לעמוד הזה"></div>
+${items.map(i => `<div class="it"><span><a href="${hesc(app + '?q=' + encodeURIComponent(i.name))}">${hesc(i.name)}</a>${i.deal ? '<span class="d">' + hesc(i.deal) + '</span>' : ''}${i.stock === 'out' ? ' <span class="mut">(אזל)</span>' : ''}</span><span class="p">${Number(i.price).toFixed(2)} ₪</span></div>`).join('')}
+<p class="mut">המחירים מהקטלוג שהחנות שלחה לצ׳יפי. לפני קנייה המחיר הקובע הוא המחיר באתר החנות. צ׳יפי לא מקבלת תשלום על מיקום בתוצאות.</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>try{new QRCode(document.getElementById('qr'),{text:location.href,width:160,height:160})}catch(e){}</script></body></html>`;
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'" } });
+}
+
 async function spendAlert(env) {
   const m = thisMonth();
   const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(m, 'spend').first();
@@ -2299,6 +2542,11 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     // The app's own files (index.html, admin page, icons).
+    if (request.method === 'GET' && env.DB) {
+      const u = new URL(request.url);
+      if (u.pathname.startsWith('/s/')) return portalPage(env, decodeURIComponent(u.pathname.slice(3)));
+      if (u.pathname === '/go') return portalGo(env, u);
+    }
     if ((request.method === 'GET' || request.method === 'HEAD') && env.ASSETS) {
       const r = await env.ASSETS.fetch(request);
       const h = new Headers(r.headers);
@@ -2335,6 +2583,7 @@ export default {
     if (path === '/assist') return chipiAssist(env, request, origin);
     if (path === '/sub') return chipiSub(env, request, origin);
     if (path === '/history') return chipiHistory(env, request, origin);
+    if (path === '/store') return chipiStore(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
     // Unknown address: nothing here. (The old photo endpoint lived here and skipped the daily budget.)
@@ -2345,6 +2594,7 @@ export default {
   // Counted by sampling (1 in 20), so watching costs almost nothing. The owner is told at 70%, before anything stops.
   async scheduled(event, env, ctx) {
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
+      try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }

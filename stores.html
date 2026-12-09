@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>צ׳יפי לחנויות – הצטרפות חינם</title>
+<meta name="description" content="חנויות מצטרפות לצ׳יפי בחינם: קטלוג, פיד או הזנה ידנית. בלי תשלום על מיקום, הסדר לפי מחיר בלבד.">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#f3f8f7;--card:#fff;--ink:#0f2421;--mut:#56706b;--line:#d5e3e0;--brand:#14a795;--acc:#ffd23f;--bad:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1a18;--card:#132724;--ink:#e8f3f1;--mut:#9bb8b2;--line:#24413c;--brand:#3fd6c2;--bad:#ff8a7a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+main{max-width:760px;margin:auto;padding:18px 16px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:26px;margin:14px 0 4px}h2{font-size:20px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}
+.mut{color:var(--mut);font-size:15px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+button,.btn{font:inherit;font-weight:800;border:0;border-radius:14px;padding:12px 18px;min-height:48px;cursor:pointer;background:var(--brand);color:#fff}
+button.sec{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 160px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}.tabs button{flex:1 1 140px;background:transparent;color:var(--ink);border:1.5px solid var(--line)}.tabs button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+code,.code{white-space:pre-wrap;direction:ltr;unicode-bidi:plaintext;display:block;background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:10px;font:14px/1.4 ui-monospace,Consolas,monospace;word-break:break-all;user-select:all}
+.ok{color:var(--brand);font-weight:800}.bad{color:var(--bad);font-weight:800}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:start}td input{padding:8px}
+.steps{counter-reset:s;padding:0;list-style:none}.steps li{counter-increment:s;margin:8px 0;padding-inline-start:38px;position:relative}.steps li::before{content:counter(s);position:absolute;inset-inline-start:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--acc);color:#222;font-weight:800;display:grid;place-items:center}
+#lang{min-height:40px;padding:6px 12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><a href="./" style="color:inherit;text-decoration:none;font-weight:800;font-size:20px">🛒 <span data-t="brand">צ׳יפי לחנויות</span></a><button id="lang" class="sec" onclick="setLang(L=='he'?'en':'he')">English</button></header>
+<h1 data-t="h1">הצטרפו לצ׳יפי בחינם</h1>
+<p class="mut" data-t="lead">צ׳יפי משווה מחירים בארבע שפות ומפנה קונים לחנויות. הצטרפות, קטלוג ועמוד חנות בחינם. אין תשלום על מיקום: התוצאות מסודרות לפי מחיר בלבד, והקנייה נעשית באתר שלכם.</p>
+
+<div class="card" id="joinCard">
+ <h2 data-t="j1">1. פרטי החנות</h2>
+ <label for="jn" data-t="name">שם החנות</label><input id="jn" maxlength="60" autocomplete="organization">
+ <label for="js" data-t="site">כתובת האתר</label><input id="js" dir="ltr" inputmode="url" placeholder="https://www.example.co.il">
+ <label for="je" data-t="email">מייל ליצירת קשר</label><input id="je" dir="ltr" type="email" autocomplete="email">
+ <div class="row">
+  <div><label for="jc" data-t="cat">תחום</label><select id="jc"></select></div>
+  <div><label for="jg" data-t="country">מדינה</label><select id="jg"><option value="IL" data-t="il">ישראל</option><option value="XX" data-t="abroad">חו״ל, שולחים לישראל</option></select></div>
+ </div>
+ <p class="mut" data-t="terms">בהצטרפות אתם מאשרים שהמחירים בקטלוג הם המחירים באתר שלכם, ושצ׳יפי רשאית להציג אותם עם קישור לאתר. אפשר לבקש הסרה בכל עת.</p>
+ <button onclick="join()" data-t="joinBtn">הצטרפות</button> <span id="jmsg" role="status" aria-live="polite"></span>
+</div>
+
+<div class="card" id="keyCard" hidden>
+ <h2 data-t="keyH">שמרו את מפתח הניהול</h2>
+ <p class="mut" data-t="keyP">זה המפתח היחיד לניהול החנות. הוא נשמר גם בדפדפן הזה. שמרו עותק במקום בטוח: לא נוכל לשחזר אותו.</p>
+ <code id="keyOut"></code>
+</div>
+
+<div class="card" id="manage" hidden>
+ <h2 data-t="j2">2. אימות שהאתר שלכם</h2>
+ <p data-t="v1">כדי שאף אחד לא יוכל לרשום חנות של מישהו אחר, שימו את הקוד הזה באתר בדרך אחת מהשתיים:</p>
+ <ol class="steps"><li><span data-t="v2">קובץ טקסט בשם</span> <b dir="ltr">chipi-verify.txt</b> <span data-t="v3">בתיקייה הראשית של האתר, שמכיל רק את הקוד:</span><code id="tok"></code></li>
+ <li><span data-t="v4">או תגית בתוך ה־head של דף הבית:</span><code id="meta"></code></li></ol>
+ <button onclick="verify()" data-t="verifyBtn">בדיקה</button> <span id="vmsg" role="status" aria-live="polite"></span>
+
+ <div id="cat" hidden>
+ <h2 style="margin-top:22px" data-t="j3">3. הקטלוג</h2>
+ <p class="mut" data-t="c0">בחרו את הדרך הנוחה לכם. כל מוצר צריך שם, מחיר בשקלים וקישור לדף המוצר באתר שלכם.</p>
+ <div class="tabs" role="group">
+  <button aria-pressed="true" data-m="file" data-t="mFile">קובץ Excel / CSV / XML</button>
+  <button aria-pressed="false" data-m="feed" data-t="mFeed">קישור לפיד</button>
+  <button aria-pressed="false" data-m="woo" data-t="mWoo">WooCommerce</button>
+  <button aria-pressed="false" data-m="shopify" data-t="mShop">Shopify</button>
+  <button aria-pressed="false" data-m="manual" data-t="mMan">הזנה ידנית</button>
+ </div>
+ <div data-p="file"><p class="mut" data-t="fP">עמודות: שם, מחיר, קישור. אפשר גם: מק״ט, ברקוד, מלאי, משלוח, מבצע. הקובץ עד 5MB ועד 5,000 מוצרים.</p><input type="file" id="ff" accept=".csv,.xml,.xlsx,.xls,text/csv,text/xml"></div>
+ <div data-p="feed" hidden><p class="mut" data-t="feedP">הקישור לפיד שאתם כבר שולחים ל־Google או לאתרי השוואה (XML או CSV). נעדכן אותו פעם ביום.</p><input id="fu" dir="ltr" placeholder="https://www.example.co.il/feed.xml"></div>
+ <div data-p="woo" hidden><p class="mut" data-t="wooP">לחנויות WooCommerce: נקרא את רשימת המוצרים הציבורית של החנות שלכם, ונעדכן פעם ביום. לא צריך להתקין כלום.</p></div>
+ <div data-p="shopify" hidden><p class="mut" data-t="shopP">לחנויות Shopify: נקרא את רשימת המוצרים הציבורית של החנות שלכם, ונעדכן פעם ביום. לא צריך להתקין כלום.</p></div>
+ <div data-p="manual" hidden><p class="mut" data-t="manP">לעסקים קטנים: מוסיפים מוצרים כאן, שורה לכל מוצר.</p>
+  <table><thead><tr><th data-t="tName">מוצר</th><th data-t="tPrice">מחיר ₪</th><th data-t="tLink">קישור</th><th data-t="tDeal">מבצע</th></tr></thead><tbody id="mt"></tbody></table>
+  <button class="sec" onclick="addRow()" data-t="addRow">+ עוד מוצר</button></div>
+ <p><button onclick="send()" id="sendBtn" data-t="send">שליחה ובדיקה</button> <span id="smsg" role="status" aria-live="polite"></span></p>
+ <div id="rep"></div>
+ </div>
+</div>
+
+<div class="card" id="statusCard" hidden>
+ <h2 data-t="stH">מצב החנות</h2><div id="st"></div>
+ <p><button class="sec" onclick="logout()" data-t="other">ניהול חנות אחרת</button></p>
+</div>
+
+<div class="card" id="loginCard">
+ <h2 data-t="haveH">כבר הצטרפתם?</h2>
+ <div class="row"><div><label for="li" data-t="idL">מספר חנות</label><input id="li" dir="ltr"></div><div><label for="lk" data-t="keyL">מפתח ניהול</label><input id="lk" dir="ltr" type="password" autocomplete="off"></div></div>
+ <p><button class="sec" onclick="login()" data-t="loginBtn">כניסה לניהול</button> <span id="lmsg" role="status"></span></p>
+</div>
+
+<p class="mut" data-t="foot">חנות מופיעה בצ׳יפי רק אחרי אימות ואישור. אנחנו בודקים מדגם של מחירים מול דפי האתר. קטלוג עם מחירים שלא תואמים לאתר לא יאושר.</p>
+</main>
+<script>
+const API=location.origin+'/store';
+const CATS=[['electronics','אלקטרוניקה ומחשבים','Electronics & computers'],['phones','סלולר','Phones'],['grocery','סופר ומזון','Grocery'],['pharm','פארם וקוסמטיקה','Pharmacy & beauty'],['fashion','אופנה ונעליים','Fashion & shoes'],['home','ריהוט ובית','Home & furniture'],['toys','צעצועים','Toys'],['tools','כלי עבודה','Tools'],['car','רכב ואביזרים','Car & accessories'],['sport','ספורט','Sport'],['pets','בעלי חיים','Pets'],['baby','תינוקות','Baby'],['jewelry','תכשיטים','Jewelry'],['other','אחר','Other']];
+const EN={brand:'Chipi for stores',h1:'Join Chipi for free',lead:'Chipi compares prices in four languages and sends shoppers to stores. Joining, your catalog and a store page are free. No one can pay for a better place: results are sorted by price only, and people buy on your site.',j1:'1. Your store',name:'Store name',site:'Website address',email:'Contact email',cat:'Category',country:'Country',il:'Israel',abroad:'Abroad, ships to Israel',terms:'By joining you confirm that the catalog prices are the prices on your site and that Chipi may show them with a link to your site. You can ask to be removed at any time.',joinBtn:'Join',keyH:'Save your management key',keyP:'This is the only key to manage your store. It is also kept in this browser. Keep a copy somewhere safe: we cannot recover it.',j2:'2. Prove the site is yours',v1:'So nobody can register someone else\'s store, put this code on your site in one of two ways:',v2:'A text file named',v3:'in the main folder of your site, containing only the code:',v4:'or a tag inside the head of your home page:',verifyBtn:'Check',j3:'3. Your catalog',c0:'Choose what suits you. Each product needs a name, a price in shekels and a link to its page on your site.',mFile:'Excel / CSV / XML file',mFeed:'Feed link',mWoo:'WooCommerce',mShop:'Shopify',mMan:'Type it in',fP:'Columns: name, price, link. Optional: SKU, barcode, stock, shipping, sale. Up to 5 MB and 5,000 products.',feedP:'The feed link you already send to Google or price comparison sites (XML or CSV). We read it once a day.',wooP:'For WooCommerce stores: we read your store\'s public product list once a day. Nothing to install.',shopP:'For Shopify stores: we read your store\'s public product list once a day. Nothing to install.',manP:'For small businesses: add products here, one row each.',tName:'Product',tPrice:'Price ₪',tLink:'Link',tDeal:'Sale',addRow:'+ Another product',send:'Send and check',stH:'Store status',other:'Manage another store',haveH:'Already joined?',idL:'Store number',keyL:'Management key',loginBtn:'Open management',foot:'A store appears in Chipi only after verification and approval. We check a sample of prices against your site. A catalog whose prices do not match the site is not approved.'};
+let L=localStorage.getItem('chipi_store_lang')||'he',HE={},M='file',S=null;
+document.querySelectorAll('[data-t]').forEach(e=>HE[e.dataset.t]=e.textContent);
+function T(k){return L=='en'?(EN[k]||HE[k]):HE[k]}
+function setLang(l){L=l;localStorage.setItem('chipi_store_lang',l);document.documentElement.lang=l;document.documentElement.dir=l=='he'?'rtl':'ltr';document.querySelectorAll('[data-t]').forEach(e=>e.textContent=T(e.dataset.t));$('lang').textContent=l=='he'?'English':'עברית';$('jc').innerHTML=CATS.map(c=>'<option value="'+c[0]+'">'+(l=='he'?c[1]:c[2])+'</option>').join('');if(S)drawStatus()}
+const $=id=>document.getElementById(id);
+const say=(id,t,bad)=>{const e=$(id);e.textContent=t;e.className=bad?'bad':'ok'};
+const msg=(he,en)=>L=='he'?he:en;
+async function api(b){const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}j._s=r.status;return j}
+function creds(){try{return JSON.parse(localStorage.getItem('chipi_store')||'null')}catch(e){return null}}
+async function join(){const b={action:'join',name:$('jn').value.trim(),site:$('js').value.trim(),email:$('je').value.trim(),cat:$('jc').value,country:$('jg').value};
+ const j=await api(b);if(!j.ok){say('jmsg',j.error=='site'?msg('צריך כתובת אתר ציבורית שמתחילה ב־https','A public https web address is needed'):j.error=='exists'?msg('האתר הזה כבר נרשם. היכנסו עם מפתח הניהול.','This site already joined. Use its management key.'):j._s==429?msg('יותר מדי בקשות היום. נסו מחר.','Too many requests today. Try tomorrow.'):msg('בדקו את השם והמייל','Check the name and email'),1);return}
+ localStorage.setItem('chipi_store',JSON.stringify({id:j.id,key:j.key}));$('keyOut').textContent=msg('מספר חנות: ','Store number: ')+j.id+'\n'+msg('מפתח: ','Key: ')+j.key;$('keyCard').hidden=false;show(j.token)}
+function show(token){$('joinCard').hidden=true;$('loginCard').hidden=true;$('manage').hidden=false;$('tok').textContent=token;$('meta').textContent='<meta name="chipi-verify" content="'+token+'">';refresh()}
+async function refresh(){const c=creds();if(!c)return;const j=await api({action:'status',id:c.id,key:c.key});if(j._s!=200){logout();return}S=j;$('tok').textContent=j.token;$('meta').textContent='<meta name="chipi-verify" content="'+j.token+'">';$('cat').hidden=!j.verified;if(j.verified)say('vmsg',msg('✓ הבעלות על האתר אומתה','✓ Ownership verified'));drawStatus()}
+function drawStatus(){if(!S)return;$('statusCard').hidden=false;const R=S.report||{},sm=R.sample||{};const st={pending:msg('ממתינה לאישור','Waiting for approval'),live:msg('מופיעה בצ׳יפי','Live in Chipi'),rejected:msg('לא אושרה','Not approved'),paused:msg('מושהית','Paused')}[S.status]||S.status;
+ $('st').innerHTML='<p><b>'+esc(S.name)+'</b> · '+esc(st)+'</p><p>'+msg('מוצרים תקינים בקטלוג: ','Valid products: ')+(S.items||0)+(sm.read?'<br>'+msg('מחירים שבדקנו באתר: ','Prices we checked on your site: ')+sm.same+' / '+sm.read+msg(' תואמים',' match'):'')+(R.warn?'<br><span class="bad">'+msg('המחירים באתר שונים מהקטלוג. עדכנו את הקטלוג.','Prices on the site differ from the catalog. Please update it.')+'</span>':'')+'</p>'+(S.status=='live'?'<p>'+msg('כניסות מצ׳יפי לאתר שלכם ב־30 יום: ','Visits from Chipi to your site, last 30 days: ')+(S.clicks30||0)+'</p><p>'+msg('העמוד שלכם בצ׳יפי (עם קוד QR להדפסה): ','Your page in Chipi (with a QR code to print): ')+'<a href="/s/'+encodeURIComponent(S.slug)+'" target="_blank" rel="noopener">'+location.origin+'/s/'+esc(S.slug)+'</a></p>':'')}
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+async function verify(){const c=creds();const j=await api({action:'verify',id:c.id,key:c.key});if(j.verified){say('vmsg',msg('✓ הבעלות על האתר אומתה','✓ Ownership verified'));refresh()}else say('vmsg',msg('לא מצאנו את הקוד באתר. בדקו שהקובץ או התגית במקום, ונסו שוב.','We did not find the code on your site. Check the file or tag and try again.'),1)}
+function login(){const id=$('li').value.trim(),key=$('lk').value.trim();if(!id||key.length<20){say('lmsg',msg('חסר מספר חנות או מפתח','Store number or key missing'),1);return}localStorage.setItem('chipi_store',JSON.stringify({id,key}));$('joinCard').hidden=true;$('loginCard').hidden=true;$('manage').hidden=false;refresh()}
+function logout(){localStorage.removeItem('chipi_store');location.reload()}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{M=b.dataset.m;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==M)});
+function addRow(){const tr=document.createElement('tr');tr.innerHTML='<td><input aria-label="name" maxlength="160"></td><td><input aria-label="price" inputmode="decimal" style="max-width:110px"></td><td><input aria-label="link" dir="ltr"></td><td><input aria-label="sale" maxlength="60" style="max-width:120px"></td>';$('mt').appendChild(tr)}
+for(let i=0;i<3;i++)addRow();
+function loadXlsx(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+const KEYS={name:['name','title','שם','מוצר','שם מוצר'],price:['price','מחיר'],url:['url','link','קישור'],sku:['sku','id','מקט','מק"ט'],barcode:['barcode','gtin','ean','ברקוד'],stock:['stock','availability','מלאי'],ship:['ship','shipping','משלוח'],deal:['deal','sale','מבצע']};
+function mapRow(o){const r={};const ks=Object.keys(o);for(const [k,al] of Object.entries(KEYS)){const f=ks.find(x=>al.some(a=>String(x).trim().toLowerCase()===a||String(x).trim().toLowerCase().includes(a)));if(f!=null)r[k]=String(o[f]??'').trim()}return r}
+async function send(){const c=creds();if(!c)return;$('sendBtn').disabled=true;say('smsg',msg('בודק… זה יכול לקחת עד דקה','Checking… this can take up to a minute'));let j;
+ try{
+ if(M=='file'){const f=$('ff').files[0];if(!f){say('smsg',msg('בחרו קובץ','Choose a file'),1);return}if(f.size>5e6){say('smsg',msg('הקובץ גדול מ־5MB','The file is over 5 MB'),1);return}
+  if(/\.xlsx?$/i.test(f.name)){await loadXlsx();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}).slice(0,5000).map(mapRow);j=await api({action:'upload',id:c.id,key:c.key,kind:'file',rows})}
+  else{const t=await f.text();j=await api(/\.xml$/i.test(f.name)||/^\s*</.test(t)?{action:'upload',id:c.id,key:c.key,xml:t}:{action:'upload',id:c.id,key:c.key,csv:t})}}
+ else if(M=='feed')j=await api({action:'connect',via:'feed',feed:$('fu').value.trim(),id:c.id,key:c.key});
+ else if(M=='woo'||M=='shopify')j=await api({action:'connect',via:M,id:c.id,key:c.key});
+ else{const rows=[...$('mt').querySelectorAll('tr')].map(tr=>{const v=[...tr.querySelectorAll('input')].map(i=>i.value.trim());return{name:v[0],price:v[1],url:v[2],deal:v[3]}}).filter(r=>r.name);j=await api({action:'upload',kind:'manual',id:c.id,key:c.key,rows})}
+ }catch(e){j={error:'read'}}finally{$('sendBtn').disabled=false}
+ if(!j.ok){say('smsg',j._s==429?msg('הגעתם למספר העדכונים להיום. נסו מחר.','Too many updates today. Try tomorrow.'):msg('לא הצלחנו לקרוא את הקטלוג. בדקו את הקובץ או הקישור.','We could not read the catalog. Check the file or link.'),1);return}
+ const R=j.report;const dr=Object.entries(R.dropped||{});say('smsg',msg('✓ התקבל','✓ Received'));
+ const why={'no name':msg('בלי שם','no name'),'bad price':msg('מחיר לא תקין','bad price'),'link not on your site':msg('קישור לא באתר שלכם','link not on your site'),'duplicate':msg('כפול','duplicate')};
+ $('rep').innerHTML='<p><b>'+R.ok+'</b> '+msg('מוצרים תקינים','valid products')+(dr.length?' · '+msg('לא נכנסו: ','left out: ')+dr.map(([k,v])=>v+' '+esc(why[k]||k)).join(', '):'')+'</p>'+(R.sample&&R.sample.read?'<p>'+msg('בדקנו ','We checked ')+R.sample.read+msg(' מחירים באתר: ',' prices on your site: ')+R.sample.same+msg(' תואמים.',' match.')+'</p>':'')+(R.warn?'<p class="bad">'+msg('המחירים באתר שונים מהקטלוג. הקטלוג לא יאושר כך.','Prices on the site differ from the catalog. It will not be approved like this.')+'</p>':'')+'<p class="mut">'+msg('אחרי בדיקה ואישור החנות תופיע בצ׳יפי.','After review and approval your store will appear in Chipi.')+'</p>';refresh()}
+setLang(L);if(creds()){$('joinCard').hidden=true;$('loginCard').hidden=true;$('manage').hidden=false;refresh()}
+</script>
+</body>
+</html>
