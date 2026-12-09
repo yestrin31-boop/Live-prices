@@ -988,6 +988,49 @@ async function robotsOk(env, url) {
   return hit(rules.a) >= hit(rules.d);
 }
 
+
+// ---------- Model-code index from store sitemaps (built daily, data branch sm/) ----------
+// A search with a model code ("Sony WH-1000XM5") finds that model's pages in stores that publish sitemaps and allow us.
+// The price is then read from the page itself, like any other page; a store that blocks us gives no price and is not counted.
+const SM_SHARDS = 512;
+function fnv32(s) { let h = 0x811c9dc5; for (const b of new TextEncoder().encode(s)) h = Math.imul(h ^ b, 0x01000193) >>> 0; return h; }
+function modelCodes(name) {
+  let t = String(name || '').toLowerCase().replace(/(?<![a-z0-9])([a-z]+)[\s\-_/]+(?=\d)/g, '$1').replace(/([a-z0-9])[-_./](?=[a-z0-9])/g, '$1');
+  const out = new Set();
+  for (const m of t.matchAll(/(?<![a-z0-9])([a-z]*\d+[a-z0-9]*|[a-z]+\d[a-z0-9]*)(?![a-z0-9])/g)) {
+    const c = m[1];
+    if (c.length >= 3 && /[a-z]/.test(c) && /\d/.test(c) && !/^\d+(gb|tb|mb|ml|mm|cm|kg|w|v|mah|hz|inch|l|g)$/.test(c)) out.add(c);
+  }
+  return [...out];
+}
+async function smLookup(env, q) {
+  const cs = modelCodes(q).slice(0, 3);
+  if (!cs.length) return [];
+  const base = DATA_GEO.replace(/geo\/$/, '') + 'sm/';
+  const found = new Map();
+  // The best page per store: most words in common with the search; an accessory (case, cover, strap) only if the search asks for one.
+  const ACC = /(נרתיק|כיסוי|מגן|רצועה|מעמד|כבל|מטען|ספוגים|כריות|סוללה ל|case|cover|strap|protector|cable|charger|pads|stand|mount)/i;
+  const qw = new Set(String(q).toLowerCase().split(/[^0-9a-z\u0590-\u05ff]+/).filter(w => w.length > 1));
+  const score = (name) => String(name).toLowerCase().split(/[^0-9a-z\u0590-\u05ff]+/).filter(w => qw.has(w)).length - (ACC.test(name) && !ACC.test(q) ? 100 : 0);
+  await Promise.all(cs.map(async c => {
+    try {
+      const r = await fetch(base + (fnv32(c) % SM_SHARDS) + '.json', { cf: { cacheTtl: 3600, cacheEverything: true }, signal: AbortSignal.timeout(4000) });
+      if (!r.ok) return;
+      const j = await r.json();
+      for (const [base, path, name] of (j[c] || [])) { let host = ''; try { host = new URL(base).hostname.replace(/^www\./, ''); } catch { continue; } const sc = score(name); if (sc < 0) continue; const was = found.get(host); if (!was || sc > was.sc) found.set(host, { host, url: base + path, name, sc }); }
+    } catch {}
+  }));
+  return [...found.values()].slice(0, 6);
+}
+// Read the price on those pages (free). Only the same model counts: every model code of the search must be in the page's name.
+async function smCheck(env, q, he) {
+  const list = await smLookup(env, q).catch(() => []);
+  if (!list.length) return [];
+  const want = modelCodes(q);
+  const res = await Promise.all(list.map(o => Promise.race([checkPage({ store: o.host, store_en: '', url: o.url, host: o.host, match: 'exact', diff: '' }, q, he, env).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))])));
+  return res.filter(o => o && o.status === 'verified' && o.price > 0).filter(o => { const have = new Set(modelCodes((o.page_name || '') + ' ' + o.url)); return want.every(c => have.has(c)); })
+    .map(o => ({ o, lvl: samePro(q, he, o.page_name || '', o.page_name || '') })).filter(x => x.lvl).filter(({ o }) => { const hw = (String(q).match(/[\u05d0-\u05ea]{3,}/g) || []); return !hw.length || hw.some(w => String(o.page_name || '').includes(w)); }).map(({ o, lvl }) => { const vd = variantDiff(q, he, o.page_name || ''); return { store: fixStoreName(o.store, o.host), store_en: '', host: o.host, url: o.url, price: o.price, out: !!o.out, stock: o.stock || '', how: 'sitemap', page_name: clean(o.page_name, 120), match: vd || lvl !== 'exact' ? 'similar' : 'exact', diff: vd || '', ship: o.ship, ship_how: o.ship_how || '', days: o.days || '', imp: o.imp || '', warranty: o.warranty || '' }; });
+}
 async function checkPage(o, q, he, env) {
   const res = { ...o, status: 'blocked' };
   try {
@@ -1227,7 +1270,9 @@ async function chipiLive(env, request, origin, ctx) {
   const qen = clean(b.qen, 160) || query;
   const T0 = Date.now();
   // First the stores with an open product search (free). Three exact matches or more answer without AI.
-  const direct = b.style === true || test ? [] : await directSearch(env, query, he).catch(() => []);
+  const [direct, smv] = b.style === true || test ? [[], []] : await Promise.all([directSearch(env, query, he).catch(() => []), smCheck(env, query, he).catch(() => [])]);
+  for (const x of smv) if (!direct.some(d => d.host === x.host)) direct.push(x);
+  if (direct.rest) direct.rest = direct.rest.then(a => a.concat(smv.filter(x => !a.some(d => d.host === x.host))));
   if (direct.filter(d => d.match === 'exact').length >= 3) {
     dropOdd(direct);
     const result = { q: query, verified: direct, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: DIRECT_STORES.length, direct: true, left };
