@@ -750,6 +750,39 @@ const FLAG_KINDS = /^(price|link|other_product|no_stock|outdated|other)$/;
 // Contact details are optional, used only to answer, and erased a year after the notice is closed.
 const NOTICE_KINDS = /^(rights|takedown|price|outdated|other)$/;
 async function noticeTable(env) { await env.DB.prepare("CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, url TEXT, text TEXT NOT NULL, contact TEXT, lang TEXT, status TEXT NOT NULL DEFAULT 'new', note TEXT, device TEXT, t INTEGER NOT NULL, done_t INTEGER)").run(); }
+/* ===== My car: the Ministry of Transport's open vehicle registry (data.gov.il), looked up by plate =====
+   Official public data: make, model, year, fuel, tyre sizes, licence (test) validity. The plate is not stored on the server;
+   answers are cached for a day by a hash of the plate. 20 lookups a day per phone, 3,000 a day in all. */
+const CAR_RES = '053cea08-09bc-40ec-8f7a-156f0677aff3';
+async function carLookup(env, request, origin) {
+  if (request.method !== 'POST') return json({ error: 'post only' }, 405, origin);
+  let b; try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const plate = String(b.plate || '').replace(/\D/g, '');
+  if (!/^\d{5,8}$/.test(plate)) return json({ error: 'plate' }, 400, origin);
+  // free source: only its own switch stops it (the 'all paid features' switch does not)
+  await isOff(env, 'src_cars'); if (FLAGS && FLAGS['off:src_cars'] === '1') return json({ error: 'off' }, 503, origin);
+  const device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : (request.headers.get('cf-connecting-ip') || 'x');
+  const d = today(); await ensureUsage(env.DB);
+  if (await usageN(env, d, 'car:' + device) >= 20) return json({ error: 'too many' }, 429, origin);
+  if (await usageN(env, d, 'car:all') >= 3000) return json({ error: 'busy' }, 429, origin);
+  const key = 'car:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('chipi-car|' + plate)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+  const hit = await memGet(env, key, 864e5).catch(() => null);
+  if (hit) return json(hit, 200, origin);
+  await bump(env, d, 'car:' + device, 1); await bump(env, d, 'car:all', 1);
+  let rec = null;
+  try {
+    const r = await fetch('https://data.gov.il/api/3/action/datastore_search?resource_id=' + CAR_RES + '&filters=' + encodeURIComponent(JSON.stringify({ mispar_rechev: +plate })) + '&limit=1', { headers: { 'user-agent': 'Chipi/1.0 (price comparison; contact via app)' }, signal: AbortSignal.timeout(8000) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || !j.success) return json({ error: 'source', status: r.status }, 502, origin);
+    rec = ((j.result && j.result.records) || [])[0] || null;
+  } catch { return json({ error: 'source' }, 502, origin); }
+  const f = (k) => rec && rec[k] != null ? String(rec[k]).trim() : '';
+  const out = rec ? { found: true, make: f('tozeret_nm'), model: f('kinuy_mishari') || f('degem_nm'), year: f('shnat_yitzur'), fuel: f('sug_delek_nm'), color: f('tzeva_rechev'), trim: f('ramat_gimur'),
+    tyre_front: f('zmig_kidmi'), tyre_rear: f('zmig_ahori') || f('zmig_achori'), test_last: f('mivchan_acharon_dt').slice(0, 10), licence_until: f('tokef_dt').slice(0, 10), ownership: f('baalut'),
+    source: 'data.gov.il · משרד התחבורה', at: new Date().toISOString().slice(0, 10) } : { found: false, source: 'data.gov.il · משרד התחבורה' };
+  await memPut(env, key, out).catch(() => {});
+  return json(out, 200, origin);
+}
 async function addNotice(env, request, origin) {
   if (request.method !== 'POST') return json({ error: 'post only' }, 405, origin);
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
@@ -2183,7 +2216,7 @@ async function chipiAdmin(env, request, origin) {
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
-  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores))$/.test(String(b.feature || ''))) {
+  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     FLAGS = null;
   }
@@ -3678,6 +3711,7 @@ export default {
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
     // Notices (rights, takedown, wrong or old information) must reach the owner even when the AI key is missing.
     if (new URL(request.url).pathname === '/notice') return addNotice(env, request, origin);
+    if (new URL(request.url).pathname === '/car') return carLookup(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     sampleReq(env);

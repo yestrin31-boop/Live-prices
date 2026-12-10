@@ -39,6 +39,9 @@ globalThis.fetch = async (url, init) => {
     return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn',
       usage: { input_tokens: body.tools ? (big ? 190000 : AI.inTok) : 2000, output_tokens: body.tools ? AI.outTok : 300, server_tool_use: { web_search_requests: body.tools ? Math.min(AI.ws, body.tools[0].max_uses) : 0 } } }), { status: 200 });
   }
+  if (url.startsWith('https://data.gov.il/api/3/action/datastore_search')) { globalThis.CAR_GETS = (globalThis.CAR_GETS || 0) + 1;
+    const plate = JSON.parse(new URL(url).searchParams.get('filters')).mispar_rechev;
+    return new Response(JSON.stringify({ success: true, result: { records: plate === 1234567 ? [{ mispar_rechev: 1234567, tozeret_nm: 'טויוטה יפן', kinuy_mishari: 'COROLLA', shnat_yitzur: 2019, sug_delek_nm: 'בנזין', zmig_kidmi: '205/55R16', zmig_ahori: '205/55R16', mivchan_acharon_dt: '2026-03-01T00:00:00', tokef_dt: '2027-03-01T00:00:00', baalut: 'פרטי' }] : [] } })); }
   if (url.startsWith('https://feeds.example/')) { globalThis.FEED_GETS = (globalThis.FEED_GETS || 0) + 1;
     const offers = Array.from({ length: 25 }, (_, k) => '<offer id="' + k + '" available="' + (k % 5 ? 'true' : 'false') + '"><url>https://ad.admitad.com/g/abc/?ulp=' + encodeURIComponent('https://shop1.co.il/p/' + k) + '</url><price>' + (100 + k) + '</price><currencyId>ILS</currencyId><name>Item ' + k + '</name>' + (k % 2 ? '<barcode>72900000000' + (10 + k) + '</barcode>' : '') + '</offer>').join('');
     return new Response('<?xml version="1.0"?><yml_catalog><shop><offers>' + offers + '</offers></shop></yml_catalog>'); }
@@ -456,5 +459,14 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await DB.prepare("INSERT INTO adm_feeds (prog, name, xml, probe, t) VALUES (9, 'bad', 'https://x', '{\"ok\":false}', 1)").run();
   const r = await call('/admin', { action: 'feed_set', prog: 9, name: 'bad', use_ok: true }, '42.0.0.2', H);
   ok('Feed watcher: a feed that failed the check cannot be switched on', /לא עבר/.test(r[1].note || '') && (await DB.prepare('SELECT use_ok FROM adm_feeds').first()).use_ok === 0, r[1].note); }
+// 36. My car: plate lookup in the Ministry of Transport's open registry, cached for a day, plate never stored, limited per phone
+{ reset(); globalThis.CAR_GETS = 0; const DB = mk(); const env = { DB }; const call = mkCall(env);
+  const a = await call('/car', { plate: '12-345-67', device: 'dev00car01' }, '43.0.0.1'), b = await call('/car', { plate: '1234567', device: 'dev00car01' }, '43.0.0.1');
+  const none = await call('/car', { plate: '7654321', device: 'dev00car01' }, '43.0.0.1'), bad = await call('/car', { plate: 'abc', device: 'dev00car01' }, '43.0.0.1');
+  let last; for (let i = 0; i < 21; i++) last = await call('/car', { plate: String(1000000 + i), device: 'dev00car02' }, '43.0.0.2');
+const stored = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM memory').all()}catch{return []}})());
+  ok('My car: official registry answer, cached (one source call for the same plate), unknown plate, bad input refused, 20 a day per phone, plate not stored',
+    a[0] === 200 && a[1].found && a[1].model === 'COROLLA' && a[1].tyre_front === '205/55R16' && a[1].licence_until === '2027-03-01' && b[1].found && none[1].found === false && bad[0] === 400 && last[0] === 429 && !/1234567/.test(stored) && globalThis.CAR_GETS === 22,
+    `a ${JSON.stringify(a[1])} last ${last[0]} gets ${globalThis.CAR_GETS}`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

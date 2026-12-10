@@ -79,7 +79,7 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
 </main>
 <script>
 const API='https://live-prices.chipiapp1.workers.dev/admin';
-const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר',src_serper:'מקור: Serper (Google Shopping)',src_brightdata:'מקור: Bright Data',src_serpapi:'מקור: SerpApi',src_admitad:'מקור: סנכרון Admitad',src_feeds:'מקור: פידים של שותפים',src_stores:'מקור: קטלוגי עסקים (כולל פידים)'};
+const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר',src_serper:'מקור: Serper (Google Shopping)',src_brightdata:'מקור: Bright Data',src_serpapi:'מקור: SerpApi',src_admitad:'מקור: סנכרון Admitad',src_feeds:'מקור: פידים של שותפים',src_stores:'מקור: קטלוגי עסקים (כולל פידים)',src_cars:'מקור: מאגר הרכב של משרד התחבורה'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let KEY='',CODE='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
