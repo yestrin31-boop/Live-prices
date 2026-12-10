@@ -2075,6 +2075,9 @@ async function chipiAdmin(env, request, origin) {
     // A store goes live only after it proved it owns its site.
     await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
   }
+  if (b.action === 'fuel95' && Number(b.price) > 3 && Number(b.price) < 15 && /^\d{4}-\d{2}-\d{2}$/.test(String(b.from || ''))) {
+    await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('fuel95', Number(b.price) + '|' + b.from).run();
+  }
   if (b.action === 'deal' && /^(ok|hidden)$/.test(String(b.state || ''))) {
     await portalTables(env);
     await env.DB.prepare('UPDATE store_deals SET state = ? WHERE id = ?').bind(b.state, clean(b.id, 20)).run();
@@ -2603,14 +2606,18 @@ async function portalSearch(env, q, he) {
 // A click from Chipi to an approved store's product: counted per store per day (no person, no phone), then sent on.
 
 // Public: the deals running now, from approved businesses only. One cached answer for everyone (5 minutes), so it costs almost nothing.
+// Official maximum price of 95 petrol, self-service (Ministry of Energy, from 1.12.2026). The admin can update it (flag 'fuel95' = "price|date").
+const FUEL95 = { price: 7.61, from: '2026-12-01', src: 'משרד האנרגיה והתשתיות' };
+async function fuel95(env) { try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95'").first(); if (r && r.v) { const [p, d] = String(r.v).split('|'); if (Number(p) > 3 && Number(p) < 15) return { price: Number(p), from: d || '', src: FUEL95.src }; } } catch {} return FUEL95; }
 async function dealsNow(env, origin) {
   const ck = new Request('https://chipi.cache/deals-now');
   try { const c = await caches.default.match(ck); if (c) { const r = new Response(c.body, c); r.headers.set('Access-Control-Allow-Origin', origin || '*'); return r; } } catch {}
   await portalTables(env);
   const now = Date.now();
   const L = ((await env.DB.prepare("SELECT d.id, d.kind, d.title, d.terms, d.before, d.after, d.checked, d.code, d.club, d.hours, d.city, d.addr, d.online, d.url, d.starts, d.ends, s.name AS store, s.slug, s.id AS sid FROM store_deals d JOIN stores s ON s.id = d.sid WHERE s.status = 'live' AND s.verified = 1 AND d.state = 'ok' AND d.starts <= ? AND d.ends > ? ORDER BY d.ends LIMIT 500").bind(now, now).all()).results || []);
-  const res = json({ deals: L, at: new Date(now).toISOString() }, 200, origin);
-  try { const c = new Response(JSON.stringify({ deals: L, at: new Date(now).toISOString() }), { headers: { 'content-type': 'application/json', 'Cache-Control': 'max-age=300' } }); await caches.default.put(ck, c); } catch {}
+  const fuel = await fuel95(env);
+  const res = json({ deals: L, fuel, at: new Date(now).toISOString() }, 200, origin);
+  try { const c = new Response(JSON.stringify({ deals: L, fuel, at: new Date(now).toISOString() }), { headers: { 'content-type': 'application/json', 'Cache-Control': 'max-age=300' } }); await caches.default.put(ck, c); } catch {}
   return res;
 }
 
