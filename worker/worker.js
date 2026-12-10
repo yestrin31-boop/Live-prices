@@ -1467,7 +1467,7 @@ async function chipiLive(env, request, origin, ctx) {
     const first = await directSearch(env, query, he).catch(() => []);
     const verified = [...first].filter(o => o && o.price > 0);
     dropOdd(verified);
-    return json({ q: query, quick: true, verified, checked_at: new Date().toISOString(), direct: true }, 200, origin);
+    return json({ q: query, quick: true, generic: genericQ(query), verified, checked_at: new Date().toISOString(), direct: true }, 200, origin);
   }
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
   // A subscriber uses his own allowance; everybody else the free budget.
@@ -2211,7 +2211,7 @@ async function chipiAdmin(env, request, origin) {
     fuel: await (async () => { try { const f = await fuel95(env); const c = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95_check'").first(); return { ...f, last_check: c ? c.v : null }; } catch { return null; } })(),
     deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
-    serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
+    serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
@@ -2274,27 +2274,46 @@ const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#(\d+);
 // Serper refuses (credits used up or key wrong). Only Israeli stores with a shekel price, and the same match rule as the stores.
 const SERPER_DAY = 70, SERPER_MONTH = 1500;
 const SERPER_FOREIGN = /\b(uk|usa|us|europe|eu|germany|china)\b|ebay|desertcart|microless|stockx|wafuu|batterymall|amazon|aliexpress|walmart|fonezone|kinetic|temu|etsy|ubuy|joom|shein|farfetch|ssense|\.ae\b|\.sa\b/i;
+// More than one provider of Google Shopping results, each with its own key, limits and full stop. Tried in order;
+// when one has no key, is over its limit, fails or has stopped (credits used up), the next is asked. Same cache for all.
+// SERPAPI: free plan of 250 searches a month (SERPAPI_KEY); kept well under it. Neither has a card on file, so neither can charge.
+const SHOP_PROVIDERS = [
+  { id: 'serper', key: 'SERPER_KEY', day: SERPER_DAY, month: SERPER_MONTH,
+    ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }),
+    rows: (j) => ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') })) },
+  { id: 'serpapi', key: 'SERPAPI_KEY', day: 8, month: 240,
+    ask: (env, q) => fetch('https://serpapi.com/search.json?engine=google_shopping&gl=il&hl=iw&q=' + encodeURIComponent(q) + '&api_key=' + encodeURIComponent(env.SERPAPI_KEY), { signal: AbortSignal.timeout(8000) }),
+    rows: (j) => ((j && j.shopping_results) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.product_link || x.link || ''), p: String(x.price || '') })) },
+];
 async function serperSearch(env, q, he) {
-  if (!env.SERPER_KEY || !env.DB || await isOff(env, 'serper')) return [];
+  if (!env.DB || await isOff(env, 'serper')) return [];
+  if (!SHOP_PROVIDERS.some(P => env[P.key])) return [];
   const key = 'sp:' + unHtml(q).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
-  // A product with results is asked once a day; an empty answer (Serper sometimes returns none) is asked again after an hour.
+  // A product with results is asked once a day; an empty answer (it happens) is asked again after an hour.
   let rows = await memGet(env, key, 24 * 3600_000).catch(() => null);
   if (rows && !rows.length) rows = await memGet(env, key, 3600_000).catch(() => null);
   if (!rows) {
-    try { const st = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); if (st) return []; } catch {}
     await ensureUsage(env.DB);
-    const take = async (k, cap) => { await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, 'serper').run(); return env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= ? RETURNING n').bind(k, 'serper', cap).first(); };
-    if (!(await take(today(), Number(env.SERPER_DAY) || SERPER_DAY))) return [];
-    if (!(await take(thisMonth(), Number(env.SERPER_MONTH) || SERPER_MONTH))) return [];
-    let r;
-    try { r = await fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q: unHtml(q), gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }); } catch { return []; }
-    if (!r.ok) {
-      if ([400, 401, 402, 403].includes(r.status)) { try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('serper_stop', new Date().toISOString() + ' ' + r.status).run(); } catch {} }
-      return [];
+    try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); } catch {}
+    for (const P of SHOP_PROVIDERS) {
+      if (!env[P.key]) continue;
+      const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop', who = P.id === 'serper' ? 'serper' : P.id;
+      try { if (await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first()) continue; } catch {}
+      const take = async (k, cap) => { await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, who).run(); return env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= ? RETURNING n').bind(k, who, cap).first(); };
+      const dayCap = Number(env[P.id.toUpperCase() + '_DAY']) || P.day, monCap = Number(env[P.id.toUpperCase() + '_MONTH']) || P.month;
+      if (!(await take(today(), dayCap))) continue;
+      if (!(await take(thisMonth(), monCap))) continue;
+      let r; try { r = await P.ask(env, unHtml(q)); } catch { continue; }
+      if (!r.ok) {
+        if ([400, 401, 402, 403].includes(r.status)) { try { await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(stopK, new Date().toISOString() + ' ' + r.status).run(); } catch {} }
+        continue;
+      }
+      const j = await r.json().catch(() => null);
+      rows = P.rows(j); await bump(env, thisMonth(), 'shop:' + P.id, 1);
+      try { await memPut(env, key, rows); } catch {}
+      break;
     }
-    const j = await r.json().catch(() => null);
-    rows = ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') }));
-    try { await memPut(env, key, rows); } catch {}
+    if (!rows) return [];
   }
   const out = [];
   for (const x of rows) {
@@ -2323,8 +2342,25 @@ function storeMatch(q, he, name) {
   const numMiss = qw.some(w => /\d/.test(w) && !nw.has(w));
   const lm = latinMiss(q, name); if (lm.brand) return null;
   if (cover < 0.5) return null;
-  return { exact: lvl === 'exact' && !vd && !numMiss && !lm.any && cover >= 0.7, vd };
+  const ud = unitDiff(q, name);
+  return { exact: lvl === 'exact' && !vd && !ud && !numMiss && !lm.any && cover >= 0.7, vd: vd || ud };
 }
+// "20 מטר" is not "20 מ״מ", "1 ליטר" is not "1 ק״ג": a number with a unit in the search must come with the same kind of unit.
+const UNIT_RX = /(\d+(?:[.,]\d+)?)\s*(מ["״']?מ|מילימטר|mm|ס["״']?מ|סנטימטר|cm|מטר(?:ים)?|מ'|m\b|ליטר|ל'|l\b|מ["״']?ל|ml|ק["״']?ג|קילו(?:גרם)?|kg|גר(?:ם)?|ג'|g\b|אינץ['׳]?|inch|"|יח['׳]?|יחידות|חלקים|pcs|w\b|ואט|gb|tb|mah)/gi;
+function unitKind(u) { u = u.toLowerCase().replace(/["״'׳]/g, '');
+  if (/^(ממ|מילימטר|mm)$/.test(u)) return 'mm'; if (/^(סמ|סנטימטר|cm)$/.test(u)) return 'cm'; if (/^(מטר|מטרים|מ|m)$/.test(u)) return 'm';
+  if (/^(ליטר|ל|l)$/.test(u)) return 'l'; if (/^(מל|ml)$/.test(u)) return 'ml'; if (/^(קג|קילו|קילוגרם|kg)$/.test(u)) return 'kg'; if (/^(גר|גרם|ג|g)$/.test(u)) return 'g';
+  if (/^(אינץ|inch|)$/.test(u)) return 'in'; if (/^(יח|יחידות|חלקים|pcs)$/.test(u)) return 'pc'; if (/^(w|ואט)$/.test(u)) return 'w'; return u; }
+function unitDiff(q, name) {
+  const pairs = (t) => [...String(t).matchAll(UNIT_RX)].map(m => [m[1].replace(',', '.'), unitKind(m[2]), m[2]]);
+  const qp = pairs(q); if (!qp.length) return '';
+  const np = pairs(name);
+  for (const [n, k] of qp) { const same = np.filter(x => x[0] === n); if (same.length && !same.some(x => x[1] === k)) return 'יחידת מידה אחרת: ' + same[0][0] + ' ' + same[0][2]; }
+  return '';
+}
+// A search with no model code and no number ("מגרסת נייר", "קסדת אופניים") asks for a kind of product: several models are shown, not one.
+// 'type': no brand and no number (several kinds of product); 'family': a brand but no model code (several models of it); '': one product.
+function genericQ(q) { const t = unHtml(q).replace(UNIT_RX, ' '); if (/\d/.test(t)) return ''; return /[a-z]{2,}/i.test(t) ? 'family' : 'type'; }
 async function directSearch(env, q, he, max, only) {
   const stores = (await directStores()).filter(x => !only || x.host === only).slice(0, max || 10);
   const one = async (st) => {

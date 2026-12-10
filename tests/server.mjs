@@ -10,6 +10,8 @@ const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.g
 let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
 globalThis.fetch = async (url, init) => {
   url = String(url);
+  if (url.startsWith('https://serpapi.com/')) { globalThis.SERPAPI_CALLS = (globalThis.SERPAPI_CALLS || 0) + 1;
+    return new Response(JSON.stringify({ shopping_results: [ { title: 'Logitech MX Master 3S', source: 'KSP', product_link: 'https://www.google.com/shopping/product/1', price: '₪395.00' }, { title: 'עכבר Logitech MX Master 3S', source: 'Bug', product_link: 'https://www.google.com/shopping/product/2', price: '₪405.00' } ] })); }
   if (url.startsWith('https://google.serper.dev/')) { globalThis.SERPER_CALLS = (globalThis.SERPER_CALLS || 0) + 1; if (globalThis.SERPER_STATUS) return new Response('{"message":"Not enough credits"}', { status: globalThis.SERPER_STATUS });
     return new Response(JSON.stringify({ shopping: [
       { title: 'Logitech MX Master 3S Performance Wireless Mouse', source: 'KSP', link: 'https://ksp.co.il/web/item/1', price: '₪399.00' },
@@ -334,6 +336,12 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   ok('Google Shopping (Serper): off without key; Israeli stores only; accessory and other model left out; cached; daily cap; stops when refused',
     noKey && exact.length === 2 && exact.includes('KSP') && !v.some(x => /ebay/i.test(x.store)) && !v.some(x => x.price === 49) && !v.some(x => x.match === 'exact' && x.price === 250) && cached && capped && stopped && AI.calls === 0,
     `noKey ${noKey}, exact ${exact.join('/')}, all ${v.map(x => x.store + ':' + x.match).join(',')}, cached ${cached}, capped ${capped}, stopped ${stopped}`); }
+// 27. When Serper stops (credits used up), the next provider answers (SerpApi), within its own small monthly limit
+{ reset(); const DB = mk(); const call = mkCall({ DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 'k', SERPAPI_KEY: 'k2' }); globalThis.SERPER_STATUS = 402; globalThis.SERPER_CALLS = 0; globalThis.SERPAPI_CALLS = 0;
+  const r = await call('/live', { device: dev(43000), q: 'Logitech MX Master 3S', quick: true }, '35.0.0.1'); globalThis.SERPER_STATUS = 0;
+  const r2 = await call('/live', { device: dev(43001), q: 'Logitech MX Master 3S Black', quick: true }, '35.0.0.2');
+  const v = r[1].verified || [];
+  ok('provider failover: Serper refused, SerpApi answered; Serper not asked again', v.filter(x => x.match === 'exact').length === 2 && globalThis.SERPER_CALLS === 1 && globalThis.SERPAPI_CALLS === 2 && AI.calls === 0, `exact ${v.filter(x => x.match === 'exact').length}, serper ${globalThis.SERPER_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}`); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
   await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');
