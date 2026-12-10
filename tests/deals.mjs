@@ -95,4 +95,26 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const third = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עוד', terms: 'תנאים מלאים כאן', city: 'תל אביב', ends: in2 }, '31.0.0.1');
   ok('deals: (one hidden deal is not yet enough to put the business under review)', third[1].state === 'ok');
 }
+
+// One-time personal codes: one per phone, works once, only at that business, clicks count once per network
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const mkS = async (site, ip) => { const j = await call('/store', { action: 'join', site, name: 'עסק', email: 'a@' + new URL(site).hostname, cat: 'food' }, ip); globalThis.VERIFY = j[1].token; await call('/store', { action: 'verify', id: j[1].id, key: j[1].key }, ip); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(j[1].id); return j[1]; };
+  const A = await mkS('https://www.goodstore.co.il', '32.0.0.1'), B = await mkS('https://www.other.co.il', '32.0.0.2');
+  const in2 = new Date(Date.now() + 2 * 86400_000).toISOString();
+  const d = await call('/store', { action: 'deal_add', id: A.id, key: A.key, kind: 'coupon', title: '10% לחברי צ׳יפי', terms: 'קוד אישי, פעם אחת', city: 'תל אביב', ends: in2, unique: true }, '32.0.0.1');
+  const c1 = await call('/deal_code', { d: d[1].id, device: dev(5) }, '50.0.0.1');
+  const c1b = await call('/deal_code', { d: d[1].id, device: dev(5) }, '50.0.0.1');
+  ok('codes: a phone gets one personal code (asking again returns the same one)', c1[0] === 200 && /^[A-Z0-9]{8}$/.test(c1[1].code) && c1b[1].code === c1[1].code);
+  const other = await call('/store', { action: 'redeem', id: B.id, key: B.key, code: c1[1].code }, '32.0.0.2');
+  const r1 = await call('/store', { action: 'redeem', id: A.id, key: A.key, code: c1[1].code.toLowerCase() }, '32.0.0.1');
+  const r2 = await call('/store', { action: 'redeem', id: A.id, key: A.key, code: c1[1].code }, '32.0.0.1');
+  const fake = await call('/store', { action: 'redeem', id: A.id, key: A.key, code: 'ABCDEFGH' }, '32.0.0.1');
+  ok('codes: another business cannot redeem it; it works once; a made-up code is unknown', other[1].result === 'unknown' && r1[1].result === 'redeemed' && r2[1].result === 'used' && fake[1].result === 'unknown', JSON.stringify([other[1], r1[1], r2[1], fake[1]]));
+  const many = []; for (let i = 0; i < 7; i++) many.push((await call('/deal_code', { d: d[1].id, device: dev(100 + i) }, '60.0.0.' + (i + 1)))[0]);
+  ok('codes: many phones on one network are limited (5 a day)', many.filter(x => x === 429).length === 2, many.join(','));
+  for (let i = 0; i < 3; i++) await w.fetch(new Request('https://x/dgo?d=' + d[1].id, { headers: { 'cf-connecting-ip': '70.0.0.9' } }), env, { waitUntil() {} });
+  await w.fetch(new Request('https://x/dgo?d=' + d[1].id, { headers: { 'cf-connecting-ip': '71.0.0.9' } }), env, { waitUntil() {} });
+  const L = await call('/store', { action: 'deal_list', id: A.id, key: A.key }, '32.0.0.1'); const x = L[1].deals[0];
+  ok('codes: clicks count once per network per day; the business sees codes given and redeemed', x.clicks30 === 2 && x.codes === 6 && x.redeemed === 1, JSON.stringify(x).slice(0, 300));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

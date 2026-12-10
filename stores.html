@@ -94,9 +94,12 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
  <div class="row"><div><label for="dcity">עיר</label><input id="dcity" maxlength="40" placeholder="תל אביב"></div><div><label for="daddr">כתובת (לא חובה)</label><input id="daddr" maxlength="80"></div></div>
  <div class="row"><div><label for="dhours">שעות המבצע (לא חובה)</label><input id="dhours" maxlength="40" placeholder="20:00-22:00"></div><div><label for="dend">בתוקף עד</label><input id="dend" type="datetime-local"></div></div>
  <div><label><input type="checkbox" id="donline"> מבצע אונליין (לכל הארץ)</label></div>
+ <div><label><input type="checkbox" id="duniq"> קוד אישי חד־פעמי לכל לקוח (מומלץ: כך רואים כמה לקוחות באמת הגיעו מצ׳יפי)</label></div>
  <div><label for="durl">קישור לדף המבצע באתר שלכם (לא חובה)</label><input id="durl" dir="ltr" placeholder="https://"></div>
  <p><button onclick="dealAdd()">פרסום המבצע</button> <span id="dmsg" role="status" aria-live="polite"></span></p>
  <div id="dlist"></div>
+ <h3>מימוש קוד של לקוח</h3><div class="row"><div><label for="rcode">הקוד שהלקוח מציג</label><input id="rcode" dir="ltr" maxlength="12" autocomplete="off"></div></div>
+ <p><button class="sec" onclick="redeem()">בדיקה ומימוש</button> <span id="rmsg" role="status" aria-live="polite"></span></p>
 </div>
 <div class="card" id="statusCard" hidden>
  <h2 data-t="stH">מצב החנות</h2><div id="st"></div>
@@ -136,10 +139,11 @@ async function verify(){const c=creds();const j=await api({action:'verify',id:c.
 function login(){const id=$('li').value.trim(),key=$('lk').value.trim();if(!id||key.length<20){say('lmsg',msg('חסר מספר חנות או מפתח','Store number or key missing'),1);return}localStorage.setItem('chipi_store',JSON.stringify({id,key}));$('joinCard').hidden=true;$('loginCard').hidden=true;$('manage').hidden=false;refresh()}
 
 async function dealAdd(){const c=creds();if(!c)return;const v=id=>$(id).value.trim();const end=v('dend');
- const j=await api({action:'deal_add',id:c.id,key:c.key,kind:v('dk'),title:v('dt'),terms:v('dterms'),before:v('db'),after:v('da'),code:v('dcode'),club:v('dclub'),city:v('dcity'),addr:v('daddr'),hours:v('dhours'),online:$('donline').checked,url:v('durl'),ends:end?new Date(end).toISOString():''});
+ const j=await api({action:'deal_add',id:c.id,key:c.key,kind:v('dk'),title:v('dt'),terms:v('dterms'),before:v('db'),after:v('da'),code:v('dcode'),club:v('dclub'),city:v('dcity'),addr:v('daddr'),hours:v('dhours'),online:$('donline').checked,unique:$('duniq').checked,url:v('durl'),ends:end?new Date(end).toISOString():''});
  if(j.ok){say('dmsg',j.state=='review'?msg('✓ התקבל. מבצע עם הנחה גדולה במיוחד, או שהמחיר שלו לא מופיע בדף שקישרתם, יוצג אחרי בדיקה קצרה של צ׳יפי.','✓ Received. It will be shown after a short check.'):msg('✓ המבצע פורסם','✓ Deal published'));dealList()}else say('dmsg',(j.why||j.error||'')+'',1)}
 async function dealList(){const c=creds();if(!c||!S)return;$('dealCard').hidden=!(S.verified&&S.status=='live');if($('dealCard').hidden)return;const j=await api({action:'deal_list',id:c.id,key:c.key});const L=j.deals||[];
- $('dlist').innerHTML=L.length?'<table><thead><tr><th>מבצע</th><th>עד</th><th>מצב</th><th>קליקים 30 יום</th><th></th></tr></thead><tbody>'+L.map(x=>'<tr><td>'+esc(x.title)+'</td><td>'+new Date(x.ends).toLocaleString('he-IL')+'</td><td>'+({ok:'מוצג',review:'בבדיקה',hidden:'הוסתר בעקבות דיווחים'}[x.state]||'')+'</td><td>'+(x.clicks30||0)+'</td><td>'+(x.ends>Date.now()?'<button class="sec" onclick="dealEnd(\''+x.id+'\')">סיום</button>':'הסתיים')+'</td></tr>').join('')+'</tbody></table>':'<p class="mut">אין עדיין מבצעים.</p>'}
+ $('dlist').innerHTML=L.length?'<table><thead><tr><th>מבצע</th><th>עד</th><th>מצב</th><th>קליקים 30 יום</th><th>קודים / מומשו</th><th></th></tr></thead><tbody>'+L.map(x=>'<tr><td>'+esc(x.title)+'</td><td>'+new Date(x.ends).toLocaleString('he-IL')+'</td><td>'+({ok:'מוצג',review:'בבדיקה',hidden:'הוסתר בעקבות דיווחים'}[x.state]||'')+'</td><td>'+(x.clicks30||0)+'</td><td>'+(x.codes||0)+' / '+(x.redeemed||0)+'</td><td>'+(x.ends>Date.now()?'<button class="sec" onclick="dealEnd(\''+x.id+'\')">סיום</button>':'הסתיים')+'</td></tr>').join('')+'</tbody></table>':'<p class="mut">אין עדיין מבצעים.</p>'}
+async function redeem(){const c=creds();const j=await api({action:'redeem',id:c.id,key:c.key,code:$('rcode').value});const R={redeemed:'✓ הקוד תקף ומומש עכשיו: ',used:'✗ הקוד כבר מומש ',unknown:'✗ קוד לא מוכר בעסק שלכם',expired:'✗ המבצע הסתיים: '};say('rmsg',(R[j.result]||'שגיאה')+(j.title||'')+(j.at?' ('+new Date(j.at).toLocaleString('he-IL')+')':''),!j.ok);if(j.ok){$('rcode').value='';dealList()}}
 async function dealEnd(d){const c=creds();await api({action:'deal_end',id:c.id,key:c.key,deal:d});dealList()}
 function logout(){localStorage.removeItem('chipi_store');location.reload()}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{M=b.dataset.m;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==M)});
