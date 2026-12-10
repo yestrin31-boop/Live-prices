@@ -2276,7 +2276,9 @@ const SERPER_FOREIGN = /ebay|desertcart|microless|stockx|wafuu|batterymall|amazo
 async function serperSearch(env, q, he) {
   if (!env.SERPER_KEY || !env.DB || await isOff(env, 'serper')) return [];
   const key = 'sp:' + unHtml(q).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
+  // A product with results is asked once a day; an empty answer (Serper sometimes returns none) is asked again after an hour.
   let rows = await memGet(env, key, 24 * 3600_000).catch(() => null);
+  if (rows && !rows.length) rows = await memGet(env, key, 3600_000).catch(() => null);
   if (!rows) {
     try { const st = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); if (st) return []; } catch {}
     await ensureUsage(env.DB);
