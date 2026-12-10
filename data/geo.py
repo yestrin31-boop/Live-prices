@@ -49,6 +49,8 @@ FOOD_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:a
 PHARM_KEYS = ['amenity', 'shop', 'healthcare', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'brand', 'brand:he', 'operator',
               'opening_hours', 'phone', 'contact:phone', 'website', 'wheelchair', 'dispensing', 'addr:street', 'addr:housenumber', 'addr:city']
 PHARM_SHOP = {'chemist', 'medical_supply', 'health_food', 'nutrition_supplements', 'herbalist', 'optician', 'hearing_aids', 'cosmetics'}
+# Car services from the map, used only to place an official garage at its exact spot and to add hours the map has.
+CAR_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'opening_hours', 'phone', 'contact:phone', 'addr:street', 'addr:housenumber', 'addr:city']
 POI_AMENITY = {'fast_food', 'cafe', 'restaurant', 'car_wash', 'toilets', 'compressed_air', 'charging_station'}
 POI_SHOP = {'convenience', 'kiosk', 'supermarket'}
 PLACE = {'city', 'town', 'village'}
@@ -89,7 +91,7 @@ def download():
 
 def read():
     import osmium
-    atm, fuel, poi, shops, places, food, park, fun, pharm = [], [], [], [], [], [], [], [], []
+    atm, fuel, poi, shops, places, food, park, fun, pharm, car = [], [], [], [], [], [], [], [], [], []
     fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
           .with_locations()
           .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place', 'leisure', 'tourism', 'natural')))
@@ -126,6 +128,8 @@ def read():
             food.append(dict(it, t=sub(t, FOOD_KEYS)))
         if (a == 'pharmacy' or s in PHARM_SHOP or t.get('healthcare') == 'pharmacy') and (t.get('name') or t.get('brand')):
             pharm.append(dict(it, t=sub(t, PHARM_KEYS)))
+        if a == 'vehicle_inspection' or s in ('car_repair', 'tyres'):
+            car.append(dict(it, t=sub(t, CAR_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:
             poi.append(dict(it, t=sub(t, POI_KEYS)))
         if (s or a == 'pharmacy') and (t.get('name') or t.get('brand')):
@@ -133,7 +137,7 @@ def read():
         if o.is_node() and t.get('place') in PLACE and t.get('name'):
             places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
                            'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
-    return atm, fuel, poi, shops, places, food, park, fun, pharm
+    return atm, fuel, poi, shops, places, food, park, fun, pharm, car
 
 
 def dedupe(items, digits):
@@ -201,6 +205,121 @@ def mot_park_ride():
     return out
 
 
+# Authorized garages and licensing institutes: the Ministry of Transport's open dataset on data.gov.il
+# (free reuse under the government open-data licence; the app names the site, the dataset and its update date).
+# The dataset has an address and a town but no map position, so each one is placed at the centre of its town, or at its
+# exact spot when the map has the same business (same phone, or a shared name word, within 6 km). Hours come only from the map.
+CKAN = 'https://data.gov.il/api/3/action/'
+GOV_GARAGES = 'https://www.gov.il/he/departments/dynamiccollectors/garages-and-licensing-institutes'
+CAR_STOP = {'מוסך', 'מוסכי', 'מוסכים', 'בעמ', 'בע"מ', 'מכון', 'רישוי', 'שירותי', 'רכב', 'ובניו', 'את', 'בע', 'מ', 'ltd', 'garage'}
+
+
+def norm_town(x):
+    x = re.sub(r'["\'׳״()\-]', ' ', str(x or '')).strip()
+    x = re.sub(r'\s+', ' ', x)
+    return x.replace('יפו', '').strip() if x.startswith('תל אביב') else x
+
+
+def ckan_find(q='מוסכים', skip=()):
+    try:
+        res = requests.get(CKAN + 'package_search', params={'q': q, 'rows': 20}, headers=UA, timeout=60).json()['result']['results']
+    except Exception as e:
+        print('garages: search failed', q, e); return None
+    for p in res:
+        for r in p.get('resources') or []:
+            if not r.get('datastore_active') or r['id'] in skip: continue
+            try:
+                f = requests.get(CKAN + 'datastore_search', params={'resource_id': r['id'], 'limit': 1}, headers=UA, timeout=60).json()['result']['fields']
+            except Exception:
+                continue
+            ids = [x['id'] for x in f]
+            if any('shem' in i.lower() for i in ids) and any('yishuv' in i.lower() for i in ids):
+                return {'id': r['id'], 'title': p.get('title') or '', 'res': r.get('name') or '', 'date': (r.get('last_modified') or r.get('metadata_modified') or '')[:10], 'fields': ids}
+    return None
+
+
+def pick(row, *keys):
+    for k in row:
+        kl = k.lower()
+        if any(x in kl for x in keys):
+            v = str(row[k] or '').strip()
+            if v and v.lower() not in ('none', 'nan'): return v
+    return ''
+
+
+def mot_garages(places, car):
+    ds = ckan_find()
+    if not ds:
+        print('garages: dataset not found'); return [], None
+    # Licensing institutes may sit in a dataset of their own: take it too when it exists.
+    lic = ckan_find('מכוני רישוי', skip=(ds['id'],))
+    if lic and 'רישוי' not in (lic['title'] + lic['res']): lic = None
+    rows = []
+    for d in [ds] + ([lic] if lic else []):
+        off = 0
+        while True:
+            try:
+                j = requests.get(CKAN + 'datastore_search', params={'resource_id': d['id'], 'limit': 5000, 'offset': off}, headers=UA, timeout=120).json()['result']
+            except Exception as e:
+                print('garages: page failed', e); break
+            for r in j['records']:
+                if d is lic: r['_lic'] = 1
+            rows += j['records']; off += 5000
+            if off >= j.get('total', 0) or not j['records']: break
+    towns = {}
+    for pl in places:
+        for n in pl['n'].values():
+            towns.setdefault(norm_town(n), (pl['la'], pl['lo']))
+    grid = {}
+    for c in car:
+        grid.setdefault((round(c['la'], 1), round(c['lo'], 1)), []).append(c)
+    by, miss = {}, 0
+    for r in rows:
+        nm, town = pick(r, 'shem'), pick(r, 'yishuv')
+        if not nm or not town: continue
+        addr = pick(r, 'ktovet', 'address')
+        key = pick(r, 'mispar_mosah', 'mispar') or (nm + '|' + addr + '|' + town)
+        kind = (pick(r, 'sug_mosah', 'sug') + ' ' + pick(r, 'miktzoa')).strip()
+        g = by.get(key)
+        if not g:
+            g = by[key] = {'n': nm, 'a': addr, 'c': town, 'p': pick(r, 'telephone', 'phone', 'tel'), 'm': [], 'k': 'gar'}
+        for part in (pick(r, 'sug_mosah'), pick(r, 'miktzoa')):
+            if part and part not in g['m']: g['m'].append(part)
+        if 'רישוי' in kind or 'רשוי' in kind or r.get('_lic'): g['k'] = 'lic'
+    out = []
+    for g in by.values():
+        t = norm_town(g['c']); ll = towns.get(t)
+        if not ll:
+            ll = next((v for k, v in towns.items() if len(t) > 2 and (k.startswith(t) or t.startswith(k)) and len(k) > 2), None)
+        if not ll:
+            miss += 1; continue
+        la, lo, best = ll[0], ll[1], None
+        ph = re.sub(r'\D', '', g['p'])[-7:]
+        words = {w for w in re.sub(r'["\'׳״.,()\-]', ' ', g['n']).split() if len(w) > 2 and w not in CAR_STOP}
+        for dx in (-0.1, 0, 0.1):
+            for dy in (-0.1, 0, 0.1):
+                for c in grid.get((round(la + dx, 1), round(lo + dy, 1)), []):
+                    if abs(c['la'] - la) > 0.06 or abs(c['lo'] - lo) > 0.07: continue
+                    ct = c['t']; cp = re.sub(r'\D', '', ct.get('phone') or ct.get('contact:phone') or '')[-7:]
+                    cw = set(re.sub(r'["\'׳״.,()\-]', ' ', ct.get('name:he') or ct.get('name') or '').split())
+                    if (ph and len(ph) == 7 and ph == cp) or (words & cw):
+                        best = c; break
+                if best: break
+            if best: break
+        t2 = {'n': g['n'], 'c': g['c'], 'k': g['k']}
+        for k in ('a', 'p'):
+            if g[k]: t2[k] = g[k]
+        if g['m']: t2['m'] = g['m'][:6]
+        if best:
+            la, lo = best['la'], best['lo']; t2['x'] = 1
+            if best['t'].get('opening_hours'): t2['h'] = best['t']['opening_hours']
+        out.append({'la': round(la, 5), 'lo': round(lo, 5), 't': t2})
+    print('garages', len(rows), 'rows', len(out), 'placed', sum(1 for o in out if o['t'].get('x')), 'exact', miss, 'no town')
+    src = {'site': 'data.gov.il', 'title': ds['title'] + (' · ' + lic['title'] if lic else ''), 'res': ds['res'], 'date': max(ds['date'], lic['date'] if lic else ''), 'gov': GOV_GARAGES,
+           'url': 'https://data.gov.il/dataset?q=' + requests.utils.quote('מוסכים')}
+    return out, src
+
+
 def save_tiles(kind, items):
     tiles = {}
     for it in items:
@@ -238,11 +357,24 @@ def save_chains(shops):
     return sorted(names)
 
 
+def keep_kind(kind):
+    # One kind failed today: keep yesterday's files for it only.
+    try:
+        idx = requests.get(PREV + 'meta.json', timeout=30).json()
+        os.makedirs(f'{OUT}/{kind}', exist_ok=True)
+        for k in idx.get(kind) or []:
+            r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
+            if r.ok: open(f'{OUT}/{kind}/{k}.json', 'w', encoding='utf-8').write(r.text)
+        return {x: idx[x] for x in (kind, kind + '_t', kind + '_src') if x in idx}
+    except Exception as e:
+        print('no previous', kind, e); return {}
+
+
 def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm'), ('garage', 'garage')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -263,7 +395,7 @@ if __name__ == '__main__':
     meta = None
     if download():
         try:
-            atm, fuel, poi, shops, places, food, park, fun, pharm = read()
+            atm, fuel, poi, shops, places, food, park, fun, pharm, car = read()
             park = mot_park_ride() + park   # official first, so dedupe keeps the official one where both exist
             atm, fuel, shops, food, park, fun = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5), dedupe(park, 4), dedupe(fun, 4)
             pharm = dedupe(pharm, 4)
@@ -276,6 +408,14 @@ if __name__ == '__main__':
                         'food': save_tiles('food', food), 'food_t': now,
                         'park': save_tiles('park', park), 'park_t': now, 'fun': save_tiles('fun', fun), 'fun_t': now,
                         'pharm': save_tiles('pharm', pharm), 'pharm_t': now}
+                try:
+                    gar, gsrc = mot_garages(places, car)
+                    if len(gar) > 200:
+                        meta.update({'garage': save_tiles('garage', gar), 'garage_t': now, 'garage_src': gsrc})
+                    else:
+                        meta.update(keep_kind('garage'))
+                except Exception as e:
+                    print('garages failed', e); meta.update(keep_kind('garage'))
                 with open(f'{OUT}/places.json', 'w', encoding='utf-8') as f:
                     json.dump(places, f, ensure_ascii=False, separators=(',', ':'))
                 meta['places_t'] = now
