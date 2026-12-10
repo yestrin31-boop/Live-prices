@@ -2992,16 +2992,19 @@ async function dealGo(env, url, request) {
 // Paged: one page of 100 programs per step, so each run stays small. Every 15-minute tick takes one step until the
 // catalogue is read, then it starts again after 24 hours. Nothing here joins a program or accepts terms.
 const ADM_API = 'https://api.admitad.com';
+// Programmes the owner approved joining (10.12.2026: free, open to Israel or worldwide, useful to shoppers, no gambling,
+// no cashback rivals). Joining is a request; the advertiser decides. Each is asked once; the answer is kept.
+const ADM_APPLY = [6115, 17044, 15855, 13623, 15467, 14622, 18239, 33090, 19992, 23733, 38725, 44814, 40836, 142825, 29056, 20065, 18989, 20870, 15387, 130741, 21539];
 async function admTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS adm_programs (id INTEGER PRIMARY KEY, name TEXT, site TEXT, host TEXT, regions TEXT, il INTEGER, cats TEXT, pay TEXT, max_pct REAL, max_fix REAL, cur TEXT, cookie INTEGER, ecpc REAL, cr REAL, deeplink INTEGER, conn TEXT, golink TEXT, feeds INTEGER, traffic TEXT, t INTEGER NOT NULL)').run(); }
 async function admToken(env) {
   if (!env.ADMITAD_CLIENT_ID || !env.ADMITAD_CLIENT_SECRET) return { err: 'no_keys' };
-  const c = await memGet(env, 'adm:tok', 5 * 24 * 3600_000).catch(() => null);
+  const c = await memGet(env, 'adm:tok2', 5 * 24 * 3600_000).catch(() => null);
   if (c && c.a) return { tok: c.a, scope: c.s };
   const r = await fetch(ADM_API + '/token/', { method: 'POST', headers: { Authorization: 'Basic ' + btoa(env.ADMITAD_CLIENT_ID + ':' + env.ADMITAD_CLIENT_SECRET), 'content-type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=client_credentials&client_id=' + encodeURIComponent(env.ADMITAD_CLIENT_ID) + '&scope=' + encodeURIComponent('advcampaigns advcampaigns_for_website websites'), signal: AbortSignal.timeout(10000) });
+    body: 'grant_type=client_credentials&client_id=' + encodeURIComponent(env.ADMITAD_CLIENT_ID) + '&scope=' + encodeURIComponent('advcampaigns advcampaigns_for_website websites manage_advcampaigns'), signal: AbortSignal.timeout(10000) });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j || !j.access_token) return { err: 'token ' + r.status + ' ' + String((j && (j.error_description || j.error)) || '').slice(0, 80) };
-  await memPut(env, 'adm:tok', { a: j.access_token, s: j.scope || '' });
+  await memPut(env, 'adm:tok2', { a: j.access_token, s: j.scope || '' });
   return { tok: j.access_token, scope: j.scope || '' };
 }
 const admGet = (tok, path) => fetch(ADM_API + path, { headers: { Authorization: 'Bearer ' + tok }, signal: AbortSignal.timeout(15000) });
@@ -3033,7 +3036,7 @@ async function admitadStep(env) {
   if (st.phase === 'all') {
     const r = await admGet(T.tok, '/advcampaigns/?language=en&limit=100&offset=' + st.off);
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j) { if (r.status === 401) await env.DB.prepare('DELETE FROM memory WHERE k = ?').bind('adm:tok').run(); await memPut(env, 'adm:last', { t: Date.now(), err: 'list ' + r.status }); return 'list ' + r.status; }
+    if (!r.ok || !j) { if (r.status === 401) await env.DB.prepare('DELETE FROM memory WHERE k = ?').bind('adm:tok2').run(); await memPut(env, 'adm:last', { t: Date.now(), err: 'list ' + r.status }); return 'list ' + r.status; }
     const rows = (j.results || []).map(admRow);
     for (const x of rows) await env.DB.prepare('INSERT INTO adm_programs (id, name, site, host, regions, il, cats, pay, max_pct, max_fix, cur, cookie, ecpc, cr, deeplink, conn, golink, feeds, traffic, t) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, site=excluded.site, host=excluded.host, regions=excluded.regions, il=excluded.il, cats=excluded.cats, pay=excluded.pay, max_pct=excluded.max_pct, max_fix=excluded.max_fix, cur=excluded.cur, cookie=excluded.cookie, ecpc=excluded.ecpc, cr=excluded.cr, deeplink=excluded.deeplink, traffic=excluded.traffic, t=excluded.t')
       .bind(x.id, x.name, x.site, x.host, x.regions, x.il, x.cats, x.pay, x.max_pct, x.max_fix, x.cur, x.cookie, x.ecpc, x.cr, x.deeplink, '', '', x.feeds, x.traffic, Date.now()).run();
@@ -3061,8 +3064,22 @@ async function admitadStep(env) {
     for (const x of rows) if (x.conn === 'active' && x.golink && x.host) await env.DB.prepare("INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, 'admitad', ?, ?, 'approved', 'from Admitad', ?) ON CONFLICT(id) DO UPDATE SET template = excluded.template, t = excluded.t")
       .bind('adm-' + x.id, x.name, x.host, x.golink + (x.golink.includes('?') ? '&' : '?') + 'ulp={url}', Date.now()).run();
     st.off += 100; const total = (j._meta && j._meta.count) || 0;
-    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'idle', done: Date.now(), off: 0 });
+    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'apply', off: 0 });
     await memPut(env, 'adm:state', st); return 'site programs ' + rows.length;
+  }
+  if (st.phase === 'apply') {
+    const done = (await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null)) || {};
+    const conn = {}; try { ((await env.DB.prepare('SELECT id, conn FROM adm_programs WHERE id IN (' + ADM_APPLY.join(',') + ')').all()).results || []).forEach(r => { conn[r.id] = r.conn; }); } catch {}
+    const todo = ADM_APPLY.filter(id => !done[id] && !['active', 'pending'].includes(conn[id] || '')).slice(0, 5);
+    for (const id of todo) {
+      const r = await fetch(ADM_API + '/advcampaigns/' + id + '/attach/' + st.w + '/', { method: 'POST', headers: { Authorization: 'Bearer ' + T.tok }, signal: AbortSignal.timeout(12000) });
+      const j = await r.json().catch(() => null);
+      done[id] = { t: Date.now(), status: r.status, msg: String((j && (j.message || j.error_description || j.error || j.status)) || '').slice(0, 120) };
+      if (r.status === 401 || r.status === 403) break;   // no permission for this action: stop and report, don't retry blindly
+    }
+    await memPut(env, 'adm:applied', done);
+    if (!todo.length || ADM_APPLY.every(id => done[id] || ['active', 'pending'].includes(conn[id] || ''))) Object.assign(st, { phase: 'idle', done: Date.now() });
+    await memPut(env, 'adm:state', st); return 'applied ' + todo.length;
   }
   return 'idle';
 }
@@ -3072,6 +3089,7 @@ async function admitadStatus(env, url) {
   out.last = await memGet(env, 'adm:last', 400 * 24 * 3600_000).catch(() => null);
   const st = await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null);
   if (st) out.state = { phase: st.phase, off: st.off, total: st.total, sites: st.sites, note: st.note, done: st.done };
+  out.applied = await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null);
   // ?step=1 runs one sync step now, at most 40 times an hour (each step is one small API page)
   if (url.searchParams.get('redo') && out.keys) { const s0 = (await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null)) || {}; if (s0.phase === 'idle') await memPut(env, 'adm:state', Object.assign(s0, { phase: 'all', off: 0 })); }
   if (url.searchParams.get('step') && out.keys) {
