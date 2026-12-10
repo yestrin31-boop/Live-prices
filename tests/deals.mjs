@@ -1,0 +1,79 @@
+import { DatabaseSync } from 'node:sqlite';
+import { generateKeyPairSync, createHmac } from 'node:crypto';
+const mk = () => { const sq = new DatabaseSync(':memory:');
+  const DB = { sq, prepare(sql){ const o={a:[],bind(...a){this.a=a;return this},
+    async run(){ sq.prepare(sql).run(...this.a); return {} },
+    async first(){ const st=sq.prepare(sql); return (/RETURNING/i.test(sql)? st.all(...this.a)[0] : st.get(...this.a)) ?? null },
+    async all(){ return { results: sq.prepare(sql).all(...this.a) } } }; return o },
+    async batch(l){ for(const x of l) await x.run() } }; return DB; };
+const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.get(k.url);return v?new Response(v):undefined},async put(k,r){CACHE.set(k.url,await r.text())}}};
+let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
+globalThis.fetch = async (url, init) => {
+  url = String(url);
+  if (url.includes('/v1/organizations/cost_report')) return new Response(JSON.stringify({ data: [{ results: [{ amount: String(globalThis.BILL_CENTS || 0), currency: 'USD' }] }], has_more: false }));
+  if (url.startsWith('https://api.anthropic.com')) {
+    AI.calls++; await new Promise(r => setTimeout(r, AI.delay));
+    if (AI.mode === 'throw') throw new Error('timeout');
+    if (AI.mode === '529') return new Response('{"type":"error","error":{"type":"overloaded_error"}}', { status: 529 });
+    if (AI.mode === '500') return new Response('{"type":"error","error":{"type":"api_error"}}', { status: 500 });
+    const body = JSON.parse(init.body);
+    const text = body.tools ? JSON.stringify({ offers: Array.from({ length: AI.offers || 1 }, (_, k) => ({ store: 'Shop' + k, url: 'https://shop' + k + (AI.blocked ? 'blk' : '') + '.co.il/p/' + AI.calls, price: 100, match: 'exact' })) }) : 'hello';
+    const big = AI.mode === 'big';
+    return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn',
+      usage: { input_tokens: body.tools ? (big ? 900000 : AI.inTok) : 2000, output_tokens: body.tools ? AI.outTok : 300, server_tool_use: { web_search_requests: body.tools ? Math.min(AI.ws, body.tools[0].max_uses) : 0 } } }), { status: 200 });
+  }
+  if (url.startsWith('https://api.telegram.org')) { TG.push(JSON.parse(init.body).text); return new Response('{"ok":true}'); }
+  if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'gtok', expires_in: 3600 }));
+  if (url.includes('androidpublisher')) {
+    if (url.includes(':acknowledge')) { G.ack++; return new Response('{}'); }
+    if (url.includes('FAKE')) return new Response('{"error":{}}', { status: 404 });
+    return new Response(JSON.stringify({ subscriptionState: G.state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', lineItems: [{ productId: G.product, expiryTime: new Date(Date.now() + 30 * 86400000).toISOString() }] }));
+  }
+  if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
+  if (url.endsWith('/chipi-verify.txt')) return globalThis.VERIFY ? new Response(globalThis.VERIFY) : new Response('', { status: 404 });
+  if (url.includes('/wp-json/wc/store/v1/products')) { if (!globalThis.WOO) return new Response('<html>no</html>', { headers: { 'content-type': 'text/html' } });
+    return new Response(JSON.stringify([{ name: 'Woo Lamp 40W', permalink: url.split('/wp-json')[0] + '/p/lamp', is_in_stock: true, is_purchasable: true, prices: { price: String(Math.round(5000 + Math.random() * 3000)), currency_code: 'ILS', currency_minor_unit: 2 } }]), { headers: { 'content-type': 'application/json' } }); }
+  if (url.includes('blk.co.il')) return new Response('Forbidden', { status: 403 });
+  PAGES++;
+  return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+};
+const w = (await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs')).default;
+const O = 'https://yestrin31-boop.github.io';
+const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
+  const r = await w.fetch(new Request('https://x' + path, { method: 'POST', headers: { Origin: O, 'content-type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) }), env, { waitUntil() {} });
+  let j = null; try { j = await r.json(); } catch {} return [r.status, j];
+};
+const n = (DB, k, who) => (DB.sq.prepare('SELECT n FROM usage WHERE day=? AND who=?').get(k, who) || { n: 0 }).n;
+const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
+const dev = (i) => ('dev' + String(i).padStart(10, '0'));
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
+const reset = () => { AI.mode = 'ok'; AI.calls = 0; CACHE.clear(); };
+const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TABLE IF NOT EXISTS subs (tok TEXT PRIMARY KEY, device TEXT NOT NULL, plan TEXT NOT NULL, yearly INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL, moves INTEGER NOT NULL DEFAULT 0, raw TEXT)'); DB.sq.prepare('INSERT INTO subs VALUES (?,?,?,?,?,?,0,?,0,NULL)').run('t' + device, device, plan, yearly, Date.now() + 86400000 * 20, 'ACTIVE', Date.now()); };
+
+// Deals near me: only verified + approved businesses, only while running, with terms and an end date
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const j = await call('/store', { action: 'join', site: 'https://www.goodstore.co.il', name: 'חנות טובה', email: 'owner@goodstore.co.il', cat: 'food' }, '30.0.0.1');
+  const id = j[1].id, key = j[1].key; globalThis.VERIFY = j[1].token;
+  const in2 = new Date(Date.now() + 2 * 86400_000).toISOString();
+  const d0 = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עסקית 49 ₪', terms: 'בימים א-ה 12:00-16:00, במקום בלבד', after: 49, before: 69, city: 'תל אביב', ends: in2 }, '30.0.0.1');
+  ok('deals: not before the business is verified and approved', d0[0] === 403);
+  await call('/store', { action: 'verify', id, key }, '30.0.0.1'); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(id);
+  const bad1 = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'x', terms: 'short', city: 'תל אביב', ends: in2 }, '30.0.0.1');
+  const bad2 = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עסקית', terms: 'תנאים מלאים כאן', city: 'תל אביב', ends: new Date(Date.now() + 90 * 86400_000).toISOString() }, '30.0.0.1');
+  const bad3 = await call('/store', { action: 'deal_add', id, key, kind: 'deal', title: 'מבצע', terms: 'תנאים מלאים כאן', before: 50, after: 60, city: 'תל אביב', ends: in2 }, '30.0.0.1');
+  const bad4 = await call('/store', { action: 'deal_add', id, key, kind: 'deal', title: 'מבצע', terms: 'תנאים מלאים כאן', city: 'תל אביב', ends: in2, url: 'https://evil.example.com/x' }, '30.0.0.1');
+  ok('deals: refused without terms, past 60 days, a "deal" price above the regular one, or a link off the business site', bad1[0] === 400 && bad2[0] === 400 && bad3[0] === 400 && bad4[0] === 400, [bad1[0], bad2[0], bad3[0], bad4[0]].join(','));
+  const d1 = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עסקית 49 ₪', terms: 'בימים א-ה 12:00-16:00, במקום בלבד', after: 49, before: 69, city: 'תל אביב', ends: in2, code: 'CHIPI10' }, '30.0.0.1');
+  const later = await call('/store', { action: 'deal_add', id, key, kind: 'surplus', title: 'מאפים בחצי מחיר', terms: 'מ־20:00 עד גמר המלאי', city: 'תל אביב', starts: new Date(Date.now() + 86400_000).toISOString(), ends: in2 }, '30.0.0.1');
+  const pub = await call('/deals', {}, '30.0.0.9');
+  ok('deals: a running deal is public with its terms, end and code; a future one is not shown yet', d1[0] === 200 && later[0] === 200 && pub[1].deals.length === 1 && pub[1].deals[0].terms && pub[1].deals[0].ends && pub[1].deals[0].code === 'CHIPI10', JSON.stringify(pub[1]).slice(0, 200));
+  const go = await w.fetch(new Request('https://x/dgo?d=' + d1[1].id), env, { waitUntil() {} });
+  const lst = await call('/store', { action: 'deal_list', id, key }, '30.0.0.1');
+  ok('deals: a click goes to the business site and is counted for it', go.status === 302 && lst[1].deals.find(x => x.id === d1[1].id).clicks30 === 1);
+  await call('/store', { action: 'deal_end', id, key, deal: d1[1].id }, '30.0.0.1');
+  CACHE.clear(); const pub2 = await call('/deals', {}, '30.0.0.9');
+  DB.sq.prepare("UPDATE stores SET status = 'paused' WHERE id = ?").run(id);
+  ok('deals: an ended deal disappears; a paused business shows nothing', pub2[1].deals.length === 0);
+}
+console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

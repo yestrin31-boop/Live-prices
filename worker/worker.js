@@ -2355,6 +2355,7 @@ async function portalTables(env) {
   if (PT_READY === env.DB) return; PT_READY = env.DB;
   await env.DB.batch([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS stores (id TEXT PRIMARY KEY, slug TEXT UNIQUE, name TEXT NOT NULL, host TEXT NOT NULL, site TEXT NOT NULL, email TEXT NOT NULL, cat TEXT, country TEXT, token TEXT NOT NULL, keyhash TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'pending\', kind TEXT, feed TEXT, report TEXT, items INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS store_deals (id TEXT PRIMARY KEY, sid TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, terms TEXT NOT NULL, before REAL, after REAL, code TEXT, club TEXT, hours TEXT, city TEXT, addr TEXT, online INTEGER NOT NULL DEFAULT 0, url TEXT, starts INTEGER NOT NULL, ends INTEGER NOT NULL, t INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS store_items (sid TEXT NOT NULL, sku TEXT NOT NULL, name TEXT NOT NULL, nm TEXT NOT NULL, price REAL NOT NULL, url TEXT NOT NULL, stock TEXT, ship REAL, deal TEXT, t INTEGER NOT NULL, PRIMARY KEY (sid, sku))'),
   ]);
 }
@@ -2504,6 +2505,37 @@ async function chipiStore(env, request, origin) {
     const clicks = ((await env.DB.prepare("SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?").bind('go:' + s.id, since).first()) || {}).c || 0;
     return json({ name: s.name, site: s.site, slug: s.slug, verified: !!s.verified, status: s.status, kind: s.kind, items: s.items, report: s.report ? JSON.parse(s.report) : null, clicks30: clicks, token: s.token }, 200, origin);
   }
+  // ---- Deals near me: a business publishes its own time-limited deal (deal, food, surplus food, quiet hours, club, coupon).
+  // Shown only for a verified, approved business, only between its start and end, with its terms; it ends by itself.
+  if (b.action === 'deal_add') {
+    if (!s.verified || s.status !== 'live') return json({ error: 'not live', why: 'deals show only after the site is verified and approved' }, 403, origin);
+    const now = Date.now(), kind = String(b.kind || ''), title = clean(b.title, 80), terms = clean(b.terms, 300);
+    if (!/^(deal|food|surplus|quiet|club|coupon)$/.test(kind) || !title || terms.length < 8) return json({ error: 'details', why: 'kind, title and terms are needed' }, 400, origin);
+    const starts = Math.max(now - 60_000, Date.parse(b.starts || '') || now), ends = Date.parse(b.ends || '');
+    if (!(ends > starts) || ends - now > 60 * 86400_000) return json({ error: 'dates', why: 'an end date is needed, at most 60 days ahead' }, 400, origin);
+    const before = Number(b.before) > 0 ? Math.round(Number(b.before) * 100) / 100 : null, after = Number(b.after) > 0 ? Math.round(Number(b.after) * 100) / 100 : null;
+    if (before && after && after >= before) return json({ error: 'prices', why: 'the deal price must be lower than the regular price' }, 400, origin);
+    const url = b.url ? String(b.url).slice(0, 300) : '';
+    if (url && !sameSite(url, s.host)) return json({ error: 'url', why: 'the link must be on your own site' }, 400, origin);
+    const online = b.online ? 1 : 0, city = clean(b.city, 40), addr = clean(b.addr, 80);
+    if (!online && !city) return json({ error: 'where', why: 'a city (or "online") is needed' }, 400, origin);
+    const active = await env.DB.prepare('SELECT COUNT(*) n FROM store_deals WHERE sid = ? AND ends > ?').bind(s.id, now).first();
+    if (active && active.n >= 20) return json({ error: 'too many', why: 'at most 20 active deals' }, 429, origin);
+    const id = rnd(10);
+    await env.DB.prepare('INSERT INTO store_deals (id, sid, kind, title, terms, before, after, code, club, hours, city, addr, online, url, starts, ends, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, s.id, kind, title, terms, before, after, clean(b.code, 30) || null, clean(b.club, 40) || null, clean(b.hours, 40) || null, city || null, addr || null, online, url || null, starts, ends, now).run();
+    return json({ ok: true, id }, 200, origin);
+  }
+  if (b.action === 'deal_list') {
+    const L = ((await env.DB.prepare('SELECT * FROM store_deals WHERE sid = ? AND ends > ? ORDER BY ends').bind(s.id, Date.now() - 7 * 86400_000).all()).results || []);
+    const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+    for (const x of L) x.clicks30 = ((await env.DB.prepare('SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?').bind('dg:' + x.id, since).first()) || {}).c || 0;
+    return json({ deals: L }, 200, origin);
+  }
+  if (b.action === 'deal_end') {
+    await env.DB.prepare('UPDATE store_deals SET ends = ? WHERE id = ? AND sid = ?').bind(Date.now(), clean(b.deal, 20), s.id).run();
+    return json({ ok: true }, 200, origin);
+  }
   if (b.action === 'upload' || b.action === 'connect') {
     if (!s.verified) return json({ error: 'verify first' }, 403, origin);
     if ((await usageN(env, d, 'sup:' + s.id)) >= PORTAL_UPLOADS_PER_DAY) return json({ error: 'too many', why: 'uploads per day' }, 429, origin);
@@ -2553,6 +2585,27 @@ async function portalSearch(env, q, he) {
   } catch { return []; }
 }
 // A click from Chipi to an approved store's product: counted per store per day (no person, no phone), then sent on.
+
+// Public: the deals running now, from approved businesses only. One cached answer for everyone (5 minutes), so it costs almost nothing.
+async function dealsNow(env, origin) {
+  const ck = new Request('https://chipi.cache/deals-now');
+  try { const c = await caches.default.match(ck); if (c) { const r = new Response(c.body, c); r.headers.set('Access-Control-Allow-Origin', origin || '*'); return r; } } catch {}
+  await portalTables(env);
+  const now = Date.now();
+  const L = ((await env.DB.prepare("SELECT d.id, d.kind, d.title, d.terms, d.before, d.after, d.code, d.club, d.hours, d.city, d.addr, d.online, d.url, d.starts, d.ends, s.name AS store, s.slug, s.id AS sid FROM store_deals d JOIN stores s ON s.id = d.sid WHERE s.status = 'live' AND s.verified = 1 AND d.starts <= ? AND d.ends > ? ORDER BY d.ends LIMIT 500").bind(now, now).all()).results || []);
+  const res = json({ deals: L, at: new Date(now).toISOString() }, 200, origin);
+  try { const c = new Response(JSON.stringify({ deals: L, at: new Date(now).toISOString() }), { headers: { 'content-type': 'application/json', 'Cache-Control': 'max-age=300' } }); await caches.default.put(ck, c); } catch {}
+  return res;
+}
+async function dealGo(env, url) {
+  const id = clean(url.searchParams.get('d'), 20);
+  await portalTables(env);
+  const x = id ? await env.DB.prepare("SELECT d.url, s.site, s.host FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.id = ? AND s.status = 'live' AND d.ends > ?").bind(id, Date.now()).first() : null;
+  if (!x) return new Response('Not found', { status: 404 });
+  const to = x.url && sameSite(x.url, x.host) ? x.url : x.site;
+  await ensureUsage(env.DB); await bump(env, today(), 'dg:' + id, 1);
+  return new Response(null, { status: 302, headers: { Location: to, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
+}
 async function portalGo(env, url) {
   const sid = clean(url.searchParams.get('s'), 20), to = String(url.searchParams.get('u') || '');
   await portalTables(env);
@@ -2672,6 +2725,7 @@ export default {
       const u = new URL(request.url);
       if (u.pathname.startsWith('/s/')) return portalPage(env, decodeURIComponent(u.pathname.slice(3)));
       if (u.pathname === '/go') return portalGo(env, u);
+      if (u.pathname === '/dgo') return dealGo(env, u);
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && env.ASSETS) {
       const r = await env.ASSETS.fetch(request);
@@ -2710,6 +2764,7 @@ export default {
     if (path === '/sub') return chipiSub(env, request, origin);
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/store') return chipiStore(env, request, origin);
+    if (path === '/deals') return dealsNow(env, origin);
     if (path === '/flag') return addFlag(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);
