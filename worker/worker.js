@@ -1861,6 +1861,28 @@ async function reverse(lat, lon, env) {
   if (env && a) { try { await memPut(env, k, { a }); } catch {} }
   return a;
 }
+// Address <-> place for the app. Nominatim's public server allows 1 request a second for the whole app, so answers are kept
+// 30 days and a new (not kept) lookup is made at most once a second app-wide and 40 times a day per network; otherwise the app does without.
+async function geoLookup(env, request, origin) {
+  let b = {}; try { b = await request.json(); } catch {}
+  const q = clean(b.q, 120), la = num(b.lat), lo = num(b.lon);
+  if (!q && (la == null || lo == null || la < 29 || la > 34 || lo < 34 || lo > 36.2)) return json({ error: 'bad request' }, 400, origin);
+  const k = q ? 'gc:' + q.toLowerCase().slice(0, 120) : 'rv:' + la.toFixed(4) + ',' + lo.toFixed(4);
+  const hit = await memGet(env, k, 30 * 86400_000).catch(() => null);
+  if (hit) return json(q ? { ll: hit.ll } : { a: hit.a }, 200, origin);
+  const ip = request.headers.get('cf-connecting-ip') || 'x', day = today();
+  try {
+    await ensureUsage(env.DB);
+    const n = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, 'geo:' + ip).first()) || { n: 0 }).n;
+    if (n >= 40) return json({ busy: 1 }, 200, origin);
+    const last = await env.DB.prepare("SELECT t FROM memory WHERE k = 'nom:last'").first();
+    if (last && Date.now() - last.t < 1100) return json({ busy: 1 }, 200, origin);
+    await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind('nom:last', '1', Date.now()).run();
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, 'geo:' + ip).run();
+  } catch {}
+  if (q) { const ll = await geocode(q, env); return json({ ll }, 200, origin); }
+  const a = await reverse(la, lo, env); return json({ a }, 200, origin);
+}
 async function geocode0(addr) {
   try {
     const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=il&limit=1&accept-language=he&q=' + encodeURIComponent(addr), { headers: { 'user-agent': 'Chipi price app (chipiapp1)' }, signal: AbortSignal.timeout(6000) });
@@ -2927,6 +2949,7 @@ export default {
     if (path === '/store') return chipiStore(env, request, origin);
     if (path === '/deals') return dealsNow(env, origin);
     if (path === '/fx') return fxAll(env, origin);
+    if (path === '/geo') return geoLookup(env, request, origin);
     if (path === '/deal_flag') return dealFlag(env, request, origin);
     if (path === '/deal_code') return dealCode(env, request, origin);
     if (path === '/flag') return addFlag(env, request, origin);

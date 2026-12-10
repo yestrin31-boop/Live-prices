@@ -30,6 +30,7 @@ globalThis.fetch = async (url, init) => {
     return new Response(JSON.stringify({ subscriptionState: G.state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', lineItems: [{ productId: G.product, expiryTime: new Date(Date.now() + 30 * 86400000).toISOString() }] }));
   }
   if (url.includes('boi.org.il/PublicApi/GetExchangeRates')) { if (globalThis.BOI_DOWN) throw new Error('down'); return new Response(JSON.stringify({ exchangeRates: ['USD:3.287:1', 'EUR:3.5733:1', 'GBP:4.2846:1', 'JPY:2.0381:100', 'CHF:4.1:1', 'CAD:2.3:1'].map(x => { const [key, r, u] = x.split(':'); return { key, currentExchangeRate: +r, unit: +u, lastUpdate: '2026-12-09T13:21:08Z' }; }) })); }
+  if (url.includes('nominatim.openstreetmap.org/search')) { globalThis.NOM = (globalThis.NOM || 0) + 1; return new Response(JSON.stringify([{ lat: '31.0', lon: '35.0' }])); }
   if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
   if (url.endsWith('/chipi-verify.txt')) return globalThis.VERIFY ? new Response(globalThis.VERIFY) : new Response('', { status: 404 });
   if (url.includes('/wp-json/wc/store/v1/products')) { if (!globalThis.WOO) return new Response('<html>no</html>', { headers: { 'content-type': 'text/html' } });
@@ -137,4 +138,13 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const b = (await call('/fx', {}))[1];
   ok('fx: when the bank is down, the last saved rates are shown and marked as not fresh', b.rates && b.rates.EUR === 3.5733 && b.stale === 1, JSON.stringify(b).slice(0, 200));
   globalThis.BOI_DOWN = 0; }
+
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  try { DB.sq.exec('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)'); } catch {}
+  globalThis.NOM = 0;
+  const a = (await call('/geo', { q: 'מצפה רמון' }, '80.0.0.1'))[1];
+  const b = (await call('/geo', { q: 'מצפה רמון' }, '80.0.0.2'))[1];
+  const c = (await call('/geo', { q: 'ירוחם' }, '80.0.0.3'))[1];
+  ok('geo: a place is asked from Nominatim once and then kept; a second new lookup within a second waits (app-wide limit)', a.ll && b.ll && a.ll[0] === 31 && globalThis.NOM === 1 && c.busy === 1, JSON.stringify([a, b, c, globalThis.NOM]));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
