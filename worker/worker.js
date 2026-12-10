@@ -2668,6 +2668,22 @@ async function portalSearch(env, q, he) {
 // Official maximum price of 95 petrol, self-service (Ministry of Energy, from 1.12.2026). The admin can update it (flag 'fuel95' = "price|date").
 const FUEL95 = { price: 7.61, from: '2026-12-01', src: 'משרד האנרגיה והתשתיות' };
 async function fuel95(env) { try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95'").first(); if (r && r.v) { const [p, d] = String(r.v).split('|'); if (Number(p) > 3 && Number(p) < 15) return { price: Number(p), from: d || '', src: FUEL95.src }; } } catch {} return FUEL95; }
+// Official Bank of Israel representative rates, all currencies, for the trip helper. Free public API; kept for 6 hours.
+async function fxAll(env, origin) {
+  const ck = new Request('https://chipi.cache/fx-all');
+  try { const c = await caches.default.match(ck); if (c) { const r = new Response(c.body, c); r.headers.set('Access-Control-Allow-Origin', origin || '*'); return r; } } catch {}
+  let body = null;
+  try {
+    const r = await fetch('https://boi.org.il/PublicApi/GetExchangeRates', { signal: AbortSignal.timeout(6000) });
+    const j = await r.json(); const rates = {}; let upd = '';
+    for (const x of (j && j.exchangeRates) || []) { const v = Number(x.currentExchangeRate) / (Number(x.unit) || 1); if (x.key && v > 0) { rates[x.key] = Math.round(v * 1e6) / 1e6; upd = upd || x.lastUpdate || ''; } }
+    if (Object.keys(rates).length > 5) { body = { rates, date: String(upd).slice(0, 10), src: 'בנק ישראל' }; try { await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind('fx:all', JSON.stringify(body), Date.now()).run(); } catch {} }
+  } catch {}
+  if (!body) { try { const f = await env.DB.prepare("SELECT v FROM memory WHERE k = 'fx:all'").first(); if (f) body = Object.assign(JSON.parse(f.v), { stale: 1 }); } catch {} }
+  if (!body) return json({ error: 'fx' }, 503, origin);
+  try { await caches.default.put(ck, new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', 'Cache-Control': 'max-age=21600' } })); } catch {}
+  return json(body, 200, origin);
+}
 async function dealsNow(env, origin) {
   const ck = new Request('https://chipi.cache/deals-now');
   try { const c = await caches.default.match(ck); if (c) { const r = new Response(c.body, c); r.headers.set('Access-Control-Allow-Origin', origin || '*'); return r; } } catch {}
@@ -2910,6 +2926,7 @@ export default {
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/store') return chipiStore(env, request, origin);
     if (path === '/deals') return dealsNow(env, origin);
+    if (path === '/fx') return fxAll(env, origin);
     if (path === '/deal_flag') return dealFlag(env, request, origin);
     if (path === '/deal_code') return dealCode(env, request, origin);
     if (path === '/flag') return addFlag(env, request, origin);

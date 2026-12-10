@@ -29,6 +29,7 @@ globalThis.fetch = async (url, init) => {
     if (url.includes('FAKE')) return new Response('{"error":{}}', { status: 404 });
     return new Response(JSON.stringify({ subscriptionState: G.state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', lineItems: [{ productId: G.product, expiryTime: new Date(Date.now() + 30 * 86400000).toISOString() }] }));
   }
+  if (url.includes('boi.org.il/PublicApi/GetExchangeRates')) { if (globalThis.BOI_DOWN) throw new Error('down'); return new Response(JSON.stringify({ exchangeRates: ['USD:3.287:1', 'EUR:3.5733:1', 'GBP:4.2846:1', 'JPY:2.0381:100', 'CHF:4.1:1', 'CAD:2.3:1'].map(x => { const [key, r, u] = x.split(':'); return { key, currentExchangeRate: +r, unit: +u, lastUpdate: '2026-12-09T13:21:08Z' }; }) })); }
   if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
   if (url.endsWith('/chipi-verify.txt')) return globalThis.VERIFY ? new Response(globalThis.VERIFY) : new Response('', { status: 404 });
   if (url.includes('/wp-json/wc/store/v1/products')) { if (!globalThis.WOO) return new Response('<html>no</html>', { headers: { 'content-type': 'text/html' } });
@@ -125,4 +126,15 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const page = await w.fetch(new Request('https://x/s/goodstore'), env, { waitUntil() {} }); const h = await page.text();
   ok('business page: founding badge and running deals with terms and end date', h.includes('עסק מייסד') && h.includes('עסקית 49') && h.includes('בתוקף עד'));
 }
+
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' };
+  await w.fetch(new Request('https://x/history', { method: 'POST', body: '{}' }), env, { waitUntil() {} }).catch(() => {});
+  try { DB.sq.exec('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)'); } catch {}
+  CACHE.clear(); globalThis.BOI_DOWN = 0;
+  const call = mkCall(env); const a = (await call('/fx', {}))[1];
+  ok('fx: official Bank of Israel rates, per one unit (yen per 1, not per 100)', a.rates && a.rates.USD === 3.287 && Math.abs(a.rates.JPY - 0.020381) < 1e-9 && a.date === '2026-12-09' && a.src === 'בנק ישראל', JSON.stringify(a).slice(0, 200));
+  CACHE.clear(); globalThis.BOI_DOWN = 1;
+  const b = (await call('/fx', {}))[1];
+  ok('fx: when the bank is down, the last saved rates are shown and marked as not fresh', b.rates && b.rates.EUR === 3.5733 && b.stale === 1, JSON.stringify(b).slice(0, 200));
+  globalThis.BOI_DOWN = 0; }
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
