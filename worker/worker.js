@@ -1132,6 +1132,13 @@ function typeOk(q, he, name) {
   return ts.every(t => wordIn(t, head));
 }
 function accessoryOnly(q, he, name) {
+  // "Tech21 EvoLite for AirPods Pro 2": the product searched for is named only after "for", so this is an item made for it.
+  const f = String(name || '').match(/^(.+?)\s(?:for|fits|עבור|מתאים ל[-־]?)\s?(.+)$/i), Q = String(q || '') + ' ' + String(he || '');
+  if (f && !/(^|\s)(for|fits|עבור|מתאים)(\s|$)/i.test(Q)) {
+    const qw = [...new Set(Q.toLowerCase().split(/[^0-9a-z\u05d0-\u05ea]+/).filter(w => w.length > 1))];
+    const has = (t) => qw.filter(w => t.toLowerCase().includes(w)).length;
+    if (qw.length && has(f[1]) < qw.length / 2 && has(f[2]) >= qw.length * 0.6) return true;
+  }
   const m = String(name || '').match(ACC_W); if (!m) return false;
   return !ACC_W.test(String(q || '') + ' ' + String(he || ''));
 }
