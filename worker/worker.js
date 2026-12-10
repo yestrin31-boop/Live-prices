@@ -143,11 +143,22 @@ function costMicro(u) {
 // FIXED: what the owner pays this month for other services (for example a paid hosting plan, if he ever approves one),
 // entered on the admin page. It comes out of the same monthly limit, so everything together stays under it.
 let FIXED_MICRO = 0;
+// The owner's limit is in shekels: 100 ILS a month, everything included. The dollar cap is lowered when the dollar
+// gets expensive, so VAT (18%) and a card fee (3%) never push the real charge over 100 ILS. Rate: Bank of Israel, daily.
+// Unknown rate: 4.5 is assumed (stricter than any rate in years).
+const OWNER_ILS_MONTH = 100;
+let FX_USD = 0;
+function ownerCapUsd() { const r = FX_USD > 2 && FX_USD < 10 ? FX_USD : 4.5; return Math.min(MONTHLY_BUDGET_USD, OWNER_ILS_MONTH / (r * 1.18 * 1.03)); }
+async function fxUpdate(env) {
+  const r = await fetch('https://boi.org.il/PublicApi/GetExchangeRate?key=USD', { signal: AbortSignal.timeout(8000) });
+  const j = await r.json(); const rate = Number(j && j.currentExchangeRate) / (Number(j && j.unit) || 1);
+  if (rate > 2 && rate < 10) { await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind('fx:usd', String(rate), Date.now()).run(); FX_USD = rate; }
+}
 function caps(env, assist, grow) {
   // A Cloudflare variable may lower the caps, never raise them above the owner's limit.
   const g = Math.max(0, Number(grow) || 0), fx = Math.max(0, FIXED_MICRO || 0);
   const day = Math.max(0, (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) - fx / 30) + g / 30;
-  const month = Math.max(0, (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, MONTHLY_BUDGET_USD) * 1e6) - fx) + g;
+  const month = Math.max(0, (Math.min(Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_USD, ownerCapUsd()) * 1e6) - fx) + g;
   // The helper and photo identification may use the whole day; everything else stops at 85%, so they keep working.
   return { day: Math.round(assist ? day : day * 0.85), month: Math.round(assist ? month : month * 0.85) };
 }
@@ -158,6 +169,7 @@ async function growMicro(env) {
     const rows = ((await env.DB.prepare("SELECT who, n FROM usage WHERE day = ? AND who IN ('grow','fixed')").bind(thisMonth()).all()).results || []);
     const get = (w) => (rows.find(r => r.who === w) || { n: 0 }).n;
     FIXED_MICRO = get('fixed');
+    try { const f = await env.DB.prepare("SELECT v, t FROM memory WHERE k = 'fx:usd'").first(); FX_USD = f && Date.now() - f.t < 10 * 86400_000 ? Number(f.v) : 0; } catch { FX_USD = 0; }
     return get('grow');
   } catch { return 0; }
 }
@@ -2089,6 +2101,7 @@ async function chipiAdmin(env, request, origin) {
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
+    fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
@@ -2698,6 +2711,7 @@ export default {
   async scheduled(event, env, ctx) {
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
+      try { if (new Date().getUTCHours() === 6 && new Date().getUTCMinutes() < 15) await fxUpdate(env); } catch (e) { console.log('fx', e && e.message); }
     ctx.waitUntil((async () => {
       try { await recheckWatches(env); } catch (e) { console.log('watch', e && e.message); }
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
