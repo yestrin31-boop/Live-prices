@@ -403,5 +403,28 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const r2 = await call('/assist', { device: dev(1402), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.3');
   const a = await call('/admin', {}, '26.0.0.4', { 'x-admin-key': 'k'.repeat(20) });
   ok('real bill $25 (over the $20 cap): all paid features off, owner told, admin shows it', r2[0] === 503 && TG.some(t => /עצירת חירום/.test(t)) && a[1].real_bill.usd === 25 && a[1].real_bill.stopped, `helper ${r2[0]}, msgs ${TG.length}, bill ${a[1].real_bill.usd}`); }
+// 33. Notices: rights / takedown / outdated reach one admin inbox, nothing removed by itself, rate-limited, owner told on rights
+{ reset(); TG = []; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  const r1 = await call('/notice', { kind: 'rights', text: 'Our trademark is used on a product page', url: 'https://brand.example/x', contact: 'legal@brand.example', device: 'abcdef1234567890' }, '40.0.0.1');
+  const r2 = await call('/notice', { kind: 'outdated', text: 'The price changed last week', device: 'abcdef1234567890' }, '40.0.0.1');
+  const bad = await call('/notice', { kind: 'hack', text: 'x' }, '40.0.0.1');
+  let last; for (let i = 0; i < 5; i++) last = await call('/notice', { kind: 'other', text: 'spam number ' + i, device: 'abcdef1234567890' }, '40.0.0.1');
+  const rep = await call('/admin', {}, '40.0.0.2', H); const N = rep[1].notices || [];
+  const set = await call('/admin', { action: 'notice_set', id: r1[1].id, status: 'handled', note: 'answered' }, '40.0.0.2', H);
+  const after = ((set[1].notices || []).find(x => x.id === r1[1].id) || {}).status;
+  ok('Notices: one inbox, owner told about rights, bad kinds refused, 5 a day per phone, owner closes them',
+    r1[0] === 200 && r2[0] === 200 && bad[0] === 400 && last[0] === 429 && N.length === 5 && N.some(x => x.kind === 'rights' && x.contact === 'legal@brand.example') && TG.some(t => /הפרת זכויות/.test(t)) && after === 'handled' && rep[1].legal && rep[1].legal.list && rep[1].legal.list.admitad,
+    `r1 ${r1[0]} r2 ${r2[0]} bad ${bad[0]} last ${last[0]} n ${N.length} tg ${TG.length} after ${after}`); }
+// 34. Admitad §4.15: an advertiser joined through Admitad is not activated through another network without the owner's written-consent mark
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  await DB.prepare('CREATE TABLE IF NOT EXISTS adm_programs (id INTEGER PRIMARY KEY, name TEXT, site TEXT, host TEXT, regions TEXT, il INTEGER, cats TEXT, pay TEXT, max_pct REAL, max_fix REAL, cur TEXT, cookie INTEGER, ecpc REAL, cr REAL, deeplink INTEGER, conn TEXT, golink TEXT, feeds INTEGER, traffic TEXT, t INTEGER NOT NULL)').run();
+  await DB.prepare("INSERT INTO adm_programs (id, name, host, conn, t) VALUES (1, 'ShopA', 'shopa.com', 'active', 1), (2, 'ShopB', 'shopb.com', '', 1)").run();
+  const a = await call('/admin', { action: 'partner_set', id: 'cj-a', network: 'cj', hosts: 'shopa.com', template: 'https://cj.example/c?u={url}', status: 'active' }, '41.0.0.1', H);
+  const b = await call('/admin', { action: 'partner_set', id: 'cj-a', network: 'cj', hosts: 'shopa.com', template: 'https://cj.example/c?u={url}', status: 'active', admitad_ok: true }, '41.0.0.1', H);
+  const c = await call('/admin', { action: 'partner_set', id: 'cj-b', network: 'cj', hosts: 'shopb.com', template: 'https://cj.example/c?u={url}', status: 'active' }, '41.0.0.1', H);
+  const pb = (c[1].partners || []).find(x => x.id === 'cj-b') || {};
+  ok('Admitad 4.15: joined advertiser blocked via another network until written consent is marked; listed-only advertiser allowed with a warning',
+    /4\.15/.test(a[1].note || '') && /נשמר/.test(b[1].note || '') && /נשמר/.test(c[1].note || '') && /Admitad/.test(pb.note || '') && (c[1].legal.conflicts || []).length === 2,
+    `a ${a[1].note} | b ${b[1].note} | c ${c[1].note} | note ${pb.note} | conflicts ${JSON.stringify(c[1].legal && c[1].legal.conflicts)}`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

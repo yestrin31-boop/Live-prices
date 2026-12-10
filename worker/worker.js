@@ -743,7 +743,30 @@ async function addReport(env, request, origin) {
 // store for the same product (wrong price, link that doesn't lead to the product, store doesn't sell it)
 // within 14 days, that store's offer is removed from the shared memory, so nobody else sees it; the next
 // check reads the store's page again. One report alone changes nothing, so a single person can't hide a store.
-const FLAG_KINDS = /^(price|link|other_product|no_stock|other)$/;
+const FLAG_KINDS = /^(price|link|other_product|no_stock|outdated|other)$/;
+// ---------- Notices: rights, takedown, wrong price, outdated information ----------
+// One inbox in the admin page for everything a person or a business asks us to fix or remove.
+// A notice never removes anything by itself: the owner reads it and decides (a takedown can't be abused to hide a competitor).
+// Contact details are optional, used only to answer, and erased a year after the notice is closed.
+const NOTICE_KINDS = /^(rights|takedown|price|outdated|other)$/;
+async function noticeTable(env) { await env.DB.prepare("CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, url TEXT, text TEXT NOT NULL, contact TEXT, lang TEXT, status TEXT NOT NULL DEFAULT 'new', note TEXT, device TEXT, t INTEGER NOT NULL, done_t INTEGER)").run(); }
+async function addNotice(env, request, origin) {
+  if (request.method !== 'POST') return json({ error: 'post only' }, 405, origin);
+  if (!env.DB) return json({ error: 'db missing' }, 501, origin);
+  let b; try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const kind = String(b.kind || ''), text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+  if (!NOTICE_KINDS.test(kind) || text.length < 5) return json({ error: 'missing fields' }, 400, origin);
+  const u = String(b.url || '').trim(), url = /^https?:\/\/\S{3,}$/.test(u) ? u.slice(0, 400) : '';
+  const device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : '';
+  const who = 'notice:' + (device || request.headers.get('cf-connecting-ip') || 'x'), d = today();
+  await noticeTable(env); await ensureUsage(env.DB);
+  if (await usageN(env, d, who) >= 5) return json({ error: 'too many' }, 429, origin);
+  if (await usageN(env, d, 'notice:all') >= 300) return json({ error: 'busy' }, 429, origin);
+  await bump(env, d, who, 1); await bump(env, d, 'notice:all', 1);
+  const r = await env.DB.prepare('INSERT INTO notices (kind, url, text, contact, lang, device, t) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id').bind(kind, url, text, clean(b.contact, 120), clean(b.lang, 5), device, Date.now()).first();
+  if (/^(rights|takedown)$/.test(kind)) await notifyOwner(env, 'צ׳יפי: התקבלה פנייה ' + (kind === 'rights' ? 'על הפרת זכויות' : 'לבקשת הסרת תוכן') + ' (#' + (r && r.id) + '). הפרטים בלוח הניהול, בפניות.').catch(() => {});
+  return json({ ok: true, id: r && r.id }, 200, origin);
+}
 async function flagTable(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, pk TEXT, q TEXT, name TEXT, kind TEXT, store TEXT, host TEXT, url TEXT, price REAL, device TEXT, net TEXT, t INTEGER, done INTEGER DEFAULT 0, outcome TEXT)').run();
   for (const c of ['net TEXT', 'outcome TEXT']) { try { await env.DB.prepare('ALTER TABLE user_reports ADD COLUMN ' + c).run(); } catch {} }
@@ -771,7 +794,7 @@ async function addFlag(env, request, origin) {
   // - The store blocks reading: 2 phones on 2 different networks within 14 days mark the offer "needs checking" (it is not removed).
   // At most 12 re-reads per store per hour, so reports can't be used to hammer a store's site.
   let removed = false, outcome = '';
-  if (host && /^(price|link|no_stock)$/.test(kind)) {
+  if (host && /^(price|link|no_stock|outdated)$/.test(kind)) {
     const keys = ['live:' + liveKey(q), 'live:' + liveKey(q) + ':style'];
     const rows = [];
     for (const k of keys) { const row = await env.DB.prepare('SELECT v FROM memory WHERE k = ?').bind(k).first().catch(() => null); if (row) { try { rows.push([k, JSON.parse(row.v)]); } catch {} } }
@@ -791,7 +814,7 @@ async function addFlag(env, request, origin) {
       } else outcome = 'confirmed:' + page.price;
     } else {
       // The page can't be read: fall back to counting reports, from different phones on different networks.
-      const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) AS d, COUNT(DISTINCT net) AS nn FROM user_reports WHERE pk = ? AND host = ? AND kind IN ('price','link','no_stock') AND (outcome IS NULL OR outcome IN ('unreadable','busy')) AND t > ?").bind(pk, host, now - 14 * 86400_000).first();
+      const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) AS d, COUNT(DISTINCT net) AS nn FROM user_reports WHERE pk = ? AND host = ? AND kind IN ('price','link','no_stock','outdated') AND (outcome IS NULL OR outcome IN ('unreadable','busy')) AND t > ?").bind(pk, host, now - 14 * 86400_000).first();
       // Reports alone don't prove a mistake: the offer stays, marked "needs checking" and shown after the others, until the page can be read again.
       if (n && n.d >= 2 && n.nn >= 2) { await save(v => { for (const o of [...(v.verified || []), ...(v.unverified || [])]) if (same(o)) o.flagged = true; }); outcome = 'reports'; }
       else outcome = page ? 'unreadable' : (offer ? 'busy' : 'not_in_memory');
@@ -2178,7 +2201,7 @@ async function chipiAdmin(env, request, origin) {
     await env.DB.prepare('UPDATE store_deals SET state = ? WHERE id = ?').bind(b.state, clean(b.id, 20)).run();
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
   }
-  if (/^partner_/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
+  if (/^(partner_|network_set$|notice_set$|legal_set$|terms_check$)/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -2223,6 +2246,8 @@ async function chipiAdmin(env, request, origin) {
     usage_7d: await usageReport(env, 7).catch(() => []),
     serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
+    notices: await (async () => { try { await noticeTable(env); return ((await env.DB.prepare("SELECT id, kind, url, text, contact, lang, status, note, t, done_t FROM notices ORDER BY (status = 'new') DESC, t DESC LIMIT 80").all()).results || []); } catch { return []; } })(),
+    legal: await legalReport(env).catch(() => null),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
@@ -3175,11 +3200,27 @@ async function partnerAdmin(env, b) {
       const others = ((await env.DB.prepare("SELECT id, hosts FROM partners WHERE status = 'active' AND id != ?").bind(id).all()).results || []);
       const clash = others.find(o => String(o.hosts).split(',').some(x => hosts.includes(x.trim())));
       if (clash) return 'כבר יש שותף פעיל לאותו אתר: ' + clash.id + '. אי אפשר שניים (כפילות).';
+      // Admitad §4.15: while the Admitad agreement runs and 6 months after, no paid cooperation with an Admitad advertiser
+      // outside Admitad without Admitad's written consent. An advertiser we joined through Admitad is not activated through
+      // another network or directly unless the owner confirms that written consent exists. Others are only warned about.
+      const net = clean(b.network, 40).toLowerCase();
+      if (net !== 'admitad') { const c = await noncircCheck(env, hosts); if (c.joined.length && b.admitad_ok !== true) return 'לא הופעל: ' + c.joined.join(', ') + ' מחובר דרך Admitad. לפי סעיף 4.15 בהסכם Admitad צריך אישור כתוב מ־Admitad לפני הפעלה דרך רשת אחרת או ישירות. אם יש אישור כתוב, סמן "יש אישור כתוב מ־Admitad" ושמור שוב.'; if (c.listed.length) b.note = (clean(b.note, 140) + ' · ⚠️ מופיע בקטלוג Admitad (סעיף 4.15, לבדוק עם עו״ד)').trim(); }
     }
     await env.DB.prepare('INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, network = excluded.network, hosts = excluded.hosts, template = excluded.template, status = excluded.status, note = excluded.note, t = excluded.t')
       .bind(id, clean(b.name, 60) || id, clean(b.network, 40), hosts.join(','), template, status, clean(b.note, 200), Date.now()).run();
     PARTNERS = null; return 'נשמר';
   }
+  if (b.action === 'notice_set') {
+    const id = Math.round(Number(b.id) || 0), st = /^(new|waiting|handled|rejected)$/.test(String(b.status)) ? b.status : '';
+    if (!id || !st) return 'חסר מספר פנייה או מצב';
+    await noticeTable(env); await env.DB.prepare('UPDATE notices SET status = ?, note = ?, done_t = ? WHERE id = ?').bind(st, clean(b.note, 300), st === 'new' ? null : Date.now(), id).run(); return 'נשמר';
+  }
+  if (b.action === 'legal_set') {
+    const id = clean(b.id, 30).toLowerCase().replace(/[^a-z0-9_-]/g, ''), f = String(b.field || '');
+    if (!id || !/^(signup|agreed|connected|active|risk|cap|notes|law)$/.test(f)) return 'שדה לא מוכר';
+    const o = (await memGet(env, 'legal:svc', 4000 * 864e5).catch(() => null)) || {}; o[id] = Object.assign({}, o[id] || {}, { [f]: clean(b.value, 300) }); await memPut(env, 'legal:svc', o); return 'נשמר';
+  }
+  if (b.action === 'terms_check') { await termsWatch(env, true); return 'נבדק'; }
   if (b.action === 'network_set') {
     const id = clean(b.id, 30).toLowerCase().replace(/[^a-z0-9_-]/g, ''), f = String(b.field || ''); if (!id || !/^(name|signup|approval|api|rights|cost|legal|commercial)$/.test(f)) return 'שדה לא מוכר';
     const o = (await memGet(env, 'aff:networks', 4000 * 864e5).catch(() => null)) || {}; o[id] = Object.assign({}, o[id] || {}, { [f]: clean(b.value, 200) }); await memPut(env, 'aff:networks', o); return 'נשמר';
@@ -3205,6 +3246,60 @@ async function partnerAdmin(env, b) {
     return 'נשמר';
   }
   return null;
+}
+// ---------- Legal and money control centre (admin page) ----------
+// What we know about every supplier and network: sign-up, agreement, connection, activity, law and courts, caps, risk.
+// Defaults are what was checked in the agreements on 10.12.2026; the admin page can change any field (legal_set).
+// "risk" is an estimate for the owner and his lawyer, not a legal opinion.
+const LEGAL = {
+  anthropic: { name: 'Anthropic (AI)', kind: 'ספק', signup: 'כן', agreed: 'כן (תנאי API מסחריים)', connected: 'כן', active: 'כן', law: 'לפי תנאי Anthropic', risk: '🟡', cap: 'תקרה בקוד', notes: 'לוודא בקונסול שאין טעינה אוטומטית (Auto-reload)', terms: 'https://www.anthropic.com/legal/commercial-terms' },
+  cloudflare: { name: 'Cloudflare', kind: 'אחסון', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי Cloudflare', risk: '🟢', cap: 'מסלול חינמי: מעבר למכסה = שגיאה, לא חיוב', notes: 'לוודא שהמסלול Workers Free ואין כרטיס', terms: 'https://www.cloudflare.com/terms/' },
+  github: { name: 'GitHub', kind: 'אחסון קוד', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי GitHub', risk: '🟢', cap: 'חינם', notes: 'מאגר ציבורי: אין מפתחות בקוד', terms: 'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service' },
+  serper: { name: 'Serper', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'אנגליה', risk: '🟡', cap: 'קרדיטים חד־פעמיים, בלי כרטיס', notes: 'שיפוי הדדי; שירות לעסקים. להחליף מפתח שנחשף', terms: 'https://serper.dev/terms' },
+  brightdata: { name: 'Bright Data', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'ישראל, תל אביב (§11.4)', risk: '🟡', cap: '4,500 בחודש, 150 ביום (בקוד)', notes: '§8 שיפוי שלנו; §7 אחריותם עד חודש דמים; §4.1 אחרי ניסיון צריך אמצעי תשלום', terms: 'https://brightdata.com/license' },
+  serpapi: { name: 'SerpApi', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'טקסס (§18)', risk: '🟡', cap: '240 בחודש, 8 ביום (בקוד)', notes: '§14 שיפוי שלנו; ההגנה המשפטית שלהם לא חלה על המסלול החינמי', terms: 'https://serpapi.com/legal' },
+  admitad: { name: 'Admitad', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'כן (קטלוג)', active: 'לא (אין תוכנית פעילה)', law: 'גרמניה, שטוטגרט (§14.3)', risk: '🟡', cap: 'חינם', notes: '§4.15 אי־עקיפה + 6 חודשים, קנס = תגמול 6 חודשים; §5.12 קנס 500 €; §8.4 חשבון לא פעיל 9 חודשים נמחק עם היתרה', terms: 'https://www.admitad.com/terms-for-publishers/' },
+  travelpayouts: { name: 'Travelpayouts', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'הונג קונג, בוררות HKIAC (§6.1, §6.5)', risk: '🟡', cap: 'חינם', notes: '§5.2.1 פיצוי מוגבל לעמלה שלא שולמה; אין סעיף שיפוי כללי; §6.4 העברה לחברה רק באישור כתוב', terms: 'https://support.travelpayouts.com/hc/en-us/articles/203956053' },
+  cj: { name: 'CJ Affiliate', kind: 'שותפים', signup: 'בתהליך', agreed: 'לבדוק בחשבון', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: 'חינם', notes: 'לקרוא את ההסכם מתוך החשבון לפני הפעלה', terms: 'https://www.cj.com/legal/publisher-service-agreement' },
+  impact: { name: 'impact.com', kind: 'שותפים', signup: 'לא ידוע', agreed: 'לא ידוע', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: '-', notes: 'לפי מקור משני: קליפורניה, שיפוי רחב', terms: 'https://impact.com/legal/partner-service-and-program-agreements.pdf' },
+  affiracle: { name: 'Affiracle', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'לא נמצא נוסח ציבורי', risk: '⚪', cap: 'חינם', notes: 'לבקש את ההסכם מהחשבון או מהתמיכה', terms: '' },
+  osm: { name: 'OpenStreetMap', kind: 'מידע', signup: '-', agreed: 'רישיון ODbL', connected: 'כן', active: 'כן', law: 'רישיון פתוח', risk: '🟢', cap: 'חינם', notes: 'קרדיט מוצג', terms: 'https://www.openstreetmap.org/copyright' },
+  prices_law: { name: 'קובצי מחירים (חוק שקיפות)', kind: 'מידע', signup: '-', agreed: '-', connected: 'כן', active: 'כן', law: 'ישראל', risk: '🟢', cap: 'חינם', notes: 'פרסום חובה של הרשתות', terms: '' }
+};
+const TERMS_WATCH = { admitad: 'https://www.admitad.com/terms-for-publishers/', brightdata: 'https://brightdata.com/license', serper: 'https://serper.dev/terms', serpapi: 'https://serpapi.com/legal', travelpayouts: 'https://support.travelpayouts.com/hc/en-us/articles/203956053', anthropic: 'https://www.anthropic.com/legal/commercial-terms', cloudflare: 'https://www.cloudflare.com/terms/' };
+// Once a week each terms page is read once (robots.txt respected). If its text changed, the owner gets one message.
+// Nothing else happens: no agreement is accepted or refused automatically.
+async function termsWatch(env, force) {
+  const n = new Date(); if (!force && !(n.getUTCDay() === 1 && n.getUTCHours() === 5 && n.getUTCMinutes() < 15)) return;
+  const o = (await memGet(env, 'legal:terms', 4000 * 864e5).catch(() => null)) || {}, changed = [];
+  for (const [id, u] of Object.entries(TERMS_WATCH)) {
+    const prev = o[id] || {}; let txt = '';
+    try { if (await robotsOk(env, u)) { const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ChipiTermsCheck/1.0)' } }); if (r.ok) txt = (await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/[A-Za-z0-9_+\/=-]{24,}|\d{6,}/g, ' ').replace(/\s+/g, ' ').trim(); } else { o[id] = { ...prev, checked: Date.now(), ok: false, why: 'robots' }; continue; } } catch {}
+    if (txt.length < 500) { o[id] = { ...prev, checked: Date.now(), ok: false }; continue; }
+    const h = await sha(txt);
+    if (prev.h && prev.h !== h) { changed.push(LEGAL[id] ? LEGAL[id].name : id); o[id] = { h, checked: Date.now(), ok: true, changed: Date.now() }; }
+    else o[id] = { ...prev, h, checked: Date.now(), ok: true, first: prev.first || Date.now() };
+  }
+  await memPut(env, 'legal:terms', o);
+  if (changed.length) await notifyOwner(env, 'צ׳יפי: התנאים השתנו אצל ' + changed.join(', ') + '. כדאי לקרוא את השינוי לפני שממשיכים. כלום לא שונה אוטומטית.').catch(() => {});
+}
+async function noncircCheck(env, hosts) {
+  const out = { joined: [], listed: [] };
+  try { await admTable(env); for (const h of hosts) { const r = await env.DB.prepare("SELECT name, conn FROM adm_programs WHERE host = ? OR host = ? LIMIT 1").bind(h, 'www.' + h).first(); if (r) (r.conn === 'active' ? out.joined : out.listed).push(r.name || h); } } catch {}
+  return out;
+}
+async function legalReport(env) {
+  const o = (await memGet(env, 'legal:svc', 4000 * 864e5).catch(() => null)) || {}, t = (await memGet(env, 'legal:terms', 4000 * 864e5).catch(() => null)) || {};
+  const m = thisMonth(), list = {};
+  for (const k of Object.keys(LEGAL)) list[k] = Object.assign({}, LEGAL[k], o[k] || {}, { terms_watch: t[k] || null });
+  const c = caps(env, true, 0);
+  list.anthropic.used = Math.round((await usageN(env, m, 'spend')) / 1e4) / 100 + ' $ מתוך ' + Math.round(c.month / 1e4) / 100 + ' $ החודש';
+  list.serper.used = (await usageN(env, m, 'serper')) + ' החודש';
+  list.brightdata.used = (await usageN(env, m, 'brightdata')) + ' מתוך 4,500 החודש';
+  list.serpapi.used = (await usageN(env, m, 'serpapi')) + ' מתוך 240 החודש';
+  let conflicts = [];
+  try { await partnersTable(env); const act = ((await env.DB.prepare("SELECT id, network, hosts FROM partners WHERE status = 'active'").all()).results || []).filter(p => String(p.network || '').toLowerCase() !== 'admitad'); for (const p of act) { const c2 = await noncircCheck(env, String(p.hosts).split(',')); if (c2.joined.length || c2.listed.length) conflicts.push({ id: p.id, network: p.network, joined: c2.joined, listed: c2.listed }); } } catch {}
+  return { checked_on: '2026-12-10', list, conflicts };
 }
 const AFF_RESERVE = 0.2;
 // Every affiliate network in one table: where we stand on each step. Defaults are what is known today; the admin page can
@@ -3378,6 +3473,8 @@ export default {
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
+    // Notices (rights, takedown, wrong or old information) must reach the owner even when the AI key is missing.
+    if (new URL(request.url).pathname === '/notice') return addNotice(env, request, origin);
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
 
     sampleReq(env);
@@ -3420,6 +3517,8 @@ export default {
       try { await recheckSubs(env); } catch (e) { console.log('subs', e && e.message); }
       try { await noteSubCaps(env); } catch (e) { console.log('subcaps', e && e.message); }
       try { if (new Date().getUTCMinutes() < 15) await billGuard(env); } catch (e) { console.log('bill', e && e.message); }
+      try { await termsWatch(env, false); } catch (e) { console.log('terms', e && e.message); }
+      try { await noticeTable(env); await env.DB.prepare("UPDATE notices SET contact = '' WHERE status != 'new' AND done_t < ? AND contact != ''").bind(Date.now() - 365 * 864e5).run(); } catch {}
       try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
     })());
   },
