@@ -106,7 +106,8 @@ const NOT_BILLED = [400, 401, 402, 403, 404, 413, 429, 529];
 const DAILY_BUDGET_USD = 0.75;
 const MONTHLY_BUDGET_USD = 20;
 const SAFE_USD_ILS = 4.0;              // a dollar counted at 4.0 ILS on purpose (today it is less)
-const SUB_AI_SHARE = 0.95;             // the most of a subscriber's net payment that may go to AI (covers the promised checks even at the highest cost)
+const SUB_AI_SHARE = 0.75;             // the most of a subscriber's net payment that may go to AI: still covers the promised checks at the highest cost
+                                       // (20 x 6.5 cents x 4 ILS = 73% of the basic plan's net), and leaves at least 25% (owner approved lowering from 95%, 10.12.2026)
 const PLANS = {                        // price with VAT, live checks a month
   basic: { m: 9.90, y: 99, checks: 20 },
   premium: { m: 19.90, y: 199, checks: 40 },
@@ -115,7 +116,9 @@ const PLANS = {                        // price with VAT, live checks a month
 function subCapMicro(plan, yearly) {
   const p = PLANS[plan]; if (!p) return 0;
   const netIls = (yearly ? p.y / 12 : p.m) / 1.18 * 0.85;
-  return Math.floor(netIls * SUB_AI_SHARE / SAFE_USD_ILS * 1e6);
+  // 75% normally; a plan whose promised checks need more at the worst cost (the yearly plans: about 87%) gets just what they need, never over 95%.
+  const need = p.checks * 0.065 * SAFE_USD_ILS / netIls * 1.02;
+  return Math.floor(netIls * Math.min(0.95, Math.max(SUB_AI_SHARE, need)) / SAFE_USD_ILS * 1e6);
 }
 const LIVE_PER_MONTH = 10;             // new live checks per phone per month (free plan)
 const LIVE_PER_DAY_MAX = 5;            // and at most this many in one day
