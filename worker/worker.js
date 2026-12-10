@@ -141,7 +141,9 @@ function costMicro(u) {
   if (!u) return 0;
   const ws = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
   const inT = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-  return Math.round(inT * 0.1 + (u.output_tokens || 0) * 0.5 + ws * 10000);
+  // A prompt over 100,000 input tokens (cache included) is billed at 5x for the whole request (Haiku 5.5 price list).
+  const x = inT > 100_000 ? 5 : 1;
+  return Math.round((inT * 0.1 + (u.output_tokens || 0) * 0.5) * x + ws * 10000);
 }
 // FIXED: what the owner pays this month for other services (for example a paid hosting plan, if he ever approves one),
 // entered on the admin page. It comes out of the same monthly limit, so everything together stays under it.
