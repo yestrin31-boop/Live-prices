@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['data/build.py', 'data/geo.py', 'data/stores.py', 'data/sitemaps.py', 'data/store_candidates.txt', '.github/workflows/supermarket-prices.yml']
+    paths: ['data/build.py', 'data/promos.py', 'data/geo.py', 'data/stores.py', 'data/sitemaps.py', 'data/store_candidates.txt', '.github/workflows/supermarket-prices.yml']
 permissions:
   contents: write
 concurrency:
@@ -26,6 +26,9 @@ jobs:
       - run: python data/build.py out
         env:
           STORES_PER_GROUP: '3'
+      - name: Chain promotions (PromoFull files, same law); a failure here never stops the prices
+        run: cd data && python promos.py ../out
+        continue-on-error: true
       - name: Map data for all of Israel from the OpenStreetMap extract (ATMs, fuel, chain branches, towns)
         run: python data/geo.py out
         continue-on-error: true
