@@ -2683,6 +2683,22 @@ async function portalTables(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS store_items (sid TEXT NOT NULL, sku TEXT NOT NULL, name TEXT NOT NULL, nm TEXT NOT NULL, price REAL NOT NULL, url TEXT NOT NULL, stock TEXT, ship REAL, deal TEXT, t INTEGER NOT NULL, PRIMARY KEY (sid, sku))'),
   ]);
   for (const c of ["state TEXT NOT NULL DEFAULT 'ok'", 'checked TEXT', 'unique_codes INTEGER NOT NULL DEFAULT 0']) { try { await env.DB.prepare('ALTER TABLE store_deals ADD COLUMN ' + c).run(); } catch {} }
+  try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN fresh INTEGER').run(); } catch {}   // last successful read of the catalogue
+  // Search index: one row per product word list, so a search reads only matching rows instead of every product.
+  try {
+    await env.DB.prepare("CREATE VIRTUAL TABLE IF NOT EXISTS store_fts USING fts5(nm, sid UNINDEXED, sku UNINDEXED, tokenize = 'unicode61')").run();
+    const a = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM store_fts) f, (SELECT COUNT(*) FROM store_items) i').first();
+    if (a && a.i > 0 && a.f === 0) await env.DB.prepare('INSERT INTO store_fts (nm, sid, sku) SELECT nm, sid, sku FROM store_items').run();
+    FTS_OK = true;
+  } catch { FTS_OK = false; }
+}
+let FTS_OK = false;
+const ftsDel = (env, sid, sku) => env.DB.prepare('DELETE FROM store_fts WHERE sid = ? AND sku = ?').bind(sid, sku);
+const ftsAdd = (env, sid, sku, nm) => env.DB.prepare('INSERT INTO store_fts (nm, sid, sku) VALUES (?, ?, ?)').bind(nm, sid, sku);
+// Remove a whole catalogue (store paused, feed switched off, store deleted): products and their index rows.
+async function dropItems(env, sid) {
+  await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(sid).run();
+  if (FTS_OK) try { await env.DB.prepare('DELETE FROM store_fts WHERE sid = ?').bind(sid).run(); } catch {}
 }
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 // A public https web site only: no IP addresses, no local or internal names, a normal domain.
@@ -2788,14 +2804,23 @@ async function saveItems(env, s, rows, kind, feed) {
   for (const r of rows.slice(0, PORTAL_MAX_ITEMS)) { const [it, reason] = portalRow(r, s.host); if (!it) { why[reason] = (why[reason] || 0) + 1; continue; } if (seen.has(it.sku)) { why['duplicate'] = (why['duplicate'] || 0) + 1; continue; } seen.add(it.sku); items.push(it); }
   const sample = items.length ? await priceSample(items, env) : { checked: 0, read: 0, same: 0 };
   const t = Date.now();
-  await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(s.id).run();
-  for (let i = 0; i < items.length; i += 40) {
-    const part = items.slice(i, i + 40);
-    await env.DB.prepare('INSERT INTO store_items (sid, sku, name, nm, price, url, stock, ship, deal, t) VALUES ' + part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', '))
-      .bind(...part.flatMap(it => [s.id, it.sku, it.name, it.nm, it.price, it.url, it.stock, it.ship, it.deal, t])).run();
+  // Only what changed is written: new and changed products, and products that left the catalogue. An unchanged product
+  // costs no write; the store's "fresh" time says when its whole catalogue was last read successfully.
+  const old = new Map(((await env.DB.prepare('SELECT sku, name, nm, price, url, stock, ship, deal FROM store_items WHERE sid = ?').bind(s.id).all()).results || []).map(r => [r.sku, r]));
+  const same = (a, b) => a && a.name === b.name && a.nm === b.nm && +a.price === +b.price && a.url === b.url && (a.stock || '') === (b.stock || '') && (a.ship ?? null) === (b.ship ?? null) && (a.deal || '') === (b.deal || '');
+  const ops = []; let added = 0, changed = 0, removed = 0;
+  for (const it of items) {
+    const was = old.get(it.sku); old.delete(it.sku);
+    if (same(was, it)) continue;
+    if (was) changed++; else added++;
+    ops.push(env.DB.prepare('INSERT INTO store_items (sid, sku, name, nm, price, url, stock, ship, deal, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sid, sku) DO UPDATE SET name = excluded.name, nm = excluded.nm, price = excluded.price, url = excluded.url, stock = excluded.stock, ship = excluded.ship, deal = excluded.deal, t = excluded.t')
+      .bind(s.id, it.sku, it.name, it.nm, it.price, it.url, it.stock, it.ship, it.deal, t));
+    if (FTS_OK && (!was || was.nm !== it.nm)) { if (was) ops.push(ftsDel(env, s.id, it.sku)); ops.push(ftsAdd(env, s.id, it.sku, it.nm)); }
   }
-  const report = { ok: items.length, dropped: why, sample, at: t, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
-  await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ? WHERE id = ?').bind(kind, feed || null, JSON.stringify(report), items.length, t, s.id).run();
+  for (const sku of old.keys()) { removed++; ops.push(env.DB.prepare('DELETE FROM store_items WHERE sid = ? AND sku = ?').bind(s.id, sku)); if (FTS_OK) ops.push(ftsDel(env, s.id, sku)); }
+  for (let i = 0; i < ops.length; i += 50) await env.DB.batch(ops.slice(i, i + 50));
+  const report = { ok: items.length, added, changed, removed, dropped: why, sample, at: t, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
+  await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ?, fresh = ? WHERE id = ?').bind(kind, feed || null, JSON.stringify(report), items.length, t, t, s.id).run();
   return report;
 }
 async function chipiStore(env, request, origin) {
@@ -2837,6 +2862,7 @@ async function chipiStore(env, request, origin) {
       env.DB.prepare('DELETE FROM deal_reports WHERE id IN (SELECT id FROM store_deals WHERE sid = ?)').bind(s.id),
       env.DB.prepare('DELETE FROM store_deals WHERE sid = ?').bind(s.id),
       env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(s.id),
+      ...(FTS_OK ? [env.DB.prepare('DELETE FROM store_fts WHERE sid = ?').bind(s.id)] : []),
       env.DB.prepare('DELETE FROM stores WHERE id = ?').bind(s.id),
     ]);
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
@@ -2953,7 +2979,19 @@ async function portalSearch(env, q, he) {
     // kill switches: all store catalogues, or only the ones that come from affiliate feeds (id 'adm-…')
     if (await isOff(env, 'src_stores')) return [];
     const noFeeds = await isOff(env, 'src_feeds');
-    const r = await env.DB.prepare("SELECT i.*, s.name sname, s.host FROM store_items i JOIN stores s ON s.id = i.sid WHERE s.status = 'live' AND " + (noFeeds ? "s.id NOT LIKE 'adm-%' AND " : '') + 'i.t > ? AND ' + words.map(() => 'i.nm LIKE ?').join(' AND ') + ' LIMIT 30').bind(Date.now() - 4 * 864e5, ...words.map(w => '%' + w + '%')).all();   // a catalogue not refreshed for 4 days is not shown as a current price
+    // a catalogue not read successfully for 4 days is not shown as a current price
+    const live = "s.status = 'live' AND " + (noFeeds ? "s.id NOT LIKE 'adm-%' AND " : '') + 'COALESCE(s.fresh, s.updated, 0) > ?', since = Date.now() - 4 * 864e5;
+    let r = { results: [] };
+    if (FTS_OK) {
+      // the index finds products that have all the words (as whole words or word beginnings); only those rows are read
+      const m = words.map(w => '"' + w.replace(/"/g, '') + '"*').join(' AND ');
+      try { r = await env.DB.prepare('SELECT i.*, s.name sname, s.host FROM store_fts f JOIN store_items i ON i.sid = f.sid AND i.sku = f.sku JOIN stores s ON s.id = i.sid WHERE store_fts MATCH ? AND ' + live + ' LIMIT 30').bind(m, since).all(); } catch { r = { results: [] }; }
+    }
+    // small catalogues: also the old substring search (finds a word inside a longer word), only while it stays cheap
+    if (!(r.results || []).length) {
+      const n = await env.DB.prepare('SELECT COUNT(*) n FROM store_items').first().catch(() => ({ n: 0 }));
+      if (!FTS_OK || (n && n.n <= 20000)) r = await env.DB.prepare('SELECT i.*, s.name sname, s.host FROM store_items i JOIN stores s ON s.id = i.sid WHERE ' + live + ' AND ' + words.map(() => 'i.nm LIKE ?').join(' AND ') + ' LIMIT 30').bind(since, ...words.map(w => '%' + w + '%')).all();
+    }
     const best = new Map();
     for (const it of (r.results || [])) {
       const lvl = samePro(q, he, it.name, it.name); if (!lvl) continue;
@@ -3372,7 +3410,7 @@ async function partnerAdmin(env, b) {
     const sid = 'adm-' + prog, fx = await env.DB.prepare('SELECT xml FROM adm_feeds WHERE prog = ? AND name = ?').bind(prog, name).first();
     if (on && p && p.host) await env.DB.prepare("INSERT INTO stores (id, slug, name, host, site, email, token, keyhash, verified, status, kind, feed, created) VALUES (?, ?, ?, ?, ?, '', ?, '', 1, 'live', 'feed', ?, ?) ON CONFLICT(id) DO UPDATE SET status = 'live', kind = 'feed', feed = excluded.feed, updated = NULL")
       .bind(sid, sid, clean(p.name, 80) || p.host, p.host, 'https://' + p.host + '/', crypto.randomUUID(), fx.xml, Date.now()).run();
-    if (!on) { await env.DB.prepare("UPDATE stores SET status = 'paused' WHERE id = ?").bind(sid).run(); await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(sid).run(); }
+    if (!on) { await env.DB.prepare("UPDATE stores SET status = 'paused' WHERE id = ?").bind(sid).run(); await dropItems(env, sid); }
     return on ? 'אושר לשילוב. המוצרים ייקלטו בסבב הבא (עד כמה שעות), אחרי בדיקת מחירים מול האתר' : 'כובה, המוצרים הוסרו מהחיפוש';
   }
   if (b.action === 'notice_set') {
