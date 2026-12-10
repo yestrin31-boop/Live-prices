@@ -2202,7 +2202,7 @@ async function chipiAdmin(env, request, origin) {
     await env.DB.prepare('UPDATE store_deals SET state = ? WHERE id = ?').bind(b.state, clean(b.id, 20)).run();
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
   }
-  if (/^(partner_|network_set$|notice_set$|legal_set$|terms_check$)/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
+  if (/^(partner_|network_set$|notice_set$|legal_set$|terms_check$|feed_set$)/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -2249,6 +2249,7 @@ async function chipiAdmin(env, request, origin) {
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     notices: await (async () => { try { await noticeTable(env); return ((await env.DB.prepare("SELECT id, kind, url, text, contact, lang, status, note, t, done_t FROM notices ORDER BY (status = 'new') DESC, t DESC LIMIT 80").all()).results || []); } catch { return []; } })(),
     legal: await legalReport(env).catch(() => null),
+    feeds: await feedsReport(env),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
@@ -3140,15 +3141,25 @@ async function admitadStep(env) {
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'site list ' + r.status }); await memPut(env, 'adm:state', st); return 'site list ' + r.status; }
     const rows = (j.results || []).map(admRow);
+    // a programme that just accepted us: tell the owner (name only; never the tracking link)
+    const prev = {}; try { if (rows.length) ((await env.DB.prepare('SELECT id, conn FROM adm_programs WHERE id IN (' + rows.map(x => Number(x.id) || 0).join(',') + ')').all()).results || []).forEach(r => { prev[r.id] = r.conn; }); } catch {}
     for (const x of rows) await env.DB.prepare('UPDATE adm_programs SET conn = ?, golink = ?, feeds = MAX(feeds, ?) WHERE id = ?').bind(x.conn, x.golink, x.feeds, x.id).run();
+    const fresh = rows.filter(x => x.conn === 'active' && prev[x.id] !== 'active');
+    if (fresh.length) await notifyOwner(env, '✅ Admitad: אושרת ל־' + fresh.map(x => x.name || x.host).slice(0, 10).join(', ') + '. בדיקת הפידים תרוץ אוטומטית. ההפעלה בצ׳יפי רק באישורך בדף הניהול.').catch(() => {});
+    await admFeedsSave(env, j.results || []).catch(() => {});
     // A programme we were accepted to becomes a partner candidate ('approved'), never active by itself: switching it on is a
     // decision in the admin page, and the one-active-partner-per-site rule there prevents duplicates with other networks.
     await partnersTable(env);
     for (const x of rows) if (x.conn === 'active' && x.golink && x.host) await env.DB.prepare("INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, 'admitad', ?, ?, 'approved', 'from Admitad', ?) ON CONFLICT(id) DO UPDATE SET template = excluded.template, t = excluded.t")
       .bind('adm-' + x.id, x.name, x.host, x.golink + (x.golink.includes('?') ? '&' : '?') + 'ulp={url}', Date.now()).run();
     st.off += 100; const total = (j._meta && j._meta.count) || 0;
-    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'apply', off: 0 });
+    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'probe', off: 0 });
     await memPut(env, 'adm:state', st); return 'site programs ' + rows.length;
+  }
+  if (st.phase === 'probe') {
+    const n = await admFeedProbe(env, 2).catch(() => 0);
+    if (!n) Object.assign(st, { phase: 'apply', off: 0 });
+    await memPut(env, 'adm:state', st); return 'feeds checked ' + n;
   }
   if (st.phase === 'apply') {
     const done = (await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null)) || {};
@@ -3166,6 +3177,70 @@ async function admitadStep(env) {
   }
   return 'idle';
 }
+/* ===== Product feeds of programmes that accepted us =====
+   Feed links carry our account's code, so they stay in the database and are never shown or sent anywhere.
+   A feed is only checked (a sample of the start of the file); nothing from it reaches search results until the owner
+   switches it on in the admin page, and only if the check passed. Admitad refreshes feeds about every 6 hours, so a feed
+   is re-checked only when its update time changes. */
+async function admFeedTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS adm_feeds (prog INTEGER NOT NULL, name TEXT NOT NULL, xml TEXT, csv TEXT, upd TEXT, probe_upd TEXT, probe_t INTEGER, probe TEXT, use_ok INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, PRIMARY KEY (prog, name))').run(); }
+async function admFeedsSave(env, raw) {
+  const list = [];
+  for (const x of raw || []) {
+    if ((x.connection_status || '') !== 'active') continue;
+    for (const f of (Array.isArray(x.feeds_info) ? x.feeds_info : [])) {
+      const xml = /^https?:\/\//.test(f.xml_link || '') ? f.xml_link : '', csv = /^https?:\/\//.test(f.csv_link || '') ? f.csv_link : '';
+      if (xml || csv) list.push([x.id, clean(f.name || 'feed', 80), xml, csv, String(f.admitad_last_update || f.advertiser_last_update || '').slice(0, 30)]);
+    }
+  }
+  if (!list.length) return 0;
+  await admFeedTable(env);
+  for (const [p, n, xml, csv, upd] of list) await env.DB.prepare('INSERT INTO adm_feeds (prog, name, xml, csv, upd, t) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(prog, name) DO UPDATE SET xml = excluded.xml, csv = excluded.csv, upd = excluded.upd, t = excluded.t').bind(p, n, xml, csv, upd, Date.now()).run();
+  return list.length;
+}
+// Reads at most the first 600 KB of an XML (YML) feed and measures what a comparison needs: price, link to the right shop,
+// currency, barcode, stock. It never stores products.
+function feedSample(text, host) {
+  const offers = text.match(/<offer\b[\s\S]*?<\/offer>/g) || [];
+  const tag = (o, t) => { const m = o.match(new RegExp('<' + t + '\\b[^>]*>([\\s\\S]*?)</' + t + '>')); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
+  let price = 0, link = 0, own = 0, bar = 0, avail = 0; const cur = {};
+  for (const o of offers.slice(0, 300)) {
+    const p = parseFloat(tag(o, 'price').replace(',', '.')); if (p > 0) price++;
+    const u = tag(o, 'url').replace(/&amp;/g, '&'); if (/^https:\/\//.test(u)) { link++; let h = ''; try { const U = new URL(u); h = U.hostname; const ulp = U.searchParams.get('ulp'); if (ulp) h = new URL(ulp).hostname; } catch {} h = h.replace(/^www\./, ''); if (host && (h === host || h.endsWith('.' + host))) own++; }
+    if (/^\d{8,14}$/.test(tag(o, 'barcode') || tag(o, 'gtin') || tag(o, 'ean'))) bar++;
+    if (!/available="false"/.test(o.slice(0, 200))) avail++;
+    const c = tag(o, 'currencyId'); if (c) cur[c] = (cur[c] || 0) + 1;
+  }
+  const n = Math.min(offers.length, 300), pct = v => n ? Math.round(v / n * 100) : 0;
+  const out = { sample: n, price_pct: pct(price), link_pct: pct(link), own_shop_pct: pct(own), barcode_pct: pct(bar), in_stock_pct: pct(avail), currencies: Object.keys(cur).slice(0, 4) };
+  out.ok = n >= 10 && out.price_pct >= 90 && out.link_pct >= 90 && out.own_shop_pct >= 80;
+  out.why = out.ok ? '' : n < 10 ? 'פחות מ־10 מוצרים בדגימה' : out.price_pct < 90 ? 'חסרים מחירים' : out.link_pct < 90 ? 'חסרים קישורים' : 'הקישורים לא מובילים לאתר של החנות';
+  return out;
+}
+async function admFeedProbe(env, max) {
+  await admFeedTable(env);
+  const due = ((await env.DB.prepare("SELECT f.prog, f.name, f.xml, f.upd, p.host, p.name pname FROM adm_feeds f LEFT JOIN adm_programs p ON p.id = f.prog WHERE f.xml != '' AND (f.probe_upd IS NULL OR f.probe_upd != f.upd) AND (f.probe_t IS NULL OR f.probe_t < ?) LIMIT ?").bind(Date.now() - 3600_000, max).all()).results || []);
+  for (const f of due) {
+    let res;
+    try {
+      const r = await fetch(f.xml, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok || !r.body) res = { ok: false, why: 'הקובץ לא נפתח (' + r.status + ')' };
+      else { const rd = r.body.getReader(), dec = new TextDecoder(); let t = '';
+        while (t.length < 600_000) { const { done, value } = await rd.read(); if (done) break; t += dec.decode(value, { stream: true }); }
+        try { await rd.cancel(); } catch {}
+        res = feedSample(t, String(f.host || '')); }
+    } catch (e) { res = { ok: false, why: 'שגיאה: ' + String(e && e.message || e).slice(0, 60) }; }
+    await env.DB.prepare('UPDATE adm_feeds SET probe = ?, probe_t = ?, probe_upd = ? WHERE prog = ? AND name = ?').bind(JSON.stringify(res), Date.now(), f.upd, f.prog, f.name).run();
+    await notifyOwner(env, '📦 פיד של ' + (f.pname || f.prog) + ': ' + (res.ok ? 'תקין בבדיקה (' + res.sample + ' מוצרים בדגימה, ברקוד ב־' + res.barcode_pct + '%). אפשר לאשר שילוב בדף הניהול.' : 'לא עבר בדיקה: ' + res.why)).catch(() => {});
+  }
+  return due.length;
+}
+async function feedsReport(env) {
+  try { await admFeedTable(env);
+    return ((await env.DB.prepare('SELECT f.prog, f.name, f.upd, f.probe, f.probe_t, f.use_ok, p.name pname, p.host FROM adm_feeds f LEFT JOIN adm_programs p ON p.id = f.prog ORDER BY f.use_ok DESC, p.name LIMIT 200').all()).results || [])
+      .map(r => ({ prog: r.prog, name: r.name, program: r.pname, host: r.host, updated: r.upd, checked: r.probe_t, check: (() => { try { return JSON.parse(r.probe || 'null'); } catch { return null; } })(), use_ok: r.use_ok }));
+  } catch { return []; }
+}
+
 // Public, read-only summary of the catalogue (program names and terms only; no keys, no tokens, no tracking links).
 async function admitadStatus(env, url) {
   const out = { keys: !!(env.ADMITAD_CLIENT_ID && env.ADMITAD_CLIENT_SECRET) };
@@ -3183,6 +3258,7 @@ async function admitadStatus(env, url) {
   try { await admTable(env);
     const c = await env.DB.prepare("SELECT COUNT(*) n, SUM(il=2) il, SUM(il=1) world, SUM(feeds>0) feeds, SUM(conn='active') joined, SUM(deeplink) deeplink FROM adm_programs").first();
     out.count = c;
+    try { await admFeedTable(env); out.feeds = await env.DB.prepare('SELECT COUNT(*) n, SUM(probe_t IS NOT NULL) checked, SUM(probe LIKE \'%"ok":true%\') ok, SUM(use_ok) used FROM adm_feeds').first(); } catch {}
     if (url.searchParams.get('list')) {
       const where = url.searchParams.get('list') === 'all' ? '1=1' : 'il > 0';
       out.programs = ((await env.DB.prepare('SELECT id, name, host, regions, il, cats, pay, max_pct, max_fix, cur, cookie, ecpc, cr, deeplink, conn, feeds, traffic FROM adm_programs WHERE ' + where + ' ORDER BY il DESC, name LIMIT 1000').all()).results || [])
@@ -3258,6 +3334,15 @@ async function partnerAdmin(env, b) {
     await env.DB.prepare('INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, network = excluded.network, hosts = excluded.hosts, template = excluded.template, status = excluded.status, note = excluded.note, t = excluded.t')
       .bind(id, clean(b.name, 60) || id, clean(b.network, 40), hosts.join(','), template, status, clean(b.note, 200), Date.now()).run();
     PARTNERS = null; return 'נשמר';
+  }
+  if (b.action === 'feed_set') {
+    const prog = Math.round(Number(b.prog) || 0), name = clean(b.name, 80), on = b.use_ok === true ? 1 : 0;
+    if (!prog || !name) return 'חסר פיד';
+    await admFeedTable(env); const f = await env.DB.prepare('SELECT probe FROM adm_feeds WHERE prog = ? AND name = ?').bind(prog, name).first();
+    if (!f) return 'פיד לא נמצא';
+    let ok = false; try { ok = !!JSON.parse(f.probe || 'null').ok; } catch {}
+    if (on && !ok) return 'לא הופעל: הפיד לא עבר את הבדיקה';
+    await env.DB.prepare('UPDATE adm_feeds SET use_ok = ? WHERE prog = ? AND name = ?').bind(on, prog, name).run(); return on ? 'אושר לשילוב' : 'כובה';
   }
   if (b.action === 'notice_set') {
     const id = Math.round(Number(b.id) || 0), st = /^(new|waiting|handled|rejected)$/.test(String(b.status)) ? b.status : '';

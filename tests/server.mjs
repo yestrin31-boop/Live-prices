@@ -14,7 +14,7 @@ globalThis.fetch = async (url, init) => {
     if (url.endsWith('/token/')) return new Response(JSON.stringify({ access_token: 'tok', scope: 'advcampaigns websites advcampaigns_for_website', expires_in: 604800 }));
     if (url.includes('/websites/v2/')) return new Response(JSON.stringify({ results: [{ id: 77, name: 'Chipi', kind: 'website', status: 'active' }] }));
     const one = (id, extra) => Object.assign({ id, name: 'Shop ' + id, site_url: 'https://shop' + id + '.co.il/', regions: [{ region: id === 1 ? 'IL' : 'RU' }], categories: [{ name: 'Electronics' }], actions: [{ name: 'Sale', payment_size: '5%' }], currency: 'USD', ecpc: '0.1', cr: '1.2', allow_deeplink: true }, extra || {});
-    if (url.includes('/advcampaigns/website/77/')) return new Response(JSON.stringify({ results: [one(1, { connection_status: 'active', gotolink: 'https://ad.admitad.com/g/abc/', feeds_info: [{ name: 'f' }] })], _meta: { count: 1 } }));
+    if (url.includes('/advcampaigns/website/77/')) return new Response(JSON.stringify({ results: [one(1, { connection_status: 'active', gotolink: 'https://ad.admitad.com/g/abc/', feeds_info: [Object.assign({ name: 'f' }, globalThis.ADM_FEED ? { xml_link: 'https://feeds.example/f.xml?code=SECRET', admitad_last_update: '2026-12-11T06:00:00' } : {})] })], _meta: { count: 1 } }));
     return new Response(JSON.stringify({ results: [one(1), one(2)], _meta: { count: 2 } })); }
   if (url.startsWith('https://api.brightdata.com/')) { globalThis.BD_CALLS = (globalThis.BD_CALLS || 0) + 1; globalThis.BD_BODY = JSON.parse(init.body);
     return new Response(JSON.stringify({ shopping: [ { title: 'Logitech MX Master 3S', shop: 'KSP', link: 'https://ksp.co.il/item/1', price: '‏395.00 ‏₪' }, { title: 'Logitech MX Master 3S', shop: 'desertcart.ae', link: 'https://desertcart.ae/x', price: '‏300 ‏₪' } ] })); }
@@ -39,6 +39,9 @@ globalThis.fetch = async (url, init) => {
     return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn',
       usage: { input_tokens: body.tools ? (big ? 190000 : AI.inTok) : 2000, output_tokens: body.tools ? AI.outTok : 300, server_tool_use: { web_search_requests: body.tools ? Math.min(AI.ws, body.tools[0].max_uses) : 0 } } }), { status: 200 });
   }
+  if (url.startsWith('https://feeds.example/')) { globalThis.FEED_GETS = (globalThis.FEED_GETS || 0) + 1;
+    const offers = Array.from({ length: 25 }, (_, k) => '<offer id="' + k + '" available="' + (k % 5 ? 'true' : 'false') + '"><url>https://ad.admitad.com/g/abc/?ulp=' + encodeURIComponent('https://shop1.co.il/p/' + k) + '</url><price>' + (100 + k) + '</price><currencyId>ILS</currencyId><name>Item ' + k + '</name>' + (k % 2 ? '<barcode>72900000000' + (10 + k) + '</barcode>' : '') + '</offer>').join('');
+    return new Response('<?xml version="1.0"?><yml_catalog><shop><offers>' + offers + '</offers></shop></yml_catalog>'); }
   if (url.startsWith('https://api.telegram.org')) { TG.push(JSON.parse(init.body).text); return new Response('{"ok":true}'); }
   if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'gtok', expires_in: 3600 }));
   if (url.includes('androidpublisher')) {
@@ -426,5 +429,24 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   ok('Admitad 4.15: joined advertiser blocked via another network until written consent is marked; listed-only advertiser allowed with a warning',
     /4\.15/.test(a[1].note || '') && /נשמר/.test(b[1].note || '') && /נשמר/.test(c[1].note || '') && /Admitad/.test(pb.note || '') && (c[1].legal.conflicts || []).length === 2,
     `a ${a[1].note} | b ${b[1].note} | c ${c[1].note} | note ${pb.note} | conflicts ${JSON.stringify(c[1].legal && c[1].legal.conflicts)}`); }
+// 35. Feed watcher: a new approval tells the owner, the feed is sampled once per update, nothing from it is used until the owner approves, and the feed link never leaves the server
+{ reset(); TG = []; globalThis.ADM_FEED = true; globalThis.FEED_GETS = 0; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q), env, { waitUntil() {} }); return [r.status, await r.text()]; };
+  for (let i = 0; i < 6; i++) await get('?step=1');
+  const [, body] = await get('');
+  const f = await DB.prepare('SELECT probe, use_ok FROM adm_feeds').first(); const pr = JSON.parse(f.probe || '{}');
+  const off = await call('/admin', { action: 'feed_set', prog: 1, name: 'f', use_ok: true }, '42.0.0.1', H);
+  const rep = await call('/admin', {}, '42.0.0.1', H); const fr = (rep[1].feeds || [])[0] || {};
+  for (let i = 0; i < 3; i++) await get('?step=1');
+  globalThis.ADM_FEED = false;
+  ok('Feed watcher: approval announced, feed sampled once, owner switches it on, feed link kept secret',
+    TG.some(t => /אושרת/.test(t)) && TG.some(t => /פיד/.test(t) && /תקין/.test(t)) && pr.ok === true && pr.sample === 25 && pr.own_shop_pct === 100 && pr.barcode_pct === 48 && pr.in_stock_pct === 80
+    && /אושר לשילוב/.test(off[1].note || '') && fr.use_ok === 1 && !/feeds\.example|SECRET/.test(body + JSON.stringify(rep[1].feeds)) && globalThis.FEED_GETS === 1,
+    `tg ${JSON.stringify(TG)} probe ${f.probe} note ${off[1].note} gets ${globalThis.FEED_GETS} body ${body.slice(0, 200)}`); }
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  await DB.prepare('CREATE TABLE IF NOT EXISTS adm_feeds (prog INTEGER NOT NULL, name TEXT NOT NULL, xml TEXT, csv TEXT, upd TEXT, probe_upd TEXT, probe_t INTEGER, probe TEXT, use_ok INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, PRIMARY KEY (prog, name))').run();
+  await DB.prepare("INSERT INTO adm_feeds (prog, name, xml, probe, t) VALUES (9, 'bad', 'https://x', '{\"ok\":false}', 1)").run();
+  const r = await call('/admin', { action: 'feed_set', prog: 9, name: 'bad', use_ok: true }, '42.0.0.2', H);
+  ok('Feed watcher: a feed that failed the check cannot be switched on', /לא עבר/.test(r[1].note || '') && (await DB.prepare('SELECT use_ok FROM adm_feeds').first()).use_ok === 0, r[1].note); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
