@@ -898,13 +898,17 @@ function cors(origin) {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, x-admin-code',
     'Vary': 'Origin',
+    'Access-Control-Expose-Headers': 'x-chipi-eco',
   };
 }
 
 function json(body, status, origin) {
+  // economy mode (most of today's free requests are used): the app is told to skip anything optional until tomorrow,
+  // so searches, the basket and safety information keep working instead of the server stopping for everyone
+  const eco = FLAGS && FLAGS.eco === today() ? { 'x-chipi-eco': '1' } : {};
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin) },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin), ...eco },
   });
 }
 
@@ -2702,6 +2706,8 @@ function sampleReq(env) { if (env.DB && Math.random() < 1 / TIER_SAMPLE) bump(en
 async function freeTierWatch(env) {
   if (!env.DB) return;
   const d = today(), req = (await usageN(env, d, 'req~')) * TIER_SAMPLE, wr = (await usageN(env, d, 'dbw~')) * TIER_SAMPLE;
+  // reserve: at 75% of the day's free requests the app goes into economy mode for the rest of the day (UTC)
+  if (req >= FREE_REQ_DAY * 0.75) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); await env.DB.prepare("INSERT INTO flags (k, v) VALUES ('eco', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(d).run(); FLAGS = null; }
   for (const [k, v, cap, name] of [['req', req, FREE_REQ_DAY, 'בקשות לשרת'], ['dbw', wr, FREE_WRITES_DAY, 'כתיבות למסד הנתונים']]) {
     if (v < cap * 0.7) continue;
     const fresh = await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO NOTHING RETURNING n').bind(d, 'tieralert:' + k).first();

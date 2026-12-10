@@ -477,5 +477,12 @@ const stored = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM memo
   globalThis.SERPER_CALLS = 0; await call('/live', { device: dev(55002), q: 'Logitech MX Master 3S ON', quick: true }, '44.0.0.3'); const onCalls = globalThis.SERPER_CALLS;
   globalThis.CHIPI_SOURCES_ON = true;
   ok('Sources without documented permission start off; owner switches on in the admin page', offCalls === 0 && onCalls >= 1 && (rep[1].off || []).includes('src_serper') && (rep[1].off || []).includes('live'), `off ${offCalls} on ${onCalls} list ${JSON.stringify(rep[1].off)}`); }
+// 38. Reserve: at 75% of the day's free requests the server marks economy mode, and every answer tells the app
+{ reset(); const DB = mk(); const env = { DB };
+  for (let i = 0; i < 4000; i++) await DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'req~', 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1").bind(day).run().catch(async () => { DB.sq.exec('CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))'); });
+  DB.sq.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'req~', 4000) ON CONFLICT(day, who) DO UPDATE SET n = 4000").run(day);
+  await w.scheduled({ cron: '*/15 * * * *' }, env, { waitUntil() {} }).catch(() => {});
+  const r = await w.fetch(new Request('https://x/car', { method: 'POST', headers: { Origin: O, 'content-type': 'application/json' }, body: JSON.stringify({ plate: '7777777', device: 'dev00eco01' }) }), env, { waitUntil() {} });
+  ok('Reserve: economy mode set at 75% of free requests and sent to the app', r.headers.get('x-chipi-eco') === '1' && (DB.sq.prepare("SELECT v FROM flags WHERE k = 'eco'").get() || {}).v === day, String(r.headers.get('x-chipi-eco'))); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

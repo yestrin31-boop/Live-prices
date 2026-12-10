@@ -2078,9 +2078,16 @@ let FBS=0;
 
 /* Anonymous usage counts (approved 10.12.2026): only event names like "tool:fuel" are sent, in batches, with no device id,
    no search text and no location. The server keeps a count per event per day. Used to decide which tools to keep or move. */
-const UM_RX=/^(tool|world|today|tab|srch|rt|buy|ret|open):[a-z0-9_]{1,24}$/;let UMQ=[];
+const UM_RX=/^(tool|world|today|tab|srch|rt|buy|ret|open):[a-z0-9_]{1,24}$/;/* Economy mode: when the server says most of today's free requests are used, optional calls (usage counts, price history,
+   partner list, deals already in memory) are skipped until midnight UTC, so the essentials keep working. Nothing is lost:
+   the app keeps showing what it already has. */
+const ECO=()=>{try{return LS.get('eco','')===new Date().toISOString().slice(0,10)}catch(e){return false}};
+(()=>{const f0=window.fetch.bind(window);window.fetch=(u,o)=>{const s=String(u&&u.url||u||'');
+ if(API_URL&&s.startsWith(API_URL)&&ECO()&&/\/(m|history|partners)$/.test(s))return Promise.resolve(new Response('{}',{status:503}));
+ return f0(u,o).then(r=>{try{if(API_URL&&s.startsWith(API_URL)&&r.headers.get('x-chipi-eco')==='1')LS.set('eco',new Date().toISOString().slice(0,10))}catch(e){}return r})}})();
+let UMQ=[];
 window.um=e=>{try{if(!UM_RX.test(e)||!API_URL)return;UMQ.push(e);if(UMQ.length>=20)umFlush()}catch(x){}};
-function umFlush(){try{if(!UMQ.length||!API_URL)return;const b=JSON.stringify({e:UMQ.splice(0,30)});const u=API_URL.replace(/\/$/,'')+'/m';if(navigator.sendBeacon)navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}));else fetch(u,{method:'POST',body:b,keepalive:true}).catch(()=>{})}catch(x){}}
+function umFlush(){try{if(!UMQ.length||!API_URL)return;if(ECO()){UMQ=[];return}const b=JSON.stringify({e:UMQ.splice(0,30)});const u=API_URL.replace(/\/$/,'')+'/m';if(navigator.sendBeacon)navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}));else fetch(u,{method:'POST',body:b,keepalive:true}).catch(()=>{})}catch(x){}}
 setInterval(umFlush,60000);document.addEventListener('visibilitychange',()=>{if(document.hidden)umFlush()});
 (()=>{try{const today=new Date().toDateString(),last=LS.get('umDay','');if(last!==today){const gap=last?Math.round((new Date(today)-new Date(last))/864e5):-1;LS.set('umDay',today);um('open:day');um('ret:'+(gap<0?'new':gap<=1?'d1':gap<=7?'d2_7':'d8plus'))}}catch(e){}})();
 document.addEventListener('click',e=>{try{const a=e.target.closest&&e.target.closest('a[href]');if(a&&(/sponsored/.test(a.rel||'')||/\/out\?/.test(a.href)))um('buy:click')}catch(x){}},true);
