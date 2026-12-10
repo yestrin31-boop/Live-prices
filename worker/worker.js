@@ -2212,7 +2212,8 @@ async function chipiAdmin(env, request, origin) {
     fuel: await (async () => { try { const f = await fuel95(env); const c = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95_check'").first(); return { ...f, last_check: c ? c.v : null }; } catch { return null; } })(),
     deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
-    partners: await partnerReport(env).catch(() => []),
+    partners: await partnerReport(env),
+    usage_7d: await usageReport(env, 7).catch(() => []),
     serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
@@ -3089,6 +3090,30 @@ async function admitadStatus(env, url) {
   } catch (e) { out.dbErr = String(e && e.message || e).slice(0, 80); }
   return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
+
+// Anonymous usage counts: event names only (no device, no text, no location), one counter per event per day.
+const UM_RX = /^(tool|world|today|tab|srch|rt|buy|ret|open):[a-z0-9_]{1,24}$/;
+async function usageMetric(env, request) {
+  const ok = new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+  if (!env.DB) return ok;
+  let j = null; try { j = JSON.parse((await request.text()).slice(0, 4000)); } catch { return ok; }
+  const ev = (Array.isArray(j && j.e) ? j.e : []).slice(0, 30).filter(e => typeof e === 'string' && UM_RX.test(e));
+  if (!ev.length) return ok;
+  await ensureUsage(env.DB); const d = today();
+  // a ceiling for the whole day, so a misbehaving client cannot fill the table
+  await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(d, 'm:_all').run();
+  if (!(await env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= 300000 RETURNING n').bind(ev.length, d, 'm:_all', ev.length).first())) return ok;
+  const c = {}; ev.forEach(e => { c[e] = (c[e] || 0) + 1; });
+  for (const [e, n] of Object.entries(c)) await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n').bind(d, 'm:' + e, n).run();
+  return ok;
+}
+async function usageReport(env, days = 7) {
+  try { await ensureUsage(env.DB);
+    const since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
+    const r = (await env.DB.prepare("SELECT who, SUM(n) n FROM usage WHERE who LIKE 'm:%' AND who != 'm:_all' AND day >= ? AND length(day) = 10 GROUP BY who ORDER BY n DESC").bind(since).all()).results || [];
+    return { days, since, events: r.map(x => [x.who.slice(2), x.n]) };
+  } catch (e) { return { err: String(e && e.message || e).slice(0, 80) }; }
+}
 async function partnersTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS partners (id TEXT PRIMARY KEY, name TEXT NOT NULL, network TEXT, hosts TEXT NOT NULL, template TEXT NOT NULL, status TEXT NOT NULL, note TEXT, t INTEGER NOT NULL)').run(); }
 let PARTNERS = null, PARTNERS_T = 0;
 async function activePartners(env) {
@@ -3260,6 +3285,7 @@ async function billGuard(env) {
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
+    if (request.method === 'POST' && env.DB && new URL(request.url).pathname === '/m') return usageMetric(env, request);
     // The app's own files (index.html, admin page, icons).
     if (request.method === 'GET' && env.DB) {
       const u = new URL(request.url);

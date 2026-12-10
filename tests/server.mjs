@@ -365,6 +365,12 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await get('?step=1'); await get('?step=1'); const [st, body] = await get('?list=all'); const j = JSON.parse(body);
   const p1 = (j.programs || []).find(x => x.id === 1), p2 = (j.programs || []).find(x => x.id === 2);
   ok('Admitad: catalogue read, Israel flagged, joined program marked, nothing secret in the public summary', st === 200 && j.count.n === 2 && p1 && p1.il === 2 && p1.conn === 'active' && p1.feeds === 1 && p1.max_pct === 5 && p2.il === 0 && !/csec|cid|tok|admitad.com\/g/.test(body) && (await DB.prepare("SELECT status FROM partners WHERE id = 'adm-1'").first()).status === 'approved', body.slice(0, 300)); }
+// 31. Anonymous usage counts: only whitelisted event names are counted; text, ids and junk are dropped
+{ reset(); const DB = mk(); const env = { DB };
+  const post = async (b) => (await w.fetch(new Request('https://x.dev/m', { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b) }), env, { waitUntil() {} })).status;
+  const s1 = await post({ e: ['tool:fuel', 'tool:fuel', 'world:road', 'srch:empty', 'tool:אייפון', 'q:iphone 15', 'tool:' + 'x'.repeat(40), 5] }); const s2 = await post('not json');
+  const rows = (await DB.prepare("SELECT who, n FROM usage WHERE who LIKE 'm:%' AND who != 'm:_all' ORDER BY who").all()).results.map(r => r.who + '=' + r.n).join(',');
+  ok('Usage counts: whitelisted names only, nothing personal kept', s1 === 204 && s2 === 204 && rows === 'm:srch:empty=1,m:tool:fuel=2,m:world:road=1', rows); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });
