@@ -2525,7 +2525,7 @@ async function superLookup(d){
  const up=unitPrice(best);d._unit=up;
  /* the chains' own promotions (PromoFull files): shown only when the price per unit is really below the chain's usual price */
  let PR={};try{const sh=await spGet('promo/'+String(best.code).slice(-2)+'.json');PR=(sh&&sh[best.code])||{}}catch(e){}
- const prTxt=r=>{const L=(PR[r.k]||[]).map(p=>({t:p[0],q:+p[1],pr:+p[2],end:p[3],club:+p[4],u:+p[2]/(+p[1]||1)})).filter(p=>p.u>0&&p.u<r.price*0.98).sort((a,b)=>a.u-b.u);const p=L[0];if(!p)return '';
+ const prTxt=r=>{const L=(PR[r.k]||[]).map(p=>({t:p[0],q:+p[1],pr:+p[2],end:p[3],club:+p[4],u:+p[2]/(+p[1]||1)})).filter(p=>p.u>=r.price*0.35&&p.u<r.price*0.98).sort((a,b)=>a.u-b.u);const p=L[0];if(!p)return '';
   return '🏷️ '+(p.q>1?tr('{q} ב־{p}').replace('{q}',String(p.q).replace(/\.0+$/,'')).replace('{p}',nis(p.pr))+' ('+nis(p.u)+' '+tr('ליחידה')+')':tr('במבצע')+': '+nis(p.pr))+(p.club==1?' · '+tr('לחברי מועדון'):p.club==2?' · '+tr('בתנאי'):'')+' · '+tr('עד')+' '+p.end.split('-').reverse().slice(0,2).join('.')};
  d.il=rows.slice(0,12).map(r=>({store:r.name,price:r.price,live:1,sp:1,unit:up?up(r.price):'',stock:'',allbr:[],sim,diff:sim?tr(packDiff?'מארז של כמה יחידות, לא יחידה אחת':brandDiff?'מותג או סוג אחר, בדוק לפני שקונים':'בדוק את הגודל או האחוז'):'',pn:best.n+(best.s&&!best.w?' · '+best.s:'')+(up?' · '+up(r.price):''),spRange:[r.min!=null&&r.min<r.price?tr('בחלק מהסניפים {s}').replace('{s}',nis(r.min)):'',prTxt(r)].filter(Boolean).join(' · '),promo:prTxt(r),city:''}));
  d._spName=best.n;d.ab=d.ab||[];return true}

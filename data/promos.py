@@ -66,11 +66,11 @@ def promos_of(xml_text, today, chain=''):
         if f.get('additionaliscoupon') == '1':
             DROP['coupon'] += 1
             continue
-        end = (f.get('promotionenddate') or '')[:10]
+        end = (f.get('promotionenddate') or f.get('promotionenddatetime') or '')[:10]
         if not re.match(r'\d{4}-\d{2}-\d{2}$', end) or end < today:
             DROP['ended or no date'] += 1
             continue
-        start = (f.get('promotionstartdate') or '')[:10]
+        start = (f.get('promotionstartdate') or f.get('promotionstartdatetime') or '')[:10]
         if re.match(r'\d{4}-\d{2}-\d{2}$', start) and start > today:
             continue
         try:
