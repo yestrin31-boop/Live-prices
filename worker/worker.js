@@ -2183,7 +2183,7 @@ async function chipiAdmin(env, request, origin) {
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
-  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch)$/.test(String(b.feature || ''))) {
+  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     FLAGS = null;
   }
@@ -2386,6 +2386,7 @@ async function serperSearch(env, q, he) {
     let bad = false;
     for (const P of SHOP_PROVIDERS) {
       if (!env[P.key]) continue;
+      if (await isOff(env, 'src_' + P.id)) continue;   // owner's kill switch for this source (admin page)
       const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop', who = P.id === 'serper' ? 'serper' : P.id;
       try { if (await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first()) continue; } catch {}
       // Provider health: when most of a provider's answers in the last hour were unrelated (3 or more, and more bad than good),
@@ -2766,7 +2767,8 @@ async function platformRows(kind, origin) {
 }
 // A sample of prices compared with the store's own pages (when the page lets us read it).
 async function priceSample(items, env) {
-  const pick = [...items].sort(() => Math.random() - 0.5).slice(0, 5);
+  // more pages checked for a bigger catalogue: 5 up to 1,000 products, then one more per 1,000, at most 12 (free, but each is a request)
+  const pick = [...items].sort(() => Math.random() - 0.5).slice(0, Math.min(12, 5 + Math.floor(items.length / 1000)));
   let read = 0, same = 0;
   await Promise.all(pick.map(async it => {
     try { const r = await limitedText(it.url, 1_500_000, 8000); const p = readPagePrice(r.text); const pr = (p.structured[0] || p.visible[0] || 0); if (pr > 0) { read++; if (Math.abs(pr - it.price) <= Math.max(1, it.price * 0.02)) same++; } } catch {}
@@ -2933,6 +2935,7 @@ async function chipiStore(env, request, origin) {
 }
 // Daily: approved stores with a feed or a platform connection are read again, one store per run, when a day has passed.
 async function portalSync(env) {
+  if (await isOff(env, 'src_stores')) return;
   await portalTables(env);
   const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5).first();
   if (!s) return;
@@ -2947,7 +2950,10 @@ async function portalSearch(env, q, he) {
     await portalTables(env);
     const words = [...new Set(normName(q).split(' ').filter(w => w.length >= 3 || /\d/.test(w)))].slice(0, 3);
     if (!words.length) return [];
-    const r = await env.DB.prepare("SELECT i.*, s.name sname, s.host FROM store_items i JOIN stores s ON s.id = i.sid WHERE s.status = 'live' AND " + words.map(() => 'i.nm LIKE ?').join(' AND ') + ' LIMIT 30').bind(...words.map(w => '%' + w + '%')).all();
+    // kill switches: all store catalogues, or only the ones that come from affiliate feeds (id 'adm-…')
+    if (await isOff(env, 'src_stores')) return [];
+    const noFeeds = await isOff(env, 'src_feeds');
+    const r = await env.DB.prepare("SELECT i.*, s.name sname, s.host FROM store_items i JOIN stores s ON s.id = i.sid WHERE s.status = 'live' AND " + (noFeeds ? "s.id NOT LIKE 'adm-%' AND " : '') + 'i.t > ? AND ' + words.map(() => 'i.nm LIKE ?').join(' AND ') + ' LIMIT 30').bind(Date.now() - 4 * 864e5, ...words.map(w => '%' + w + '%')).all();   // a catalogue not refreshed for 4 days is not shown as a current price
     const best = new Map();
     for (const it of (r.results || [])) {
       const lvl = samePro(q, he, it.name, it.name); if (!lvl) continue;
@@ -3205,19 +3211,24 @@ async function admFeedsSave(env, raw) {
 function feedSample(text, host) {
   const offers = text.match(/<offer\b[\s\S]*?<\/offer>/g) || [];
   const tag = (o, t) => { const m = o.match(new RegExp('<' + t + '\\b[^>]*>([\\s\\S]*?)</' + t + '>')); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
-  let price = 0, link = 0, own = 0, bar = 0, avail = 0; const cur = {};
+  let price = 0, link = 0, own = 0, bar = 0, avail = 0; const cur = {}, prices = [], seen = new Set(), links = []; let dup = 0;
   for (const o of offers.slice(0, 300)) {
-    const p = parseFloat(tag(o, 'price').replace(',', '.')); if (p > 0) price++;
-    const u = tag(o, 'url').replace(/&amp;/g, '&'); if (/^https:\/\//.test(u)) { link++; let h = ''; try { const U = new URL(u); h = U.hostname; const ulp = U.searchParams.get('ulp'); if (ulp) h = new URL(ulp).hostname; } catch {} h = h.replace(/^www\./, ''); if (host && (h === host || h.endsWith('.' + host))) own++; }
+    const p = parseFloat(tag(o, 'price').replace(',', '.')); if (p > 0) { price++; prices.push(p); }
+    const key = tag(o, 'name').toLowerCase().replace(/\s+/g, ' ') + '|' + p; if (seen.has(key)) dup++; else seen.add(key);
+    const u = tag(o, 'url').replace(/&amp;/g, '&'); if (/^https:\/\//.test(u)) { link++; let h = '', real = u; try { const U = new URL(u); h = U.hostname; const ulp = U.searchParams.get('ulp'); if (ulp) { real = ulp; h = new URL(ulp).hostname; } } catch {} h = h.replace(/^www\./, ''); if (host && (h === host || h.endsWith('.' + host))) { own++; if (links.length < 8) links.push(real); } }
     if (/^\d{8,14}$/.test(tag(o, 'barcode') || tag(o, 'gtin') || tag(o, 'ean'))) bar++;
     if (!/available="false"/.test(o.slice(0, 200))) avail++;
     const c = tag(o, 'currencyId'); if (c) cur[c] = (cur[c] || 0) + 1;
   }
   const n = Math.min(offers.length, 300), pct = v => n ? Math.round(v / n * 100) : 0;
-  const out = { sample: n, price_pct: pct(price), link_pct: pct(link), own_shop_pct: pct(own), barcode_pct: pct(bar), in_stock_pct: pct(avail), currencies: Object.keys(cur).slice(0, 4) };
+  // prices far from the rest of the sample (50 times above or below the middle price) are counted, never judged: a person looks at them
+  const srt = [...prices].sort((a, b) => a - b), mid = srt.length ? srt[Math.floor(srt.length / 2)] : 0;
+  const odd = mid ? prices.filter(p => p > mid * 50 || p < mid / 50).length : 0;
+  const out = { sample: n, price_pct: pct(price), link_pct: pct(link), own_shop_pct: pct(own), barcode_pct: pct(bar), in_stock_pct: pct(avail), duplicate_pct: pct(dup), odd_price_pct: pct(odd), currencies: Object.keys(cur).slice(0, 4),
+    ships_il: /\.il$/.test(host) ? 'אתר ישראלי' : 'לא ידוע מהפיד: לבדוק באתר', links };
   const ils = !out.currencies.length || out.currencies.every(c => /^(ILS|NIS)$/i.test(c));
-  out.ok = n >= 10 && out.price_pct >= 90 && out.link_pct >= 90 && out.own_shop_pct >= 80 && ils;
-  out.why = out.ok ? '' : n < 10 ? 'פחות מ־10 מוצרים בדגימה' : !ils ? 'המחירים לא בשקלים (' + out.currencies.join(', ') + '). צריך לייצא את הפיד בשקלים' : out.price_pct < 90 ? 'חסרים מחירים' : out.link_pct < 90 ? 'חסרים קישורים' : 'הקישורים לא מובילים לאתר של החנות';
+  out.ok = n >= 10 && out.price_pct >= 90 && out.link_pct >= 90 && out.own_shop_pct >= 80 && ils && out.duplicate_pct <= 20 && out.odd_price_pct <= 5;
+  out.why = out.ok ? '' : n < 10 ? 'פחות מ־10 מוצרים בדגימה' : out.duplicate_pct > 20 ? 'יותר מ־20% כפילויות' : out.odd_price_pct > 5 ? 'מחירים חריגים ביותר מ־5% מהמוצרים' : !ils ? 'המחירים לא בשקלים (' + out.currencies.join(', ') + '). צריך לייצא את הפיד בשקלים' : out.price_pct < 90 ? 'חסרים מחירים' : out.link_pct < 90 ? 'חסרים קישורים' : 'הקישורים לא מובילים לאתר של החנות';
   return out;
 }
 async function admFeedProbe(env, max) {
@@ -3231,7 +3242,14 @@ async function admFeedProbe(env, max) {
       else { const rd = r.body.getReader(), dec = new TextDecoder(); let t = '';
         while (t.length < 600_000) { const { done, value } = await rd.read(); if (done) break; t += dec.decode(value, { stream: true }); }
         try { await rd.cancel(); } catch {}
-        res = feedSample(t, String(f.host || '')); }
+        res = feedSample(t, String(f.host || ''));
+        // a few product pages opened for real: a broken link counts against the feed
+        const L = (res.links || []).slice(0, 5); let broken = 0;
+        await Promise.all(L.map(async u => { try { const q = await fetch(u, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000) }); if (q.status >= 400) broken++; try { q.body && q.body.cancel(); } catch {} } catch { broken++; } }));
+        res.links_checked = L.length; res.broken_links = broken; delete res.links;
+        if (L.length && broken * 2 > L.length) { res.ok = false; res.why = 'רוב הקישורים שנבדקו שבורים'; }
+        const age = Date.parse(String(f.upd || '').replace(' ', 'T')); if (age && Date.now() - age > 7 * 864e5) { res.ok = false; res.why = 'הפיד לא עודכן יותר משבוע'; res.stale = true; }
+      }
     } catch (e) { res = { ok: false, why: 'שגיאה: ' + String(e && e.message || e).slice(0, 60) }; }
     await env.DB.prepare('UPDATE adm_feeds SET probe = ?, probe_t = ?, probe_upd = ? WHERE prog = ? AND name = ?').bind(JSON.stringify(res), Date.now(), f.upd, f.prog, f.name).run();
     await notifyOwner(env, '📦 פיד של ' + (f.pname || f.prog) + ': ' + (res.ok ? 'תקין בבדיקה (' + res.sample + ' מוצרים בדגימה, ברקוד ב־' + res.barcode_pct + '%). אפשר לאשר שילוב בדף הניהול.' : 'לא עבר בדיקה: ' + res.why)).catch(() => {});
@@ -3364,7 +3382,7 @@ async function partnerAdmin(env, b) {
   }
   if (b.action === 'legal_set') {
     const id = clean(b.id, 30).toLowerCase().replace(/[^a-z0-9_-]/g, ''), f = String(b.field || '');
-    if (!id || !/^(signup|agreed|connected|active|risk|cap|notes|law)$/.test(f)) return 'שדה לא מוכר';
+    if (!id || !/^(signup|agreed|connected|active|risk|cap|notes|law|version|approved|limits|deletion|mobile|compare|images|store|ai)$/.test(f)) return 'שדה לא מוכר';
     const o = (await memGet(env, 'legal:svc', 4000 * 864e5).catch(() => null)) || {}; o[id] = Object.assign({}, o[id] || {}, { [f]: clean(b.value, 300) }); await memPut(env, 'legal:svc', o); return 'נשמר';
   }
   if (b.action === 'terms_check') { await termsWatch(env, true); return 'נבדק'; }
@@ -3655,7 +3673,7 @@ export default {
   async scheduled(event, env, ctx) {
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
-      try { if (env.ADMITAD_CLIENT_ID) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
+      try { if (env.ADMITAD_CLIENT_ID && !(await isOff(env, 'src_admitad'))) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
       try { if (new Date().getUTCHours() === 6 && new Date().getUTCMinutes() < 15) await fxUpdate(env); } catch (e) { console.log('fx', e && e.message); }
       // Petrol: the Ministry publishes at the end of the month; check on days 1-6 of each month.
       try { const n = new Date(); if (n.getUTCDate() <= 6 && n.getUTCHours() === 7 && n.getUTCMinutes() < 15) await fuelUpdate(env); } catch (e) { console.log('fuel', e && e.message); }
