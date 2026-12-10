@@ -339,6 +339,20 @@ async function cleanup(env) {
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
 }
 // The same product written a little differently gets the same key: "Dell WM126 Wireless Mouse" = "wireless mouse dell wm126".
+// The shared-memory key: the same product written differently ("אייפון 16 128 גיגה", "iPhone 16 128GB",
+// "אוזניות Sony WH-1000XM5" / "Sony WH-1000XM5") lands on the same answer, so it is checked (and paid for) once.
+// Brand names in Hebrew become English, sizes are joined to their number, and when the search has a model code
+// the Hebrew category words are dropped (the code already says what it is).
+function liveKey(q) {
+  let t = ' ' + String(q || '').toLowerCase() + ' ';
+  t = t.replace(/(\d+)\s*(גיגה|ג['׳]יגה|גיגבייט|gb)/g, '$1gb').replace(/(\d+)\s*(טרה|tb)/g, '$1tb').replace(/(\d+)\s*(אינץ['׳]?|inch|")/g, '$1inch');
+  t = t.split(/(\s+)/).map(w => { const k = w.replace(/^[^\u0590-\u05ffa-z0-9]+|[^\u0590-\u05ffa-z0-9'׳]+$/g, ''); for (const [en, hes] of Object.entries(LAT_HE)) if (hes.includes(k)) return en; return w; }).join('');
+  if (/\biphone\b|\bairpods\b|\bipad\b|\bmacbook\b/.test(t)) t = t.replace(/\bapple\b/g, ' ');
+  if (/\bgalaxy\b/.test(t)) t = t.replace(/\bsamsung\b/g, ' ');
+  const hasCode = /\b(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9-]{2,}\b/.test(t.replace(/\d+(gb|tb|inch|ml)\b/g, ''));
+  if (hasCode) t = t.replace(/[\u0590-\u05ff'"׳״]+/g, ' ');
+  return prodKey(t);
+}
 function prodKey(q) {
   const t = String(q || '').toLowerCase().replace(/(\d)\s+(gb|tb|ml|l|g|kg|inch)\b/g, '$1$2')
     .split(/[^0-9a-z\u0590-\u05ff]+/).filter(w => w.length > 1 && !/^(the|and|for|with|new|של|עם|חדש)$/.test(w));
@@ -693,7 +707,7 @@ async function addFlag(env, request, origin) {
   // At most 12 re-reads per store per hour, so reports can't be used to hammer a store's site.
   let removed = false, outcome = '';
   if (host && /^(price|link|no_stock)$/.test(kind)) {
-    const keys = ['live:' + pk, 'live:' + pk + ':style'];
+    const keys = ['live:' + liveKey(q), 'live:' + liveKey(q) + ':style'];
     const rows = [];
     for (const k of keys) { const row = await env.DB.prepare('SELECT v FROM memory WHERE k = ?').bind(k).first().catch(() => null); if (row) { try { rows.push([k, JSON.parse(row.v)]); } catch {} } }
     const same = o => o && (String(o.host || '').replace(/^www\./, '') === host || (o.url && o.url.includes(host)));
@@ -1331,7 +1345,7 @@ async function chipiLive(env, request, origin, ctx) {
     }
     b.full = true; b.style = false;
   }
-  const key = 'live:' + prodKey(query) + (b.style === true ? ':style' : '');
+  const key = 'live:' + liveKey(query) + (b.style === true ? ':style' : '');
   const devId = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : null;
   const fromMemory = async (hit, extra) => {
     if (env.DB) { await ensureUsage(env.DB); await bump(env, thisMonth(), 'hit:live', 1); }
