@@ -2219,6 +2219,7 @@ async function chipiAdmin(env, request, origin) {
     deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
     partners: await partnerReport(env),
+    networks: await networksReport(env).catch(() => null),
     usage_7d: await usageReport(env, 7).catch(() => []),
     serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
@@ -3179,6 +3180,10 @@ async function partnerAdmin(env, b) {
       .bind(id, clean(b.name, 60) || id, clean(b.network, 40), hosts.join(','), template, status, clean(b.note, 200), Date.now()).run();
     PARTNERS = null; return 'נשמר';
   }
+  if (b.action === 'network_set') {
+    const id = clean(b.id, 30).toLowerCase().replace(/[^a-z0-9_-]/g, ''), f = String(b.field || ''); if (!id || !/^(name|signup|approval|api|rights|cost|legal|commercial)$/.test(f)) return 'שדה לא מוכר';
+    const o = (await memGet(env, 'aff:networks', 4000 * 864e5).catch(() => null)) || {}; o[id] = Object.assign({}, o[id] || {}, { [f]: clean(b.value, 200) }); await memPut(env, 'aff:networks', o); return 'נשמר';
+  }
   if (b.action === 'partner_income') {
     // States are kept apart: pending and approved are never money; only paid counts, minus reversals, minus a reserve.
     const id = clean(b.id, 40), ils = Math.max(0, Math.round(Number(b.ils) || 0)), orders = Math.max(0, Math.round(Number(b.orders) || 0)), m = /^\d{4}-\d{2}$/.test(String(b.month)) ? b.month : thisMonth();
@@ -3189,20 +3194,36 @@ async function partnerAdmin(env, b) {
     const sum = async (k) => (((await env.DB.prepare('SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE ?').bind(m, k + '%').first()) || {}).s) || 0;
     const paid = await sum('affrev:'), rx = await sum('affrevx:');
     // A reserve of AFF_RESERVE of the paid money is kept back against later cancellations (a network can take back commission).
-    const usable = Math.max(0, Math.floor((paid - rx) * (1 - AFF_RESERVE)));
+    // Reserve by risk: at least AFF_RESERVE, more when reversals in the last 3 months were high (their rate + 10 points, at most 60%).
+    let p3 = 0, r3 = 0; for (let i = 0; i < 3; i++) { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); const mm = d.toISOString().slice(0, 7);
+      p3 += (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE 'affrev:%'").bind(mm).first()) || {}).s) || 0;
+      r3 += (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE 'affrevx:%'").bind(mm).first()) || {}).s) || 0; }
+    const reserve = Math.min(0.6, Math.max(AFF_RESERVE, p3 > 0 ? r3 / p3 + 0.1 : AFF_RESERVE));
+    await memPut(env, 'aff:reserve', { rate: reserve, paid3: p3, reversed3: r3, t: Date.now() });
+    const usable = Math.max(0, Math.floor((paid - rx) * (1 - reserve)));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'rev:aff', usable).run();
     return 'נשמר';
   }
   return null;
 }
-const AFF_RESERVE = 0.2;   // 20% of affiliate money received stays as a reserve for reversals
+const AFF_RESERVE = 0.2;
+// Every affiliate network in one table: where we stand on each step. Defaults are what is known today; the admin page can
+// change any field (network_set). Nothing here signs, pays or activates anything.
+const NETWORKS = {
+  admitad: { name: 'Admitad', signup: 'done', approval: 'account approved; programmes need joining by hand (API join retired, 410)', api: 'connected (catalogue read daily)', rights: 'program terms per advertiser', cost: 'free', legal: 'to review', commercial: 'off until a programme approves' },
+  travelpayouts: { name: 'Travelpayouts', signup: 'done', approval: 'waiting for support (Drive question)', api: 'not yet', rights: 'per brand', cost: 'free', legal: 'to review', commercial: 'off' },
+  cj: { name: 'CJ Affiliate', signup: 'in progress', approval: 'needed (app property)', api: 'not yet (CJ_TOKEN, CJ_CID after approval)', rights: 'per advertiser; check app, comparison, Israel', cost: 'free; inactivity fees possible after 6 months', legal: 'agreement: liability, indemnity, tax, privacy to review', commercial: 'off until approval' },
+  affiracle: { name: 'Affiracle', signup: 'done', approval: 'per programme (some automatic)', api: 'waiting for API documentation', rights: 'per programme', cost: 'free', legal: 'to review', commercial: 'off' },
+  awin: { name: 'Awin', signup: 'not started', approval: '-', api: '-', rights: '-', cost: 'refundable deposit 1-5 (needs owner approval)', legal: '-', commercial: 'off' }
+};
+async function networksReport(env) { const o = (await memGet(env, 'aff:networks', 4000 * 864e5).catch(() => null)) || {}; const out = {}; for (const k of Object.keys(NETWORKS)) out[k] = Object.assign({}, NETWORKS[k], o[k] || {}); for (const k of Object.keys(o)) if (!out[k]) out[k] = o[k]; return { list: out, reserve: await memGet(env, 'aff:reserve', 4000 * 864e5).catch(() => null) }; }   // 20% of affiliate money received stays as a reserve for reversals
 async function partnerReport(env) {
   await partnersTable(env); const m = thisMonth();
   const list = (await env.DB.prepare('SELECT id, name, network, hosts, status, note, t FROM partners ORDER BY status, id').all()).results || [];
   for (const p of list) { p.clicks_month = await usageN(env, m, 'out:' + p.id); p.clicks_today = await usageN(env, today(), 'out:' + p.id); p.income_month = await usageN(env, m, 'affrev:' + p.id); p.orders_month = await usageN(env, m, 'afford:' + p.id);
     p.pending_month = await usageN(env, m, 'affpend:' + p.id); p.approved_month = await usageN(env, m, 'affappr:' + p.id); p.reversed_month = await usageN(env, m, 'affrevx:' + p.id);
     // inactivity: an active partner with no recorded commission for 150+ days may be closed by its network (some charge inactivity fees)
-    if (p.status === 'active') { const l = await memGet(env, 'afflast:' + p.id, 4000 * 864e5).catch(() => null); const since = l ? l.t : p.t; p.days_no_income = Math.floor((Date.now() - (since || Date.now())) / 864e5); p.inactive_warn = p.days_no_income >= 150; } }
+    if (p.status === 'active') { const l = await memGet(env, 'afflast:' + p.id, 4000 * 864e5).catch(() => null); const since = l ? l.t : p.t; p.days_no_income = Math.floor((Date.now() - (since || Date.now())) / 864e5); p.inactive_warn = p.days_no_income >= 150; p.inactive_level = p.days_no_income >= 150 ? 2 : p.days_no_income >= 25 ? 1 : 0; } }
   return list;
 }
 async function portalGo(env, url) {
