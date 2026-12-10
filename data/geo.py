@@ -245,6 +245,9 @@ def ckan_find(q='מוסכים', skip=()):
 
 
 def pick(row, *keys):
+    for k in keys:   # an exact field name first (cod_sug_mosah must not win over sug_mosah)
+        v = str(row.get(k) or '').strip()
+        if v and v.lower() not in ('none', 'nan'): return v
     for k in row:
         kl = k.lower()
         if any(x in kl for x in keys):
@@ -296,7 +299,7 @@ def mot_garages(places, car):
             g = by[key] = {'n': nm, 'a': addr, 'c': town, 'p': pick(r, 'telephone', 'phone', 'tel'), 'm': [], 'k': 'gar'}
         for part in (pick(r, 'sug_mosah'), pick(r, 'miktzoa')):
             if part and part not in g['m']: g['m'].append(part)
-        if 'רישוי' in kind or 'רשוי' in kind or r.get('_lic'): g['k'] = 'lic'
+        if pick(r, 'sug_mosah') == 'מכון רישוי' or r.get('_lic'): g['k'] = 'lic'   # test centres only (not 'מוסך רישוי' for new or farm vehicles)
     out = []
     for g in by.values():
         t = norm_town(g['c']); ll = towns.get(t)
