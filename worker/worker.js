@@ -2418,7 +2418,21 @@ async function serperSearch(env, q, he) {
 }
 // One rule for "is this store's product the one searched for?", used by every source (store search, Google Shopping):
 // exact only when the words, numbers and model codes of the search are in the product's name and no variant differs.
+// Brands and words that stores write in Hebrew while the search is in English, or the other way round ("ליוויס" = Levi's,
+// "לגו" = LEGO). The English form is added to both texts before they are compared, so the same product written in two
+// languages is recognized as the same product. Hebrew synonyms are brought to one word ("טיטולים" = "חיתולים").
+const ALIAS = [['לגו','lego'],['ברבי','barbie'],['פליימוביל','playmobil'],['פליידו|פליי דו|פליי-דו','play-doh playdoh'],['הוט ווילס|הוט וילס','hot wheels'],['מונופול','monopoly'],['רוביקס|רוביק','rubik rubiks'],['מגנה טיילס','magna-tiles'],
+  ['פמפרס','pampers'],['האגיס','huggies'],['סימילאק','similac'],['מטרנה','materna'],['פיליפס','philips'],['אוונט','avent'],['סמסונג','samsung'],['שיאומי|שאיומי|קסיאומי','xiaomi'],['לנובו','lenovo'],['אסוס','asus'],
+  ['מקיטה','makita'],['דיוולט|דה וולט|דהוולט','dewalt'],['ריובי','ryobi'],['טפאל','tefal'],["נינג'ה|נינג׳ה|נינגה",'ninja'],['דייסון','dyson'],['בראון','braun'],['אומרון','omron'],['קסיו|קאסיו','casio'],['איקאה','ikea'],
+  ['ניוואה|ניבאה','nivea'],['סרווה|סראווה','cerave'],["ליוויס|ליויס|ליווייס",'levis levi\'s'],["סקצ'רס|סקצ׳רס|סקצרס",'skechers'],['הוואיאנס|הוויאנס|האוויאנס','havaianas'],['קסטרול','castrol'],['מישלן','michelin'],['קולמן','coleman'],
+  ['אוספרי','osprey'],['ויקטורינוקס','victorinox'],['רויאל קנין|רויאל קאנין','royal canin'],['הילס','hills hill\'s'],['קטסן','catsan'],['גרדנה','gardena'],['אינטקס','intex'],['טמפור','tempur'],['אנקר','anker'],['סוני','sony'],
+  ['נינטנדו','nintendo'],['גרמין','garmin'],['קנון','canon'],['ניקון','nikon'],['דלונגי|דה לונגי','delonghi'],['נספרסו','nespresso'],['קנווד','kenwood'],['סודה סטרים|סודהסטרים','sodastream'],['אלקטרולוקס','electrolux'],
+  ['וורה','wera'],['ברילה','barilla'],['טורטל ווקס','turtle wax'],['אוולט','owlet'],['מקסי קוזי|מקסי-קוזי','maxi-cosi'],['קלאסיק','classic'],['אוריגינל','original'],['בית חלומות|בית החלומות','dreamhouse'],['קרם','creme cream']];
+const ALIAS_RX = ALIAS.map(([h, l]) => [new RegExp('(?:^|[^\u05d0-\u05ea])[ובהל]?(?:' + h + ')(?![\u05d0-\u05ea])'), l]);
+const HE_SYN = [[/(^|[^\u05d0-\u05ea])(ה|ו)?טיטול(ים|י)?(?![\u05d0-\u05ea])/g, '$1$2חיתולים']];
+function aliasText(t) { let s = String(t || ''); for (const [rx, v] of HE_SYN) s = s.replace(rx, v); const add = ALIAS_RX.filter(([rx]) => rx.test(s)).map(([, l]) => l); return add.length ? s + ' ' + add.join(' ') : s; }
 function storeMatch(q, he, name) {
+  q = aliasText(q); name = aliasText(name); he = he ? aliasText(he) : he;
   const lvl = samePro(q, he, name, name); if (!lvl) return null;
   const vd = variantDiff(q, he, name);
   const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => (w.length > 1 || /^\d$/.test(w)) && !/^(של|עם|ל|the|and|for|with)$/.test(w));
