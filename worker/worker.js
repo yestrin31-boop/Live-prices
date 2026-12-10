@@ -2279,10 +2279,34 @@ const SERPER_FOREIGN = /\b(uk|usa|us|europe|eu|germany|china)\b|ebay|desertcart|
 // More than one provider of Google Shopping results, each with its own key, limits and full stop. Tried in order;
 // when one has no key, is over its limit, fails or has stopped (credits used up), the next is asked. Same cache for all.
 // SERPAPI: free plan of 250 searches a month (SERPAPI_KEY); kept well under it. Neither has a card on file, so neither can charge.
+// Bright Data's parsed Google Shopping answer: the list's name and fields vary, so read whichever is there.
+function bdRows(j) {
+  if (!j || typeof j !== 'object') return [];
+  const list = [j.shopping, j.shopping_results, j.products, j.product_listings, j.organic, j.inline_shopping].find(a => Array.isArray(a) && a.length) || [];
+  return list.map(x => ({ t: clean(x.title || x.name || '', 160), s: clean(x.shop || x.source || x.merchant || x.seller || x.store || '', 60),
+    u: String(x.link || x.url || x.product_link || ''), p: String(x.price_str || x.price || x.extracted_price || '') })).filter(x => x.t && x.p);
+}
+// Take n Bright Data credits from the one shared monthly counter (all its services together). false = cap reached, don't call.
+async function bdTake(env, n = 1) {
+  if (!env.DB || !env.BRIGHTDATA_KEY) return false;
+  await ensureUsage(env.DB);
+  const cap = Math.min(4500, Number(env.BRIGHTDATA_MONTH) || 4500), dcap = Number(env.BRIGHTDATA_DAY) || 150;
+  for (const [k, c] of [[today(), dcap], [thisMonth(), cap]]) {
+    await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, 'brightdata').run();
+    if (!(await env.DB.prepare('UPDATE usage SET n = n + ? WHERE day = ? AND who = ? AND n + ? <= ? RETURNING n').bind(n, k, 'brightdata', n, c).first())) return false;
+  }
+  return true;
+}
 const SHOP_PROVIDERS = [
   { id: 'serper', key: 'SERPER_KEY', day: SERPER_DAY, month: SERPER_MONTH,
     ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }),
     rows: (j) => ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') })) },
+  // Bright Data: 5,000 free credits a month shared by ALL its services (SERP, Unlocker, Browser, Scrapers). Our safety cap is
+  // 4,500 a month for everything together: every Bright Data call anywhere must take from the same 'brightdata' counter (bdTake).
+  { id: 'brightdata', key: 'BRIGHTDATA_KEY', day: 150, month: 4500, shared: true,
+    ask: (env, q) => fetch('https://api.brightdata.com/request', { method: 'POST', headers: { Authorization: 'Bearer ' + env.BRIGHTDATA_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ zone: env.BRIGHTDATA_ZONE || 'serp_api1', format: 'raw', url: 'https://www.google.com/search?tbm=shop&gl=il&hl=iw&brd_json=1&q=' + encodeURIComponent(q) }), signal: AbortSignal.timeout(12000) }),
+    rows: (j) => bdRows(j) },
   { id: 'serpapi', key: 'SERPAPI_KEY', day: 8, month: 240,
     ask: (env, q) => fetch('https://serpapi.com/search.json?engine=google_shopping&gl=il&hl=iw&q=' + encodeURIComponent(q) + '&api_key=' + encodeURIComponent(env.SERPAPI_KEY), { signal: AbortSignal.timeout(8000) }),
     rows: (j) => ((j && j.shopping_results) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.product_link || x.link || ''), p: String(x.price || '') })) },
@@ -2295,17 +2319,17 @@ async function shopStatus(env, url) {
   for (const P of SHOP_PROVIDERS) {
     const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop';
     let stop = null; try { const r = await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first(); stop = r ? r.v : null; } catch {}
-    out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id) };
+    out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id), month_cap: P.month };
   }
   const pid = clean(url.searchParams.get('probe'), 20), P = SHOP_PROVIDERS.find(x => x.id === pid);
   if (P && env[P.key]) {
-    await ensureUsage(env.DB); await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(today(), 'probe').run();
-    const ok = await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 1 RETURNING n').bind(today(), 'probe').first();
+    await ensureUsage(env.DB); await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(today(), 'probe:' + P.id).run();
+    const ok = await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 1 RETURNING n').bind(today(), 'probe:' + P.id).first() && (!P.shared || await bdTake(env, 1));
     if (!ok) out.probe = { skipped: 'already probed today' };
     else {
       const t0 = Date.now(); let r = null; try { r = await P.ask(env, 'Logitech MX Master 3S'); } catch (e) { out.probe = { error: String(e && e.message || e).slice(0, 80) }; }
-      if (r) { const j = await r.json().catch(() => null); const rows = r.ok ? P.rows(j) : []; await bump(env, thisMonth(), P.id, 1);
-        out.probe = { provider: P.id, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
+      if (r) { const j = await r.json().catch(() => null); const rows = r.ok ? P.rows(j) : []; if (!P.shared) await bump(env, thisMonth(), P.id, 1);
+        out.probe = { provider: P.id, keys: j && typeof j === 'object' ? Object.keys(j).slice(0, 15) : typeof j, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
     }
   }
   return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -2325,7 +2349,7 @@ async function serperSearch(env, q, he) {
       const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop', who = P.id === 'serper' ? 'serper' : P.id;
       try { if (await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first()) continue; } catch {}
       const take = async (k, cap) => { await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, who).run(); return env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= ? RETURNING n').bind(k, who, cap).first(); };
-      const dayCap = Number(env[P.id.toUpperCase() + '_DAY']) || P.day, monCap = Number(env[P.id.toUpperCase() + '_MONTH']) || P.month;
+      const dayCap = Number(env[P.id.toUpperCase() + '_DAY']) || P.day, monCap = P.shared ? Math.min(P.month, Number(env.BRIGHTDATA_MONTH) || P.month) : (Number(env[P.id.toUpperCase() + '_MONTH']) || P.month);
       if (!(await take(today(), dayCap))) continue;
       if (!(await take(thisMonth(), monCap))) continue;
       let r; try { r = await P.ask(env, unHtml(q)); } catch { continue; }

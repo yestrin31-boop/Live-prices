@@ -10,6 +10,8 @@ const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.g
 let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
 globalThis.fetch = async (url, init) => {
   url = String(url);
+  if (url.startsWith('https://api.brightdata.com/')) { globalThis.BD_CALLS = (globalThis.BD_CALLS || 0) + 1; globalThis.BD_BODY = JSON.parse(init.body);
+    return new Response(JSON.stringify({ shopping: [ { title: 'Logitech MX Master 3S', shop: 'KSP', link: 'https://ksp.co.il/item/1', price: '‏395.00 ‏₪' }, { title: 'Logitech MX Master 3S', shop: 'desertcart.ae', link: 'https://desertcart.ae/x', price: '‏300 ‏₪' } ] })); }
   if (url.startsWith('https://serpapi.com/')) { globalThis.SERPAPI_CALLS = (globalThis.SERPAPI_CALLS || 0) + 1;
     return new Response(JSON.stringify({ shopping_results: [ { title: 'Logitech MX Master 3S', source: 'KSP', product_link: 'https://www.google.com/shopping/product/1', price: '₪395.00' }, { title: 'עכבר Logitech MX Master 3S', source: 'Bug', product_link: 'https://www.google.com/shopping/product/2', price: '₪405.00' } ] })); }
   if (url.startsWith('https://google.serper.dev/')) { globalThis.SERPER_CALLS = (globalThis.SERPER_CALLS || 0) + 1; if (globalThis.SERPER_STATUS) return new Response('{"message":"Not enough credits"}', { status: globalThis.SERPER_STATUS });
@@ -342,6 +344,15 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const r2 = await call('/live', { device: dev(43001), q: 'Logitech MX Master 3S Black', quick: true }, '35.0.0.2');
   const v = r[1].verified || [];
   ok('provider failover: Serper refused, SerpApi answered; Serper not asked again', v.filter(x => x.match === 'exact').length === 2 && globalThis.SERPER_CALLS === 1 && globalThis.SERPAPI_CALLS === 2 && AI.calls === 0, `exact ${v.filter(x => x.match === 'exact').length}, serper ${globalThis.SERPER_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}`); }
+// 29. Bright Data: answers after Serper stops, before SerpApi; one shared monthly cap for all its services, never above 4,500
+{ reset(); const DB = mk(); const call = mkCall({ DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 'k', SERPAPI_KEY: 'k2', BRIGHTDATA_KEY: 'b', BRIGHTDATA_MONTH: '99999' }); globalThis.SERPER_STATUS = 402; globalThis.SERPER_CALLS = 0; globalThis.SERPAPI_CALLS = 0; globalThis.BD_CALLS = 0;
+  const r = await call('/live', { device: dev(44000), q: 'Logitech MX Master 3S', quick: true }, '36.0.0.1'); globalThis.SERPER_STATUS = 0;
+  const v = r[1].verified || [];
+  const okA = globalThis.BD_CALLS === 1 && globalThis.SERPAPI_CALLS === 0 && globalThis.BD_BODY.zone === 'serp_api1' && /tbm=shop/.test(globalThis.BD_BODY.url) && v.some(x => x.store === 'KSP') && !v.some(x => /desertcart/.test(x.store));
+  const m = new Date().toISOString().slice(0, 7);
+  await DB.prepare("INSERT OR REPLACE INTO usage (day, who, n) VALUES (?, 'brightdata', 4500)").bind(m).run();
+  const r2 = await call('/live', { device: dev(44001), q: 'Logitech MX Master 3S Graphite', quick: true }, '36.0.0.2');
+  ok('Bright Data answers after Serper, Israeli stores only; at 4,500 a month it stops (even if a setting asks more) and SerpApi takes over', okA && globalThis.BD_CALLS === 1 && globalThis.SERPAPI_CALLS === 1, `bd ${globalThis.BD_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}, okA ${okA}`); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });
