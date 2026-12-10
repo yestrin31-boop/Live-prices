@@ -2333,7 +2333,7 @@ async function bdTake(env, n = 1) {
 }
 const SHOP_PROVIDERS = [
   { id: 'serper', key: 'SERPER_KEY', day: SERPER_DAY, month: SERPER_MONTH,
-    ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }),
+    ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw' }), signal: AbortSignal.timeout(6000) }),
     rows: (j) => ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') })) },
   // Bright Data: 5,000 free credits a month shared by ALL its services (SERP, Unlocker, Browser, Scrapers). Our safety cap is
   // 4,500 a month for everything together: every Bright Data call anywhere must take from the same 'brightdata' counter (bdTake).
@@ -2405,7 +2405,14 @@ async function serperSearch(env, q, he) {
       // Google Shopping sometimes answers with unrelated products (checked 10.12.2026: the same search gave slippers
       // for "Logitech MX Master 3S" and the right mice 30 minutes later). An answer where not one row is even a similar
       // product is not kept for the day: the next provider is asked instead, and the bad answer is counted.
-      if (rows.length >= 8 && !rows.some(x => storeMatch(q, he, x.t))) { await bump(env, thisMonth(), 'shop:bad:' + P.id, 1); await bump(env, new Date().toISOString().slice(0, 13), 'shop:bad:' + P.id, 1); bad = true; rows = null; continue; }
+      let rel = rows.some(x => storeMatch(q, he, x.t));
+      // One more try with the same provider, worded differently, before moving on: the Latin model words alone
+      // ("Logitech MX Master 3S"). In a test of 10.12.2026 the other wording found the right product when the first did not.
+      const latin = (unHtml(q).match(/[A-Za-z0-9][A-Za-z0-9.'+\/-]*/g) || []).join(' ');
+      if (rows.length >= 8 && !rel && latin.split(' ').length >= 2 && latin !== unHtml(q).trim() && (await take(today(), dayCap)) && (await take(thisMonth(), monCap))) {
+        try { const r2 = await P.ask(env, latin); if (r2.ok) { const rows2 = P.rows(await r2.json().catch(() => null)); await bump(env, thisMonth(), 'shop:' + P.id, 1); await bump(env, thisMonth(), 'shop:retry:' + P.id, 1); if (rows2.some(x => storeMatch(q, he, x.t))) { rows = rows2; rel = true; } } } catch {}
+      }
+      if (rows.length >= 8 && !rel) { await bump(env, thisMonth(), 'shop:bad:' + P.id, 1); await bump(env, new Date().toISOString().slice(0, 13), 'shop:bad:' + P.id, 1); bad = true; rows = null; continue; }
       await bump(env, new Date().toISOString().slice(0, 13), 'shop:ok:' + P.id, 1);
       try { await memPut(env, key, rows); } catch {}
       break;
