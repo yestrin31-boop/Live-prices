@@ -19,7 +19,7 @@ for (const [name, file] of Object.entries(lists)) {
   for (const [cat, items] of Object.entries(L)) for (const it of items) {
     // An item is a search, or {q, score, hl, gl, location} to try other search settings (score: the product name the rows are judged against).
     const q = typeof it === 'string' ? it : it.q, score = (typeof it === 'object' && it.score) || q;
-    const body = { q, gl: 'il', hl: 'iw' };   // the same settings as the live engine (no 'location': see the 10.12.2026 test) if (typeof it === 'object') { for (const k of ['hl', 'gl', 'location']) if (k in it) { if (it[k] === null) delete body[k]; else body[k] = it[k]; } }
+    const body = { q, gl: 'il', hl: 'iw', location: 'Israel' };   // the same settings as the live engine if (typeof it === 'object') { for (const k of ['hl', 'gl', 'location']) if (k in it) { if (it[k] === null) delete body[k]; else body[k] = it[k]; } }
     if (used >= MAX) break;
     used++; const t0 = Date.now(); let j = null, err = '';
     try {

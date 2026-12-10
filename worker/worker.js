@@ -2333,7 +2333,7 @@ async function bdTake(env, n = 1) {
 }
 const SHOP_PROVIDERS = [
   { id: 'serper', key: 'SERPER_KEY', day: SERPER_DAY, month: SERPER_MONTH,
-    ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw' }), signal: AbortSignal.timeout(6000) }),
+    ask: (env, q) => fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }),
     rows: (j) => ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') })) },
   // Bright Data: 5,000 free credits a month shared by ALL its services (SERP, Unlocker, Browser, Scrapers). Our safety cap is
   // 4,500 a month for everything together: every Bright Data call anywhere must take from the same 'brightdata' counter (bdTake).
