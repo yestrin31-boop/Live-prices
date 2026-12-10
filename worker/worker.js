@@ -2365,6 +2365,8 @@ async function shopStatus(env, url) {
     else {
       const t0 = Date.now(); let r = null; try { r = await P.ask(env, 'Logitech MX Master 3S'); } catch (e) { out.probe = { error: String(e && e.message || e).slice(0, 80) }; }
       if (r) { const j = await r.json().catch(() => null); const rows = r.ok ? P.rows(j) : []; if (!P.shared) await bump(env, thisMonth(), P.id, 1);
+        // A key that works again (a new key was put in) clears an old stop, so searches go back to it at once.
+        if (r.ok) { try { await env.DB.prepare('DELETE FROM flags WHERE k = ?').bind(P.id === 'serper' ? 'serper_stop' : P.id + '_stop').run(); } catch {} }
         out.probe = { provider: P.id, keys: j && typeof j === 'object' ? Object.keys(j).slice(0, 15) : typeof j, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
     }
   }
