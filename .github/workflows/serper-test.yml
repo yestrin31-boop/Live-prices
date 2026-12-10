@@ -3,6 +3,10 @@
 name: Serper test
 on:
   workflow_dispatch:
+    inputs:
+      lists:
+        description: 'Which product lists (comma separated): fixed150, holdout60, round2_64'
+        default: 'fixed150,holdout60'
 permissions:
   contents: read
 jobs:
@@ -17,6 +21,7 @@ jobs:
       - name: Run the test (free credits only)
         env:
           SERPER_KEY: ${{ secrets.SERPER_KEY }}
+          LISTS: ${{ inputs.lists }}
         run: node tools/serper-test.mjs
       - name: Keep the results (14 days)
         if: always()

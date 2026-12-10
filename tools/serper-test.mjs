@@ -9,7 +9,8 @@ if (!KEY) { console.log('No SERPER_KEY secret: nothing was run and nothing was c
 const src = fs.readFileSync(new URL('../worker/worker.js', import.meta.url), 'utf8');
 const w = await import('data:text/javascript,' + encodeURIComponent(src + '\nexport { storeMatch, SERPER_FOREIGN };'));
 const MAX = Number(process.env.MAX_QUERIES || 220);   // hard stop, well under the free 2,500
-const lists = { fixed150: 'lists/fixed150.json', holdout60: 'lists/holdout60.json' };
+const ALL = { fixed150: 'lists/fixed150.json', holdout60: 'lists/holdout60.json', round2_64: 'lists/round2_64.json' };
+const lists = Object.fromEntries((process.env.LISTS || 'fixed150,holdout60').split(',').map(x => x.trim()).filter(x => ALL[x]).map(x => [x, ALL[x]]));
 const ils = (s) => { const m = String(s || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m && /₪|ILS|ש"ח|NIS/.test(String(s)) ? Number(m[1]) : 0; };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 let used = 0; const out = [];
