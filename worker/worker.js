@@ -2192,6 +2192,7 @@ async function chipiAdmin(env, request, origin) {
     // A store goes live only after it proved it owns its site.
     await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
   }
+  if (b.action === 'serper2') { await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('serper2_on', b.on === true ? '1' : '0').run(); note = b.on === true ? 'חיפוש שני בשפה האחרת: פועל' : 'חיפוש שני בשפה האחרת: כבוי'; }
   if (b.action === 'fuel_check') { try { await fuelUpdate(env); } catch {} }
   if (b.action === 'fuel95' && Number(b.price) > 3 && Number(b.price) < 15 && /^\d{4}-\d{2}-\d{2}$/.test(String(b.from || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('fuel95', Number(b.price) + '|' + b.from).run();
@@ -2244,7 +2245,7 @@ async function chipiAdmin(env, request, origin) {
     partners: await partnerReport(env),
     networks: await networksReport(env).catch(() => null),
     usage_7d: await usageReport(env, 7).catch(() => []),
-    serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
+    serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), second: { on: await (async () => { try { const f = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper2_on'").first(); return !!(f && f.v === '1'); } catch { return false; } })(), month: await usageN(env, thisMonth(), 'serper2') }, day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     notices: await (async () => { try { await noticeTable(env); return ((await env.DB.prepare("SELECT id, kind, url, text, contact, lang, status, note, t, done_t FROM notices ORDER BY (status = 'new') DESC, t DESC LIMIT 80").all()).results || []); } catch { return []; } })(),
     legal: await legalReport(env).catch(() => null),
@@ -2508,7 +2509,7 @@ async function directSearch(env, q, he, max, only) {
   // and .rest has every store's answer, for when the live check runs anyway (its search takes longer).
   const late = () => new Promise(r => setTimeout(() => r([]), Number(env && env.DIRECT_MS) || DIRECT_MS));
   const runs = stores.map(one);
-  if (!only) runs.push(serperSearch(env, q, he).catch(() => []));
+  if (!only) runs.push(serperBoth(env, q, he).catch(() => []));
   // A store found by its own search and by Google Shopping: the store's own answer stays (it was read from the store).
   const uniq = (l) => { const own = new Set(l.filter(x => x.how !== 'google-shopping').flatMap(x => [x.host, String(x.store).toLowerCase()]).filter(Boolean)); return l.filter(x => x.how !== 'google-shopping' || !(own.has(x.host) || own.has(String(x.store).toLowerCase()))); };
   const out = uniq((await Promise.all(runs.map(p => Promise.race([p, late()])))).flat());
@@ -2516,6 +2517,21 @@ async function directSearch(env, q, he, max, only) {
   return out;
 }
 const DIRECT_MS = 8000;
+// A second Google Shopping question in the other language (the Hebrew name when the search was in English, or the
+// other way round), only when the first answer has fewer than two stores with the exact product. Off until the owner
+// switches it on in the admin page ('serper2'); every question still passes the daily and monthly caps above.
+async function serperBoth(env, q, he) {
+  const a = await serperSearch(env, q, he);
+  const alt = unHtml(he || '').trim();
+  if (!alt || alt.toLowerCase() === unHtml(q).trim().toLowerCase()) return a;
+  const exact = new Set(a.filter(x => x.match === 'exact').map(x => (x.host || x.store || '').toLowerCase()));
+  if (exact.size >= 2) return a;
+  try { const f = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper2_on'").first(); if (!f || f.v !== '1') return a; } catch { return a; }
+  const b = await serperSearch(env, alt, q).catch(() => []);
+  await bump(env, thisMonth(), 'serper2', 1);
+  const seen = new Set(a.map(x => x.url));
+  return a.concat(b.filter(x => !seen.has(x.url)));
+}
 
 // ---------- Subscriptions: only a purchase that Google confirms counts ----------
 // The app never says "I am premium": it sends Google's purchase token, the server asks Google, and keeps the answer.
