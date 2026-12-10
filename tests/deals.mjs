@@ -147,4 +147,15 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const c = (await call('/geo', { q: 'ירוחם' }, '80.0.0.3'))[1];
   ok('geo: a place is asked from Nominatim once and then kept; a second new lookup within a second waits (app-wide limit)', a.ll && b.ll && a.ll[0] === 31 && globalThis.NOM === 1 && c.busy === 1, JSON.stringify([a, b, c, globalThis.NOM]));
 }
+
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const j = await call('/store', { action: 'join', site: 'https://www.delstore.co.il', name: 'חנות למחיקה', email: 'owner@delstore.co.il', cat: 'food' }, '81.0.0.1');
+  globalThis.VERIFY = j[1].token; await call('/store', { action: 'verify', id: j[1].id, key: j[1].key }, '81.0.0.1'); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(j[1].id);
+  await call('/store', { action: 'deal_add', id: j[1].id, key: j[1].key, kind: 'food', title: 'עסקית 39', terms: 'בימים א-ה בצהריים', after: 39, city: 'תל אביב', ends: Date.now() + 5 * 864e5 }, '81.0.0.1');
+  const no = await call('/store', { action: 'delete_me', id: j[1].id, key: j[1].key }, '81.0.0.1');
+  const yes = await call('/store', { action: 'delete_me', id: j[1].id, key: j[1].key, confirm: 'DELETE' }, '81.0.0.1');
+  const left = DB.sq.prepare('SELECT (SELECT COUNT(*) FROM stores WHERE id = ?) + (SELECT COUNT(*) FROM store_deals WHERE sid = ?) AS n').get(j[1].id, j[1].id).n;
+  const after = await call('/store', { action: 'status', id: j[1].id, key: j[1].key }, '81.0.0.1');
+  ok('business can delete its account and all it published; needs explicit confirm; key stops working', no[0] === 400 && yes[1].deleted && left === 0 && after[0] === 401, JSON.stringify([no[0], yes[1], left, after[0]]));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

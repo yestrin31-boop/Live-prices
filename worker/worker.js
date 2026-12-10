@@ -2577,6 +2577,19 @@ async function chipiStore(env, request, origin) {
     if (ok) await env.DB.prepare('UPDATE stores SET verified = 1 WHERE id = ?').bind(s.id).run();
     return json({ ok, verified: ok }, 200, origin);
   }
+  // The business can delete its account and everything it published, by itself (privacy law; Google Play account deletion rules).
+  if (b.action === 'delete_me') {
+    if (b.confirm !== 'DELETE') return json({ error: 'confirm', why: 'send confirm: DELETE' }, 400, origin);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM deal_codes WHERE sid = ?').bind(s.id),
+      env.DB.prepare('DELETE FROM deal_reports WHERE id IN (SELECT id FROM store_deals WHERE sid = ?)').bind(s.id),
+      env.DB.prepare('DELETE FROM store_deals WHERE sid = ?').bind(s.id),
+      env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(s.id),
+      env.DB.prepare('DELETE FROM stores WHERE id = ?').bind(s.id),
+    ]);
+    try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
+    return json({ ok: true, deleted: true }, 200, origin);
+  }
   if (b.action === 'status') {
     const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
     const clicks = ((await env.DB.prepare("SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?").bind('go:' + s.id, since).first()) || {}).c || 0;
