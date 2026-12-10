@@ -2353,7 +2353,7 @@ async function shopStatus(env, url) {
   for (const P of SHOP_PROVIDERS) {
     const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop';
     let stop = null; try { const r = await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first(); stop = r ? r.v : null; } catch {}
-    out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id), month_cap: P.month };
+    out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id), month_cap: P.month, unrelated_answers_month: await usageN(env, thisMonth(), 'shop:bad:' + P.id) };
   }
   // the last AI search failure (time and the provider's short error text; never a key), to see why a check failed
   out.ai = { last_error: await memGet(env, 'ai:lasterr', 30 * 864e5).catch(() => null), fails_today: await usageN(env, today(), 'ai:fail'), fallbacks_today: await usageN(env, today(), 'ai:fallback') };
@@ -2382,6 +2382,7 @@ async function serperSearch(env, q, he) {
   if (!rows) {
     await ensureUsage(env.DB);
     try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); } catch {}
+    let bad = false;
     for (const P of SHOP_PROVIDERS) {
       if (!env[P.key]) continue;
       const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop', who = P.id === 'serper' ? 'serper' : P.id;
@@ -2397,10 +2398,14 @@ async function serperSearch(env, q, he) {
       }
       const j = await r.json().catch(() => null);
       rows = P.rows(j); await bump(env, thisMonth(), 'shop:' + P.id, 1);
+      // Google Shopping sometimes answers with unrelated products (checked 10.12.2026: the same search gave slippers
+      // for "Logitech MX Master 3S" and the right mice 30 minutes later). An answer where not one row is even a similar
+      // product is not kept for the day: the next provider is asked instead, and the bad answer is counted.
+      if (rows.length >= 8 && !rows.some(x => storeMatch(q, he, x.t))) { await bump(env, thisMonth(), 'shop:bad:' + P.id, 1); bad = true; rows = null; continue; }
       try { await memPut(env, key, rows); } catch {}
       break;
     }
-    if (!rows) return [];
+    if (!rows) { if (bad) { try { await memPut(env, key, []); } catch {} } return []; }
   }
   const out = [];
   for (const x of rows) {
