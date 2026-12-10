@@ -91,7 +91,7 @@ def download():
 
 def read():
     import osmium
-    atm, fuel, poi, shops, places, food, park, fun, pharm, car = [], [], [], [], [], [], [], [], [], []
+    atm, fuel, poi, shops, places, food, park, fun, pharm, car, exch = [], [], [], [], [], [], [], [], [], [], []
     fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
           .with_locations()
           .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place', 'leisure', 'tourism', 'natural')))
@@ -128,6 +128,8 @@ def read():
             food.append(dict(it, t=sub(t, FOOD_KEYS)))
         if (a == 'pharmacy' or s in PHARM_SHOP or t.get('healthcare') == 'pharmacy') and (t.get('name') or t.get('brand')):
             pharm.append(dict(it, t=sub(t, PHARM_KEYS)))
+        if a == 'bureau_de_change' or (a == 'bank' and t.get('currency_exchange') == 'yes'):
+            exch.append(dict(it, t=sub(t, CAR_KEYS + ['operator', 'brand', 'website'])))
         if a == 'vehicle_inspection' or s in ('car_repair', 'tyres'):
             car.append(dict(it, t=sub(t, CAR_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:
@@ -137,7 +139,7 @@ def read():
         if o.is_node() and t.get('place') in PLACE and t.get('name'):
             places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
                            'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
-    return atm, fuel, poi, shops, places, food, park, fun, pharm, car
+    return atm, fuel, poi, shops, places, food, park, fun, pharm, car, exch
 
 
 def dedupe(items, digits):
@@ -387,7 +389,7 @@ def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm'), ('garage', 'garage'), ('carsvc', 'carsvc')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm'), ('garage', 'garage'), ('carsvc', 'carsvc'), ('exch', 'exch')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -408,7 +410,7 @@ if __name__ == '__main__':
     meta = None
     if download():
         try:
-            atm, fuel, poi, shops, places, food, park, fun, pharm, car = read()
+            atm, fuel, poi, shops, places, food, park, fun, pharm, car, exch = read()
             park = mot_park_ride() + park   # official first, so dedupe keeps the official one where both exist
             atm, fuel, shops, food, park, fun = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5), dedupe(park, 4), dedupe(fun, 4)
             pharm = dedupe(pharm, 4)
@@ -423,6 +425,7 @@ if __name__ == '__main__':
                         'pharm': save_tiles('pharm', pharm), 'pharm_t': now}
                 try:
                     gar, gsrc = mot_garages(places, car)
+                    meta.update({'exch': save_tiles('exch', dedupe(exch, 4)), 'exch_t': now}); print('exchange offices', len(exch))
                     svc = dedupe([c for c in car if c['t'].get('shop') == 'tyres'] + [dict(x) for x in poi if x['t'].get('amenity') == 'car_wash'], 4)
                     meta.update({'carsvc': save_tiles('carsvc', svc), 'carsvc_t': now})
                     print('tyres and car washes', len(svc))

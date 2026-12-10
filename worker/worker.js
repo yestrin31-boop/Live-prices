@@ -349,7 +349,9 @@ async function isOff(env, feature) {
   return false;
 }
 // Google Shopping results (Serper, Bright Data, SerpApi) and AI reading of store pages (live and abroad checks)
-const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad']);
+// Off until the owner switches them on: no documented commercial permission yet. src_cars: the plate registry on data.gov.il
+// is marked 'other-open' (not an explicit licence), so it stays off for the public until its terms are confirmed in writing.
+const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
 async function seen(env, device) {
   if (!env.DB || !device) return;
@@ -767,7 +769,7 @@ async function carLookup(env, request, origin) {
   const plate = String(b.plate || '').replace(/\D/g, '');
   if (!/^\d{5,8}$/.test(plate)) return json({ error: 'plate' }, 400, origin);
   // free source: only its own switch stops it (the 'all paid features' switch does not)
-  await isOff(env, 'src_cars'); if (FLAGS && FLAGS['off:src_cars'] === '1') return json({ error: 'off' }, 503, origin);
+  await isOff(env, 'src_cars'); if (FLAGS && (FLAGS['off:src_cars'] === '1' || (FLAGS['on:src_cars'] !== '1' && !globalThis.CHIPI_SOURCES_ON))) return json({ error: 'off' }, 503, origin);
   const device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : (request.headers.get('cf-connecting-ip') || 'x');
   const d = today(); await ensureUsage(env.DB);
   if (await usageN(env, d, 'car:' + device) >= 20) return json({ error: 'too many' }, 429, origin);
