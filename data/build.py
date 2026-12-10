@@ -116,6 +116,7 @@ def shufersal():
     return s, pick(files)
 
 
+
 def collect():
     data = {}      # code -> {'names': Counter, 'maker', 'size', 'w', 'p': {chainKey: [prices]}}
     chains = {}
@@ -142,6 +143,13 @@ def collect():
                 log('  bad file', name, e)
                 continue
             for it in items:
+                if len(it['code']) < 7 and it['w']:
+                    pk = produce_key(it['name'])
+                    if pk:
+                        d = data.setdefault(PRODUCE_CODE[pk], {'names': collections.Counter(), 'maker': '', 'size': '1 קילוגרם', 'w': True, 'p': collections.defaultdict(list)})
+                        d['names'][pk] += 1
+                        d['p'][key].append(it['price'])
+                    continue
                 d = data.setdefault(it['code'], {'names': collections.Counter(), 'maker': '', 'size': '', 'w': it['w'], 'p': collections.defaultdict(list)})
                 d['names'][it['name']] += 1
                 d['maker'] = d['maker'] or it['maker']
@@ -170,6 +178,31 @@ def tokens(name):
     return [w for w in re.split(r'[^0-9a-z\u05d0-\u05ea]+', t) if len(w) >= 2 and w not in STOP]
 
 
+# Fruit and vegetables have store-internal codes that differ between chains, so they are matched by name instead,
+# only for these common items, sold by weight, and only when the name is the plain item (not cherry, organic, packed...).
+PRODUCE = {'עגבניה': ['עגבניה', 'עגבניות'], 'מלפפון': ['מלפפון', 'מלפפונים'], 'בננה': ['בננה', 'בננות'], 'תפוח אדמה': ['תפוח אדמה', 'תפוחי אדמה', 'תפודים'],
+           'בצל יבש': ['בצל', 'בצל יבש'], 'גזר': ['גזר'], 'פלפל אדום': ['פלפל אדום'], 'אבוקדו': ['אבוקדו'], 'לימון': ['לימון', 'לימונים'],
+           'תפוז': ['תפוז', 'תפוזים'], 'קישוא': ['קישוא', 'קישואים'], 'חציל': ['חציל', 'חצילים'], 'תפוח עץ': ['תפוח עץ', 'תפוחי עץ'],
+           'אגס': ['אגס', 'אגסים'], 'בטטה': ['בטטה', 'בטטות'], 'כרוב לבן': ['כרוב לבן', 'כרוב'], 'אבטיח': ['אבטיח'], 'קלמנטינה': ['קלמנטינה', 'קלמנטינות']}
+PRODUCE_NOT = re.compile(r'שרי|אורגני|ארוז|מארז|מוכן|קלוף|חתוך|קפוא|מיובש|מבושל|תינוק|בייבי|שימורי|רסק|מיץ|ממרח|סלט|צ\'?יפס|פירה|מטוגן|חטיף|במבה|ביסלי|מגורד|קוביות')
+PRODUCE_NORM = {}
+PRODUCE_CODE = {k: 'p%02d' % i for i, k in enumerate(PRODUCE)}   # ASCII codes, so they share the normal shard files
+for k, names in PRODUCE.items():
+    for n in names:
+        PRODUCE_NORM[re.sub(r'\s+', ' ', n).translate(HEB_FINAL)] = k
+
+
+def produce_key(name):
+    t = re.sub(r'[֑-ׇ"\'״׳`]', '', name.lower()).translate(HEB_FINAL)
+    if PRODUCE_NOT.search(t.translate(str.maketrans('כמנפצ', 'ךםןףץ'))) or PRODUCE_NOT.search(t):
+        return None
+    t = re.sub(r'\b(טרי|טריים|טריה|במשקל|לפי משקל|מחיר לק"?ג|לק"?ג|ק"?ג|ישראלי|מובחר|יבוא|סוג א|ארצי)\b', ' ', t)
+    t = re.sub(r'[^א-ת ]+', ' ', t)
+    t = re.sub(r'\s+', ' ', t).strip()
+    return PRODUCE_NORM.get(t)
+
+
+
 def write(data, chains):
     os.makedirs(OUT + '/p', exist_ok=True)
     os.makedirs(OUT + '/i', exist_ok=True)
@@ -177,7 +210,7 @@ def write(data, chains):
     index = collections.defaultdict(lambda: collections.defaultdict(list))
     kept = 0
     for code, d in data.items():
-        if len(code) < 7:          # store-internal codes (fruit, bakery) differ between chains
+        if len(code) < 7 and not code.startswith('p'):          # store-internal codes (fruit, bakery) differ between chains
             continue
         prices = {}
         for key, ps in d['p'].items():
@@ -191,7 +224,8 @@ def write(data, chains):
         name = d['names'].most_common(1)[0][0]
         shards[code[-2:]][code] = {'n': name, 'm': d['maker'][:40], 's': d['size'], 'w': 1 if d['w'] else 0, 'c': prices}
         size_nums = [w for w in tokens(d['size']) if w[0].isdigit()]
-        for t in set(tokens(name) + tokens(d['maker'])[:2] + size_nums):
+        extra = [t for k, c in PRODUCE_CODE.items() if c == code for n in PRODUCE[k] for t in tokens(n)]
+        for t in set(tokens(name) + tokens(d['maker'])[:2] + size_nums + extra):
             index[t[:2]][t].append(code)
         kept += 1
     for k, v in shards.items():
