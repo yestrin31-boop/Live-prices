@@ -29,6 +29,16 @@ SHOP_KEYS = ['shop', 'amenity', 'name', 'name:he', 'name:en', 'brand', 'brand:he
              'addr:housenumber', 'addr:city', 'opening_hours', 'addr:place']
 # "Food near me": places to eat. Only what the map itself says (kind, cuisine, kosher, vegan, hours, takeaway/delivery,
 # website). No prices: the map has none, and Chipi never shows a price it has not read.
+# Parking (with fee, size, covered, disabled spaces, height limit) and EV charging. Private and customers-only lots are left out.
+PARK_KEYS = ['amenity', 'name', 'name:he', 'name:en', 'operator', 'parking', 'fee', 'charge', 'capacity', 'capacity:disabled',
+             'covered', 'opening_hours', 'maxheight', 'maxstay', 'access', 'socket:type2', 'socket:type2_combo', 'socket:chademo']
+# Leisure: free or cheap places to go (parks, beaches, playgrounds, nature, museums, viewpoints, picnic). Named places only.
+FUN_KEYS = ['leisure', 'tourism', 'natural', 'amenity', 'historic', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'fee', 'charge',
+            'opening_hours', 'website', 'phone', 'wheelchair', 'operator', 'description', 'drinking_water', 'toilets', 'access']
+FUN_LEISURE = {'park', 'playground', 'nature_reserve', 'garden', 'beach_resort', 'water_park', 'picnic_table', 'dog_park', 'fitness_station', 'swimming_pool', 'sports_centre', 'bowling_alley', 'escape_game', 'amusement_arcade', 'miniature_golf'}
+FUN_TOURISM = {'museum', 'attraction', 'viewpoint', 'zoo', 'theme_park', 'picnic_site', 'gallery', 'aquarium', 'camp_site'}
+FUN_NATURAL = {'beach', 'spring', 'cave_entrance', 'peak'}
+FUN_AMENITY = {'cinema', 'theatre', 'library', 'community_centre', 'arts_centre'}
 FOOD_AMENITY = {'restaurant', 'fast_food', 'cafe', 'ice_cream', 'food_court', 'bakery'}
 FOOD_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'brand', 'cuisine', 'diet:vegan',
              'diet:vegetarian', 'diet:kosher', 'kosher', 'diet:halal', 'opening_hours', 'takeaway', 'delivery',
@@ -74,10 +84,10 @@ def download():
 
 def read():
     import osmium
-    atm, fuel, poi, shops, places, food = [], [], [], [], [], []
+    atm, fuel, poi, shops, places, food, park, fun = [], [], [], [], [], [], [], []
     fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
           .with_locations()
-          .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place')))
+          .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place', 'leisure', 'tourism', 'natural')))
     for o in fp:
         t = {tg.k: tg.v for tg in o.tags}
         if o.is_node():
@@ -101,6 +111,12 @@ def read():
             f = dict(it, t=sub(t, FUEL_KEYS))
             if bb: f['bb'] = [round(x, 6) for x in bb]
             fuel.append(f)
+        if a in ('parking', 'charging_station') and t.get('access', 'yes') not in ('private', 'customers', 'no', 'permit', 'residents') and t.get('parking') not in ('garage_boxes', 'carports', 'street_side'):
+            if a == 'charging_station' or t.get('name') or t.get('fee') or int(re.sub(r'\D', '', t.get('capacity', '0') or '0') or 0) >= 20 or (bb and (bb[2] - bb[0]) * (bb[3] - bb[1]) > 4e-7):
+                park.append(dict(it, t=sub(t, PARK_KEYS)))
+        lz, tr, na = t.get('leisure'), t.get('tourism'), t.get('natural')
+        if t.get('name') and t.get('access') not in ('private', 'no') and (lz in FUN_LEISURE or tr in FUN_TOURISM or na in FUN_NATURAL or a in FUN_AMENITY):
+            fun.append(dict(it, t=sub(t, FUN_KEYS)))
         if (a in FOOD_AMENITY or s in ('bakery', 'pastry')) and (t.get('name') or t.get('brand')):
             food.append(dict(it, t=sub(t, FOOD_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:
@@ -110,7 +126,7 @@ def read():
         if o.is_node() and t.get('place') in PLACE and t.get('name'):
             places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
                            'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
-    return atm, fuel, poi, shops, places, food
+    return atm, fuel, poi, shops, places, food, park, fun
 
 
 def dedupe(items, digits):
@@ -180,7 +196,7 @@ def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -201,14 +217,16 @@ if __name__ == '__main__':
     meta = None
     if download():
         try:
-            atm, fuel, poi, shops, places, food = read()
-            atm, fuel, shops, food = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5)
+            atm, fuel, poi, shops, places, food, park, fun = read()
+            atm, fuel, shops, food, park, fun = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5), dedupe(park, 4), dedupe(fun, 4)
+            print('park', len(park), 'fun', len(fun))
             print('atm', len(atm), 'fuel', len(fuel), 'food', len(food), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
             if len(atm) > 500 and len(fuel) > 300:
                 meta = {'src': 'OpenStreetMap (Geofabrik extract), ODbL', 'atm': save_tiles('atm', atm), 'atm_t': now,
                         'fuel': save_tiles('fuel', near_fuel(fuel, poi)), 'fuel_t': now,
                         'chains': save_chains(shops), 'chain_t': now,
-                        'food': save_tiles('food', food), 'food_t': now}
+                        'food': save_tiles('food', food), 'food_t': now,
+                        'park': save_tiles('park', park), 'park_t': now, 'fun': save_tiles('fun', fun), 'fun_t': now}
                 with open(f'{OUT}/places.json', 'w', encoding='utf-8') as f:
                     json.dump(places, f, ensure_ascii=False, separators=(',', ':'))
                 meta['places_t'] = now
