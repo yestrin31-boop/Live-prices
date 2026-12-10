@@ -220,6 +220,10 @@ def norm_town(x):
     return x.replace('יפו', '').strip() if x.startswith('תל אביב') else x
 
 
+GARAGE_PKG, GARAGE_RES = 'musachim', 'bb68386a-a331-4bbc-b668-bba2766d517d'
+GARAGE_OK_LIC = {'cc-by'}   # explicit open licence that allows commercial use with credit; anything else is not published
+
+
 def ckan_find(q='מוסכים', skip=()):
     try:
         res = requests.get(CKAN + 'package_search', params={'q': q, 'rows': 20}, headers=UA, timeout=60).json()['result']['results']
@@ -248,12 +252,17 @@ def pick(row, *keys):
 
 
 def mot_garages(places, car):
-    ds = ckan_find()
-    if not ds:
-        print('garages: dataset not found'); return [], None
-    # Licensing institutes may sit in a dataset of their own: take it too when it exists.
-    lic = ckan_find('מכוני רישוי', skip=(ds['id'],))
-    if lic and 'רישוי' not in (lic['title'] + lic['res']): lic = None
+    try:
+        pk = requests.get(CKAN + 'package_show', params={'id': GARAGE_PKG}, headers=UA, timeout=60).json()['result']
+    except Exception as e:
+        print('garages: package_show failed', e); return [], None
+    if pk.get('license_id') not in GARAGE_OK_LIC:
+        print('garages: licence is now', pk.get('license_id'), '- not published until checked again'); return [], None
+    r0 = next((r for r in pk.get('resources') or [] if r.get('id') == GARAGE_RES), None) or next((r for r in pk.get('resources') or [] if r.get('datastore_active')), None)
+    if not r0:
+        print('garages: no table'); return [], None
+    ds = {'id': r0['id'], 'title': pk.get('title') or '', 'res': r0.get('name') or '', 'date': (r0.get('last_modified') or r0.get('metadata_modified') or '')[:10], 'lic': pk.get('license_id'), 'lic_t': pk.get('license_title') or ''}
+    lic = None
     rows = []
     for d in [ds] + ([lic] if lic else []):
         off = 0
@@ -307,6 +316,7 @@ def mot_garages(places, car):
                 if best: break
             if best: break
         t2 = {'n': g['n'], 'c': g['c'], 'k': g['k']}
+        if g['a'] and re.search(r'\d', g['a']) and not re.search(r'ד\.?\s?נ\.?|ת\.?\s?ד\.?|אזור תעשיה$', g['a']): t2['s'] = 1
         for k in ('a', 'p'):
             if g[k]: t2[k] = g[k]
         if g['m']: t2['m'] = g['m'][:6]
@@ -315,8 +325,11 @@ def mot_garages(places, car):
             if best['t'].get('opening_hours'): t2['h'] = best['t']['opening_hours']
         out.append({'la': round(la, 5), 'lo': round(lo, 5), 't': t2})
     print('garages', len(rows), 'rows', len(out), 'placed', sum(1 for o in out if o['t'].get('x')), 'exact', miss, 'no town')
-    src = {'site': 'data.gov.il', 'title': ds['title'] + (' · ' + lic['title'] if lic else ''), 'res': ds['res'], 'date': max(ds['date'], lic['date'] if lic else ''), 'gov': GOV_GARAGES,
-           'url': 'https://data.gov.il/dataset?q=' + requests.utils.quote('מוסכים')}
+    from collections import Counter
+    print('garages: types', Counter(r.get('sug_mosah') for r in rows).most_common(15))
+    print('garages: licensing', sum(1 for o in out if o['t']['k'] == 'lic'), 'with street number', sum(1 for o in out if o['t'].get('s')))
+    src = {'site': 'data.gov.il', 'lic': ds['lic'], 'lic_t': ds['lic_t'], 'title': ds['title'], 'res': ds['res'], 'date': ds['date'], 'gov': GOV_GARAGES,
+           'url': 'https://data.gov.il/dataset/' + GARAGE_PKG}
     return out, src
 
 
@@ -374,7 +387,7 @@ def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm'), ('garage', 'garage')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm'), ('garage', 'garage'), ('carsvc', 'carsvc')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -410,6 +423,9 @@ if __name__ == '__main__':
                         'pharm': save_tiles('pharm', pharm), 'pharm_t': now}
                 try:
                     gar, gsrc = mot_garages(places, car)
+                    svc = dedupe([c for c in car if c['t'].get('shop') == 'tyres'] + [dict(x) for x in poi if x['t'].get('amenity') == 'car_wash'], 4)
+                    meta.update({'carsvc': save_tiles('carsvc', svc), 'carsvc_t': now})
+                    print('tyres and car washes', len(svc))
                     if len(gar) > 200:
                         meta.update({'garage': save_tiles('garage', gar), 'garage_t': now, 'garage_src': gsrc})
                     else:
