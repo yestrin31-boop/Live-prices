@@ -1103,7 +1103,7 @@ const stemW = (w) => { w = normW(w); if (/^[\u05d0-\u05ea]{5,}$/.test(w)) w = w.
 function lev1(a, b) { if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } return d + (a.length - i) + (b.length - j) <= 1; }
 const GENERIC_W = /^(סט|זוג|מארז|חבילה|ערכה|ערכת|מוצר|חדש|מקורי|set|pack|kit|new|набор|комплект|مجموعة|طقم)$/i;
 const SCRIPT = [/^[\u05d0-\u05ea]+$/, /^[\u0400-\u04ff]+$/, /^[\u0600-\u06ff]+$/];
-const ACC_W = /(^|[\s(\-–])(\+|מארז|כולל|מתנה|נרתיק|כיסוי|מגן|רצועה|מחזיק|מעמד|תושבת|ספוגים|כריות|מילוי|ריפיל|תואם|gift set|bundle|\bcase\b|\bcover\b|\bstrap\b|protector|holder|\bmount\b|refill|compatible|replacement|чехол|ремешок|غطاء|حافظة)/i;
+const ACC_W = /(^|[\s(\-–])(\+|מארז|כולל(?!\s+(?:ביטול|מע|משלוח|אחריות|התקנה|שלט|סוללה|מטען|כבל|wi-?fi|בלוטו))|מתנה|נרתיק|כיסוי|מגן|רצועה|מחזיק|מעמד|תושבת|ספוגים|כריות|מילוי|ריפיל|תואם|gift set|bundle|\bcase\b|\bcover\b|\bstrap\b|protector|holder|\bmount\b|refill|compatible|replacement|чехол|ремешок|غطاء|حافظة)/i;
 // The type is the first one or two meaningful words in the same script ("תיק גב", "שואב אבק", "כרטיס מסך").
 function typeWords(q, he) {
   for (const t of [he, q]) {
