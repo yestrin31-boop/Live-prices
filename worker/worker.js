@@ -3015,7 +3015,7 @@ function admRow(x) {
   const traffic = (x.traffics || x.traffic || []).filter(t => t.enabled === false).map(t => clean(t.name, 30)).slice(0, 12);
   let host = ''; try { host = new URL(x.site_url).hostname.replace(/^www\./, '').toLowerCase(); } catch {}
   return { id: x.id, name: clean(x.name, 80), site: String(x.site_url || '').slice(0, 200), host, regions: regions.join(','),
-    il: regions.includes('IL') || ac.includes('IL') ? 2 : (regions.includes('00') || regions.includes('WW') || regions.length >= 40 || x.allow_actions_all_countries) ? 1 : 0,
+    il: regions.includes('IL') ? 2 : (regions.includes('00') || regions.includes('WW') || regions.length >= 40) ? 1 : 0,   // action_countries lists every country for most programs, so it is not used
     cats: (x.categories || []).map(c => clean(c.name, 40)).slice(0, 6).join(' | '), pay: pay.join(' ; '), max_pct: maxPct, max_fix: maxFix, cur: String(x.currency || ''),
     cookie: Number(x.goto_cookie_lifetime) || null, ecpc: Number(x.ecpc) || null, cr: Number(x.cr) || null, deeplink: x.allow_deeplink ? 1 : 0,
     conn: x.connection_status || (x.connected ? 'active' : ''), golink: /^https:\/\//.test(x.gotolink || '') ? x.gotolink : '',
@@ -3030,7 +3030,7 @@ async function admitadStep(env) {
   const T = await admToken(env); if (T.err) { await memPut(env, 'adm:last', { t: Date.now(), err: T.err }); return T.err; }
   await admTable(env);
   if (st.phase === 'all') {
-    const r = await admGet(T.tok, '/advcampaigns/?limit=100&offset=' + st.off);
+    const r = await admGet(T.tok, '/advcampaigns/?language=en&limit=100&offset=' + st.off);
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) { if (r.status === 401) await env.DB.prepare('DELETE FROM memory WHERE k = ?').bind('adm:tok').run(); await memPut(env, 'adm:last', { t: Date.now(), err: 'list ' + r.status }); return 'list ' + r.status; }
     const rows = (j.results || []).map(admRow);
@@ -3049,7 +3049,7 @@ async function admitadStep(env) {
       if (!ws.length) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'no ad space yet' }); await memPut(env, 'adm:state', st); return 'no ad space'; }
       st.w = (ws.find(w => w.status === 'active') || ws[0]).id;
     }
-    const r = await admGet(T.tok, '/advcampaigns/website/' + st.w + '/?limit=100&offset=' + st.off);
+    const r = await admGet(T.tok, '/advcampaigns/website/' + st.w + '/?language=en&limit=100&offset=' + st.off);
     const j = await r.json().catch(() => null);
     if (!r.ok || !j) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'site list ' + r.status }); await memPut(env, 'adm:state', st); return 'site list ' + r.status; }
     const rows = (j.results || []).map(admRow);
