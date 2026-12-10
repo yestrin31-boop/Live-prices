@@ -296,6 +296,14 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   let one = 0; for (let i = 0; i < 60; i++) { const r = await call('/live', { device: dev(30000 + i), q: 'bot item ' + String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + (i / 26 | 0)) }, '31.0.0.1'); if (r[0] === 200) one++; }
   AI.ws = 4; AI.inTok = 30000; AI.outTok = 1500;
   ok('bot on one address with 60 fake phones: stops at 30', one === 30, `done ${one}`); }
+// 24. End of the month, every check billed at the 5x price (prompt over 100k tokens), 300 at once:
+// the owner's real charge (dollar at the safe 4.5, VAT 18%, card fee 3%) still stays under 100 ILS.
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.mode = 'big';
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.prepare("INSERT INTO usage VALUES (?, 'spend', 15300000)").run(month);
+  const rs = await Promise.all(Array.from({ length: 300 }, (_, i) => call('/live', { device: dev(40000 + i), q: 'end of month item ' + i }, '32.' + (i >> 8) + '.' + (i & 255) + '.1').catch(() => [500])));
+  const m = n(DB, month, 'spend'), d = n(DB, day, 'spend'), ils = m / 1e6 * 4.5 * 1.18 * 1.03;
+  ok('end of month, 300 checks at once, all at the 5x price: month under 100 ILS', ils < 100, `month $${(m / 1e6).toFixed(2)} = ₪${ils.toFixed(1)}, day $${(d / 1e6).toFixed(3)}, AI calls ${AI.calls}, statuses ${[...new Set(rs.map(r => r[0]))]}, ${JSON.stringify(rs.find(r=>r[0]!==200)||'')}`.slice(0,400)); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
   await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');
