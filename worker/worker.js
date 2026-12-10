@@ -190,8 +190,9 @@ async function fuelUpdate(env) {
   try { await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('fuel95_check', new Date().toISOString().slice(0, 10) + ' ' + note).run(); } catch {}
   return note;
 }
-async function fxUpdate(env) {
-  const r = await fetch('https://boi.org.il/PublicApi/GetExchangeRate?key=USD', { signal: AbortSignal.timeout(8000) });
+let FX_TRIED = false;
+async function fxUpdate(env, ms) {
+  const r = await fetch('https://boi.org.il/PublicApi/GetExchangeRate?key=USD', { signal: AbortSignal.timeout(ms || 8000) });
   const j = await r.json(); const rate = Number(j && j.currentExchangeRate) / (Number(j && j.unit) || 1);
   if (rate > 2 && rate < 10) { await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind('fx:usd', String(rate), Date.now()).run(); FX_USD = rate; }
 }
@@ -211,6 +212,8 @@ async function growMicro(env) {
     const get = (w) => (rows.find(r => r.who === w) || { n: 0 }).n;
     FIXED_MICRO = get('fixed');
     try { const f = await env.DB.prepare("SELECT v, t FROM memory WHERE k = 'fx:usd'").first(); FX_USD = f && Date.now() - f.t < 10 * 86400_000 ? Number(f.v) : 0; } catch { FX_USD = 0; }
+    // No stored rate (the morning update did not run or failed): try once per server copy, briefly. Until then the safe 4.5 is used.
+    if (!FX_USD && !FX_TRIED) { FX_TRIED = true; try { await fxUpdate(env, 3000); const f = await env.DB.prepare("SELECT v FROM memory WHERE k = 'fx:usd'").first(); FX_USD = f ? Number(f.v) || 0 : 0; } catch {} }
     return get('grow');
   } catch { return 0; }
 }
