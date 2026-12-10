@@ -342,6 +342,19 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const r2 = await call('/live', { device: dev(43001), q: 'Logitech MX Master 3S Black', quick: true }, '35.0.0.2');
   const v = r[1].verified || [];
   ok('provider failover: Serper refused, SerpApi answered; Serper not asked again', v.filter(x => x.match === 'exact').length === 2 && globalThis.SERPER_CALLS === 1 && globalThis.SERPAPI_CALLS === 2 && AI.calls === 0, `exact ${v.filter(x => x.match === 'exact').length}, serper ${globalThis.SERPER_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}`); }
+// 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });
+  const a1 = await call('/admin', { action: 'partner_set', id: 'dc', name: 'Discover Cars', network: 'direct', hosts: 'discovercars.com', template: 'https://www.discovercars.com/?a_aid=CHIPI&u={url}', status: 'active' }, '36.0.0.1', H);
+  const a2 = await call('/admin', { action: 'partner_set', id: 'tp-dc', name: 'Discover Cars via TP', network: 'travelpayouts', hosts: 'discovercars.com', template: 'https://tp.media/r?u={url}', status: 'active' }, '36.0.0.1', H);
+  const list = await (await get('/partners')).json();
+  const r = await get('/out?p=dc&u=' + encodeURIComponent('https://www.discovercars.com/israel'));
+  const bad = await get('/out?p=dc&u=' + encodeURIComponent('https://evil.example.com/x'));
+  await call('/admin', { action: 'partner_income', id: 'dc', ils: 120, orders: 2 }, '36.0.0.1', H);
+  const rep = await call('/admin', {}, '36.0.0.1', H); const P = (rep[1].partners || []).find(x => x.id === 'dc');
+  ok('partners: one per site, redirect wraps the link and counts it, other sites refused, income adds to affiliate revenue',
+    /נשמר/.test(a1[1].note || '') && /כפילות/.test(a2[1].note || '') && list.length === 1 && r.status === 302 && /a_aid=CHIPI&u=https%3A%2F%2Fwww.discovercars.com%2Fisrael/.test(r.headers.get('location')) && bad.status === 404 && n(DB, month, 'out:dc') === 1 && P && P.income_month === 120 && P.clicks_month === 1 && n(DB, month, 'rev:aff') === 120,
+    `a1 ${a1[1].note}, a2 ${a2[1].note}, list ${list.length}, out ${r.status} ${r.headers.get('location')}, bad ${bad.status}, clicks ${n(DB, month, 'out:dc')}, inc ${P && P.income_month}, rev ${n(DB, month, 'rev:aff')}`); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
   await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');

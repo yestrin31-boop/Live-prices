@@ -2172,6 +2172,7 @@ async function chipiAdmin(env, request, origin) {
     await env.DB.prepare('UPDATE store_deals SET state = ? WHERE id = ?').bind(b.state, clean(b.id, 20)).run();
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
   }
+  if (/^partner_/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -2211,6 +2212,7 @@ async function chipiAdmin(env, request, origin) {
     fuel: await (async () => { try { const f = await fuel95(env); const c = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95_check'").first(); return { ...f, last_check: c ? c.v : null }; } catch { return null; } })(),
     deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
+    partners: await partnerReport(env).catch(() => []),
     serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), answered_without_ai: await usageN(env, thisMonth(), 'gs:answer'), serpapi: { key: !!env.SERPAPI_KEY, month: await usageN(env, thisMonth(), 'serpapi') }, free_answers_all: await usageN(env, thisMonth(), 'direct:live'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
@@ -2931,6 +2933,64 @@ async function dealGo(env, url, request) {
   await bump(env, today(), nk, 1);
   return new Response(null, { status: 302, headers: { Location: to, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
 }
+// ===== Affiliate partners: one place for every program (direct or through a network).
+// Each partner: the store hosts it covers, a link template with {url}, a status. Only 'active' partners are used.
+// One partner per host (no double registration): adding a second active partner for the same host is refused.
+// The app asks /partners for the active hosts; a link to such a host goes through /out, which counts the click
+// (no personal data: a counter per partner per day and month) and sends the user on with the partner link.
+// The order of results never depends on this. Income per partner is entered by the owner from the network's report.
+async function partnersTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS partners (id TEXT PRIMARY KEY, name TEXT NOT NULL, network TEXT, hosts TEXT NOT NULL, template TEXT NOT NULL, status TEXT NOT NULL, note TEXT, t INTEGER NOT NULL)').run(); }
+let PARTNERS = null, PARTNERS_T = 0;
+async function activePartners(env) {
+  if (PARTNERS && Date.now() - PARTNERS_T < 300_000) return PARTNERS;
+  try { await partnersTable(env); PARTNERS = ((await env.DB.prepare("SELECT id, name, network, hosts, template FROM partners WHERE status = 'active'").all()).results || []).map(r => ({ ...r, hosts: String(r.hosts).split(',').map(h => h.trim().toLowerCase()).filter(Boolean) })); }
+  catch { PARTNERS = []; }
+  PARTNERS_T = Date.now(); return PARTNERS;
+}
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+const hostIn = (h, list) => list.some(x => h === x || h.endsWith('.' + x));
+async function partnerOut(env, url) {
+  const pid = clean(url.searchParams.get('p'), 40), to = String(url.searchParams.get('u') || '');
+  const P = (await activePartners(env)).find(x => x.id === pid), h = hostOf(to);
+  if (!P || !/^https:\/\//.test(to) || !hostIn(h, P.hosts)) return new Response('Not found', { status: 404 });
+  await ensureUsage(env.DB); await bump(env, today(), 'out:' + P.id, 1); await bump(env, thisMonth(), 'out:' + P.id, 1);
+  const dest = P.template.split('{url}').join(encodeURIComponent(to));
+  return new Response(null, { status: 302, headers: { Location: dest, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
+}
+async function partnerAdmin(env, b) {
+  await partnersTable(env);
+  if (b.action === 'partner_set') {
+    const id = clean(b.id, 40).toLowerCase().replace(/[^a-z0-9_-]/g, ''), hosts = String(b.hosts || '').split(',').map(h => h.trim().toLowerCase().replace(/^www\./, '')).filter(h => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(h));
+    const status = /^(found|checked|applied|approved|active|off)$/.test(String(b.status)) ? b.status : 'found';
+    const template = String(b.template || '');
+    if (!id || !hosts.length) return 'חסר מזהה או אתר';
+    if (status === 'active' && !/^https:\/\/[^\s]+\{url\}/.test(template)) return 'קישור שותפים חייב להתחיל ב־https ולכלול {url}';
+    if (status === 'active') {
+      const others = ((await env.DB.prepare("SELECT id, hosts FROM partners WHERE status = 'active' AND id != ?").bind(id).all()).results || []);
+      const clash = others.find(o => String(o.hosts).split(',').some(x => hosts.includes(x.trim())));
+      if (clash) return 'כבר יש שותף פעיל לאותו אתר: ' + clash.id + '. אי אפשר שניים (כפילות).';
+    }
+    await env.DB.prepare('INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, network = excluded.network, hosts = excluded.hosts, template = excluded.template, status = excluded.status, note = excluded.note, t = excluded.t')
+      .bind(id, clean(b.name, 60) || id, clean(b.network, 40), hosts.join(','), template, status, clean(b.note, 200), Date.now()).run();
+    PARTNERS = null; return 'נשמר';
+  }
+  if (b.action === 'partner_income') {
+    const id = clean(b.id, 40), ils = Math.max(0, Math.round(Number(b.ils) || 0)), orders = Math.max(0, Math.round(Number(b.orders) || 0)), m = /^\d{4}-\d{2}$/.test(String(b.month)) ? b.month : thisMonth();
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'affrev:' + id, ils).run();
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'afford:' + id, orders).run();
+    // The month's affiliate income in total is the sum over partners (it feeds the money already received, used by 'grow').
+    const tot = (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE 'affrev:%'").bind(m).first()) || {}).s) || 0;
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'rev:aff', tot).run();
+    return 'נשמר';
+  }
+  return null;
+}
+async function partnerReport(env) {
+  await partnersTable(env); const m = thisMonth();
+  const list = (await env.DB.prepare('SELECT id, name, network, hosts, status, note, t FROM partners ORDER BY status, id').all()).results || [];
+  for (const p of list) { p.clicks_month = await usageN(env, m, 'out:' + p.id); p.clicks_today = await usageN(env, today(), 'out:' + p.id); p.income_month = await usageN(env, m, 'affrev:' + p.id); p.orders_month = await usageN(env, m, 'afford:' + p.id); }
+  return list;
+}
 async function portalGo(env, url) {
   const sid = clean(url.searchParams.get('s'), 20), to = String(url.searchParams.get('u') || '');
   await portalTables(env);
@@ -3055,6 +3115,8 @@ export default {
       const u = new URL(request.url);
       if (u.pathname.startsWith('/s/')) return portalPage(env, decodeURIComponent(u.pathname.slice(3)));
       if (u.pathname === '/go') return portalGo(env, u);
+      if (u.pathname === '/out') return partnerOut(env, u);
+      if (u.pathname === '/partners') return new Response(JSON.stringify((await activePartners(env)).map(p => ({ id: p.id, name: p.name, hosts: p.hosts }))), { headers: { 'content-type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' } });
       if (u.pathname === '/dgo') return dealGo(env, u, request);
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && env.ASSETS) {
