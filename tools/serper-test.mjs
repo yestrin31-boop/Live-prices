@@ -9,25 +9,28 @@ if (!KEY) { console.log('No SERPER_KEY secret: nothing was run and nothing was c
 const src = fs.readFileSync(new URL('../worker/worker.js', import.meta.url), 'utf8');
 const w = await import('data:text/javascript,' + encodeURIComponent(src + '\nexport { storeMatch, SERPER_FOREIGN };'));
 const MAX = Number(process.env.MAX_QUERIES || 220);   // hard stop, well under the free 2,500
-const ALL = { fixed150: 'lists/fixed150.json', holdout60: 'lists/holdout60.json', round2_64: 'lists/round2_64.json', probe10: 'lists/probe10.json' };
+const ALL = { fixed150: 'lists/fixed150.json', holdout60: 'lists/holdout60.json', round2_64: 'lists/round2_64.json', probe10: 'lists/probe10.json', phrasing20: 'lists/phrasing20.json' };
 const lists = Object.fromEntries((process.env.LISTS || 'fixed150,holdout60').split(',').map(x => x.trim()).filter(x => ALL[x]).map(x => [x, ALL[x]]));
 const ils = (s) => { const m = String(s || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m && /₪|ILS|ש"ח|NIS/.test(String(s)) ? Number(m[1]) : 0; };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 let used = 0; const out = [];
 for (const [name, file] of Object.entries(lists)) {
   const L = JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8'));
-  for (const [cat, items] of Object.entries(L)) for (const q of items) {
+  for (const [cat, items] of Object.entries(L)) for (const it of items) {
+    // An item is a search, or {q, score, hl, gl, location} to try other search settings (score: the product name the rows are judged against).
+    const q = typeof it === 'string' ? it : it.q, score = (typeof it === 'object' && it.score) || q;
+    const body = { q, gl: 'il', hl: 'iw', location: 'Israel' }; if (typeof it === 'object') { for (const k of ['hl', 'gl', 'location']) if (k in it) { if (it[k] === null) delete body[k]; else body[k] = it[k]; } }
     if (used >= MAX) break;
     used++; const t0 = Date.now(); let j = null, err = '';
     try {
-      const r = await fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q, gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(20000) });
+      const r = await fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': KEY, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
       if (r.status === 402 || r.status === 403) { console.log('Serper refused (' + r.status + '): stopping. No paid use.'); process.exit(0); }
       j = await r.json();
     } catch (e) { err = String(e.message || e); }
     const ms = Date.now() - t0;
     const rows = ((j && j.shopping) || []).map(s => ({ title: s.title, price: ils(s.price), store: s.source || host(s.link), link: s.link }));
     const israeli = rows.filter(x => x.price > 0 && !w.SERPER_FOREIGN.test(x.store) && !w.SERPER_FOREIGN.test(String(x.link)));
-    const m = israeli.map(x => { const r = w.storeMatch(q, '', x.title); return { ...x, m: r ? (r.exact ? 'exact' : 'similar') : 'false' }; });
+    const m = israeli.map(x => { const r = w.storeMatch(score, '', x.title); return { ...x, m: r ? (r.exact ? 'exact' : 'similar') : 'false' }; });
     const exact = m.filter(x => x.m === 'exact');
     // Price sanity: an exact offer under half or over double the product's median is counted as doubtful.
     const ps = exact.map(x => x.price).sort((a, b) => a - b), med = ps.length ? ps[Math.floor(ps.length / 2)] : 0;
