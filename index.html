@@ -852,6 +852,9 @@ Object.assign(TRD.ar,{"נגישות": "إتاحة", "כל ההתאמות במק�
 Object.assign(TRD.en,{"בלי קישורי שותפים": "No affiliate links", "המעבר לחנות יהיה ישיר, בלי קישור שותפים ובלי מעקב שותפים. מומלץ לילדים ובני נוער מתחת לגיל 16.": "Go to stores directly, with no affiliate link or affiliate tracking. Recommended for children and teens under 16."});
 Object.assign(TRD.ru,{"בלי קישורי שותפים": "Без партнёрских ссылок", "המעבר לחנות יהיה ישיר, בלי קישור שותפים ובלי מעקב שותפים. מומלץ לילדים ובני נוער מתחת לגיל 16.": "Переход в магазин напрямую, без партнёрской ссылки и отслеживания. Рекомендуется детям и подросткам до 16 лет."});
 Object.assign(TRD.ar,{"בלי קישורי שותפים": "بدون روابط شراكة", "המעבר לחנות יהיה ישיר, בלי קישור שותפים ובלי מעקב שותפים. מומלץ לילדים ובני נוער מתחת לגיל 16.": "الانتقال إلى المتجر مباشرة، بدون رابط شراكة أو تتبع. يُنصح به للأطفال والمراهقين دون 16."});
+Object.assign(TRD.en,{"הבדיקה באתרי החנויות לא הצליחה הפעם": "The check on store websites did not work this time"});
+Object.assign(TRD.ru,{"הבדיקה באתרי החנויות לא הצליחה הפעם": "Проверка на сайтах магазинов в этот раз не удалась"});
+Object.assign(TRD.ar,{"הבדיקה באתרי החנויות לא הצליחה הפעם": "لم ينجح الفحص في مواقع المتاجر هذه المرة"});
 const LNG=()=>(S&&S.lang)||'he';
 const HEBR=/[֐-׿]/;
 let TRX=null;
@@ -1038,7 +1041,7 @@ function drawTools(){const el=$('toolsList');if(!el)return;
  const md=(()=>{try{return MDT.map(x=>({x,n:mdtNext(x)})).sort((a,b)=>a.n-b.n)[0]}catch(e){return null}})();
  const bk=(LS.get('basket','')||'').split(/\n+/).filter(x=>x.trim()).length;
  const bud=(()=>{try{return budCalc().tot}catch(e){return 0}})();
- const TOOL_HIDE=['t6','t7'];/* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
+ const TOOL_HIDE=['t6','t7','t12'];/* t12 'deals near me' hidden until businesses join (it is empty and unclear); it still opens from search and from 'what else is worth it today' *//* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
  const C=[['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא הכי זולה','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
   ['t2','🎉','חגים ואירועים','רשימות קניות מוכנות לכל חג, שמחה ועונה','openSeason()',occ?'<span>'+(occ.p>0?'בקרוב:':'עכשיו:')+'</span> <span>'+occ.t+'</span>':''],
   ['t3','📅','התאריכים שלי','ימי הולדת וימי נישואין. צ׳יפי יזכיר ויציע מתנה','openDates()',md?md.x.who+' · '+mdtWhen(md.n):''],
@@ -2600,7 +2603,7 @@ function liveBox(d){const g=d&&d._lv;if(!g)return '';const t=d._t?(new Date(d._t
  if(g=='none')return '<div class="lvb no" role="status">⚠️ <b>לא מצאנו את המוצר הזה עם מחיר באתרי חנויות בארץ.</b><br><small>לא נמציא מחיר. ייתכן שהוא נמכר רק בחנויות פיזיות, או בשם אחר. אפשר לבדוק בעצמך:</small>'+lk+'</div>';
  if(g=='budget'&&d._off)return '<div class="lvb no">⏸️ <b>'+tr('הבדיקות העדכניות מושהות כרגע לזמן קצר.')+'</b> '+tr('מוצרים שמישהו כבר בדק היום, ומחירי הסופר, עדיין מופיעים עם מחיר אמיתי. בינתיים:')+' '+lk+'</div>';if(g=='budget'){const nd=new Date();nd.setUTCHours(24,5,0,0);const at=nd.toLocaleTimeString(LNG()=='he'?'he-IL':LNG(),{hour:'2-digit',minute:'2-digit'});return '<div class="lvb no">⏳ <b>'+tr('בדיקת מחיר עדכנית בחנויות תחזור ב־{t}.').replace('{t}',at)+'</b><br><small>'+tr('בינתיים אפשר לחפש את המוצר ישר בחנויות:')+'</small>'+lk+'</div>'}
  if(g=='limit')return '<div class="lvb no">⏳ <b>'+(d._period=='day'?tr('השתמשת ב־5 הבדיקות העדכניות של היום.')+'</b> '+tr('מחר אפשר שוב.'):tr('השתמשת בכל הבדיקות העדכניות של החודש.')+'</b> '+tr('בתחילת החודש הבא יש שוב.'))+' '+tr('מוצרים שמישהו כבר בדק היום, ומחירי הסופר, עדיין מופיעים עם מחיר אמיתי. בינתיים:')+' '+lk+'</div>';
- return '<div class="lvb no">⚠️ <b>הבדיקה באתרים לא הצליחה כרגע'+(d._lvErr?' ('+esc(d._lvErr)+')':'')+'.</b> לא נראה מחיר שלא נבדק. <button type="button" class="lnk" style="all:unset;cursor:pointer;text-decoration:underline;font-weight:800" onclick="retryLive()">נסה שוב</button>'+lk+'</div>'}
+ return '<div class="lvb no">⚠️ <b>'+tr('הבדיקה באתרי החנויות לא הצליחה הפעם')+'.</b> לא נראה מחיר שלא נבדק. <button type="button" class="lnk" style="all:unset;cursor:pointer;text-decoration:underline;font-weight:800" onclick="retryLive()">נסה שוב</button>'+lk+'</div>'}
 window.retryLive=()=>{if(!R)return;R._lv=null;LVF.delete(R);liveCheck(R);render()};
 function abTop(d,b){if(!b||b.w!='ab'||!b.srch||d._lv!='done')return '';const il0=lists(d).il.filter(x=>!x.sim&&!x.out)[0];
  return '<div class="lvb ok abt">✈️ <b>מחו״ל זה הכי זול: '+nis(b.price)+' עד הבית</b> · '+esc(b.store)+(il0?' <small>(בארץ הכי זול '+nis(il0.price)+')</small>':'')+'<br><small>כולל משלוח'+(b.vat>0?' ומע״מ':'')+(b.days?' · מגיע תוך '+esc(b.days):'')+'. מחיר מתוצאות החיפוש באתר. בחו״ל אין אחריות של יבואן בארץ.</small><a class="buy" style="margin-top:10px" target="_blank" rel="sponsored noopener" href="'+esc(affWrap(b.url,b.store))+'" onclick="bought('+(+b.price)+',\''+esc(String(b.store).replace(/[\'"\\]/g,''))+'\',1)">🛒 לדף המוצר ב־'+esc(b.store)+'</a></div>'}
@@ -2631,10 +2634,11 @@ const spNorm=t=>String(t||'').toLowerCase().replace(/[֑-ׇ"'״׳`]/g,'').replac
 const SPSTOP=new Set(['גרם','גר','ג','קג','מל','ליטר','ל','יח','יחידות','של','עם','בטעם','מארז','x'].map(spNorm));
 function spTok(n){let t=spNorm(n).replace(/(\d)([^\d\s.,%])/g,'$1 $2').replace(/([^\d\s.,])(\d)/g,'$1 $2');return t.split(/[^0-9a-zא-ת]+/).filter(w=>w.length>=2&&!SPSTOP.has(w))}
 /* Find one product in today's supermarket files: by barcode, or by the words of its name. loose: a short shopping-list line ("לחם") */
-const PACK=/\d\s*[*xX×]\s*\d|מארז|שישיית|רביעיית/;
+const PACK=/\d\s*[*xX×]\s*\d|מארז|שישי+[הת]|רביעי+[הת]|שלישי+[הת]|זוגי+[הת]|six.?pack|\bpack\b|\d+\s*(?:יח׳|יח'|יח\b|יחידות|פחיות|בקבוקים)/i;
 /* words that make a different version of a product (dark, light, mini pack...): a search without them prefers the regular one */
 const SP_VAR=/מריר|אומגה|בקטנה|אותיות|עמיד|לייט|דיאט|זירו|מופחת|אורגני|ללא גלוטן|ללא סוכר|ללא לקטוז|טבעוני|פרוס|מיני|ביו/g;
-async function spFind(q,barcode,loose){let toks=[...new Set(spTok(q))].slice(0,8);
+const PACK_W=/מארז|שישי+[הת]|רביעי+[הת]|שלישי+[הת]|זוגי+[הת]|six.?pack/gi;
+async function spFind(q,barcode,loose){let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);/* pack words are not in the chains' product names; the pack is matched by its size (6*330) below */
  let codes=[];
  if(barcode){codes=[String(barcode).replace(/^0+/,'')]}
  else{if(!toks.length)return null;const one=toks.length<2&&!loose;
@@ -2646,7 +2650,7 @@ async function spFind(q,barcode,loose){let toks=[...new Set(spTok(q))].slice(0,8
  /* best match: most words of the search in the name or size, fewest extra words; for a short list line, the product most chains sell */
  const nums=t=>(String(t||'').replace(/(\d),(\d)/g,'$1.$2').match(/\d+(?:\.\d+)?/g)||[]).map(Number),qn=nums(q);
  const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)});
- cand.sort((a,b)=>b._sc-a._sc);const best=cand[0];if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5))return null;
+ cand.sort((a,b)=>b._sc-a._sc);const best=cand[0];/* a pack was asked for (six-pack, 6 bottles...): a single unit is not an answer, never show its price as the pack's */if(qPack&&!barcode&&!PACK.test(best.n+' '+(best.s||'')))return null;if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5))return null;
  best._nums=nums;best._qn=qn;return best}
 
 /* price per 100 g / kg / litre / unit, from the size the chain published (e.g. "80 גרם", "1 ליטר", "12 יחידות"). Sold by weight: the price is per kg. */

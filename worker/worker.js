@@ -1550,6 +1550,12 @@ async function chipiLive(env, request, origin, ctx) {
       const down = 'UPDATE usage SET n = MAX(0, n - 1) WHERE day = ? AND who = ?';
       try { await env.DB.batch([env.DB.prepare(down).bind(liveQ.day, liveQ.ip), ...(liveQ.devId ? [env.DB.prepare(down).bind(liveQ.month, 'livedev:' + liveQ.devId), env.DB.prepare(down).bind(liveQ.day, 'livedev:' + liveQ.devId)] : [])]); } catch {}
     }
+    try { await memPut(env, 'ai:lasterr', { t: Date.now(), e: String(s1.error).slice(0, 160) }); await bump(env, today(), 'ai:fail', 1); } catch {}
+    // Any failure of the AI search (busy, timeout, no money): answer from the free sources if they found the product.
+    if (!/^429/.test(String(s1.error))) {
+      const free = direct.rest ? await direct.rest : direct;
+      if (free.length) { dropOdd(free); await bump(env, today(), 'ai:fallback', 1); return json({ q: query, verified: free, unverified: [], abroad: [], checked_at: new Date().toISOString(), tried: free.length, direct: true, ai_down: true }, 200, origin); }
+    }
     if (/^429/.test(String(s1.error))) {
       // No money for the AI search right now: answer from the free sources (stores with an open search) if they found it.
       // The check was given back above, so a subscriber keeps it for later.
@@ -2322,6 +2328,8 @@ async function shopStatus(env, url) {
     let stop = null; try { const r = await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first(); stop = r ? r.v : null; } catch {}
     out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id), month_cap: P.month };
   }
+  // the last AI search failure (time and the provider's short error text; never a key), to see why a check failed
+  out.ai = { last_error: await memGet(env, 'ai:lasterr', 30 * 864e5).catch(() => null), fails_today: await usageN(env, today(), 'ai:fail'), fallbacks_today: await usageN(env, today(), 'ai:fallback') };
   const pid = clean(url.searchParams.get('probe'), 20), P = SHOP_PROVIDERS.find(x => x.id === pid);
   if (P && env[P.key]) {
     await ensureUsage(env.DB); await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(today(), 'probe:' + P.id).run();
