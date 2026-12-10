@@ -35,6 +35,7 @@ def pick(files):
 
 
 DROP = collections.Counter()
+CLUB_RAW = collections.Counter()   # raw ClubId values per chain, to check what 0/1/2/3 mean in each chain's files
 SEEN_KEYS = {}
 
 
@@ -82,6 +83,7 @@ def promos_of(xml_text, today, chain=''):
             DROP['no fixed price'] += 1
             continue
         club = f.get('clubid', '0').strip()
+        CLUB_RAW[(chain or '?') + ':' + club[:12]] += 1
         club = 0 if club in ('0', '') else 1 if club == '1' else 2
         text = (f.get('promotiondescription') or '').strip()[:60]
         out.append((codes, text, round(qty, 2), round(price, 2), end, club))
@@ -147,6 +149,7 @@ def main():
             json.dump({c: {ch: [list(p) for p in ps] for ch, ps in d.items()} for c, d in v.items()}, f, ensure_ascii=False, separators=(',', ':'))
     log('promo products', len(best))
     log('promo drops', dict(DROP))
+    log('promo club ids', dict(CLUB_RAW.most_common(40)))
     for k, v in SEEN_KEYS.items():
         log('promo fields', k, v)
 
