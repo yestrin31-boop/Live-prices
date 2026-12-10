@@ -779,7 +779,7 @@ async function carLookup(env, request, origin) {
   const f = (k) => rec && rec[k] != null ? String(rec[k]).trim() : '';
   const out = rec ? { found: true, make: f('tozeret_nm'), model: f('kinuy_mishari') || f('degem_nm'), year: f('shnat_yitzur'), fuel: f('sug_delek_nm'), color: f('tzeva_rechev'), trim: f('ramat_gimur'),
     tyre_front: f('zmig_kidmi'), tyre_rear: f('zmig_ahori') || f('zmig_achori'), test_last: f('mivchan_acharon_dt').slice(0, 10), licence_until: f('tokef_dt').slice(0, 10), ownership: f('baalut'),
-    source: 'data.gov.il · משרד התחבורה', at: new Date().toISOString().slice(0, 10) } : { found: false, source: 'data.gov.il · משרד התחבורה' };
+    source: 'data.gov.il · משרד התחבורה · מאגר מספרי רישוי של כלי רכב פרטיים ומסחריים', at: new Date().toISOString().slice(0, 10) } : { found: false, source: 'data.gov.il · משרד התחבורה · מאגר מספרי רישוי של כלי רכב פרטיים ומסחריים' };
   await memPut(env, key, out).catch(() => {});
   return json(out, 200, origin);
 }
