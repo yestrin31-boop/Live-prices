@@ -304,6 +304,13 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const rs = await Promise.all(Array.from({ length: 300 }, (_, i) => call('/live', { device: dev(40000 + i), q: 'end of month item ' + i }, '32.' + (i >> 8) + '.' + (i & 255) + '.1').catch(() => [500])));
   const m = n(DB, month, 'spend'), d = n(DB, day, 'spend'), ils = m / 1e6 * 4.5 * 1.18 * 1.03;
   ok('end of month, 300 checks at once, all at the 5x price: month under 100 ILS', ils < 100, `month $${(m / 1e6).toFixed(2)} = ₪${ils.toFixed(1)}, day $${(d / 1e6).toFixed(3)}, AI calls ${AI.calls}, statuses ${[...new Set(rs.map(r => r[0]))]}, ${JSON.stringify(rs.find(r=>r[0]!==200)||'')}`.slice(0,400)); }
+// 25. Quick first answer: store searches only, no AI, no check counted, at most 80 a day per address
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); globalThis.WOO = true;
+  const r = await call('/live', { device: dev(41000), q: 'Woo Lamp 40W', quick: true }, '33.0.0.1');
+  let last = null; for (let i = 0; i < 81; i++) last = await call('/live', { device: dev(41001), q: 'Woo Lamp 40W', quick: true }, '33.0.0.2');
+  globalThis.WOO = false;
+  const counted = DB.sq.prepare("SELECT COUNT(*) c FROM usage WHERE who LIKE 'livedev:%'").get().c;
+  ok('quick answer: store prices, no AI, no check counted, capped per address', r[0] === 200 && r[1].quick && r[1].verified.length > 0 && AI.calls === 0 && counted === 0 && last[1].verified.length === 0, `found ${r[1] && r[1].verified.length}, AI ${AI.calls}, counted ${counted}, 82nd ${last[1] && last[1].verified.length}`); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
   await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');

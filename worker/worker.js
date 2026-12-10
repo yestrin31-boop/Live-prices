@@ -1447,6 +1447,21 @@ async function chipiLive(env, request, origin, ctx) {
     }
   }
 
+  // Quick first answer: while the full check runs, the app asks once with quick=true and shows what the stores' own open
+  // searches already give (prices read from the store, nothing estimated). No AI, no check counted. At most 80 a day per address.
+  if (b.quick === true) {
+    if (b.style === true) return json({ quick: true, verified: [] }, 200, origin);
+    if (env.DB) {
+      await ensureUsage(env.DB);
+      const qk = 'quickip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+      if ((await usageN(env, today(), qk)) >= 80) return json({ quick: true, verified: [] }, 200, origin);
+      await bump(env, today(), qk, 1);
+    }
+    const first = await directSearch(env, query, he).catch(() => []);
+    const verified = [...first].filter(o => o && o.price > 0);
+    dropOdd(verified);
+    return json({ q: query, quick: true, verified, checked_at: new Date().toISOString(), direct: true }, 200, origin);
+  }
   if (Math.random() < 0.05) ctx.waitUntil(cleanup(env).catch(() => {}));
   // A subscriber uses his own allowance; everybody else the free budget.
   const sub = devId ? await getSub(env, devId) : null;
