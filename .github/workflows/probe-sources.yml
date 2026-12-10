@@ -1,0 +1,14 @@
+# Run by hand: checks the real official datasets used by the app (names, fields, row counts, licence text).
+name: Probe sources
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - run: python data/probe_sources.py
