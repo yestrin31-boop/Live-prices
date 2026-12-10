@@ -27,6 +27,13 @@ POI_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar
             'compressed_air']
 SHOP_KEYS = ['shop', 'amenity', 'name', 'name:he', 'name:en', 'brand', 'brand:he', 'brand:en', 'addr:street',
              'addr:housenumber', 'addr:city', 'opening_hours', 'addr:place']
+# "Food near me": places to eat. Only what the map itself says (kind, cuisine, kosher, vegan, hours, takeaway/delivery,
+# website). No prices: the map has none, and Chipi never shows a price it has not read.
+FOOD_AMENITY = {'restaurant', 'fast_food', 'cafe', 'ice_cream', 'food_court', 'bakery'}
+FOOD_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'brand', 'cuisine', 'diet:vegan',
+             'diet:vegetarian', 'diet:kosher', 'kosher', 'diet:halal', 'opening_hours', 'takeaway', 'delivery',
+             'website', 'contact:website', 'phone', 'contact:phone', 'addr:street', 'addr:housenumber', 'addr:city',
+             'wheelchair']
 POI_AMENITY = {'fast_food', 'cafe', 'restaurant', 'car_wash', 'toilets', 'compressed_air', 'charging_station'}
 POI_SHOP = {'convenience', 'kiosk', 'supermarket'}
 PLACE = {'city', 'town', 'village'}
@@ -67,7 +74,7 @@ def download():
 
 def read():
     import osmium
-    atm, fuel, poi, shops, places = [], [], [], [], []
+    atm, fuel, poi, shops, places, food = [], [], [], [], [], []
     fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
           .with_locations()
           .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place')))
@@ -94,6 +101,8 @@ def read():
             f = dict(it, t=sub(t, FUEL_KEYS))
             if bb: f['bb'] = [round(x, 6) for x in bb]
             fuel.append(f)
+        if (a in FOOD_AMENITY or s in ('bakery', 'pastry')) and (t.get('name') or t.get('brand')):
+            food.append(dict(it, t=sub(t, FOOD_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:
             poi.append(dict(it, t=sub(t, POI_KEYS)))
         if (s or a == 'pharmacy') and (t.get('name') or t.get('brand')):
@@ -101,7 +110,7 @@ def read():
         if o.is_node() and t.get('place') in PLACE and t.get('name'):
             places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
                            'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
-    return atm, fuel, poi, shops, places
+    return atm, fuel, poi, shops, places, food
 
 
 def dedupe(items, digits):
@@ -171,7 +180,7 @@ def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -192,13 +201,14 @@ if __name__ == '__main__':
     meta = None
     if download():
         try:
-            atm, fuel, poi, shops, places = read()
-            atm, fuel, shops = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5)
-            print('atm', len(atm), 'fuel', len(fuel), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
+            atm, fuel, poi, shops, places, food = read()
+            atm, fuel, shops, food = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5)
+            print('atm', len(atm), 'fuel', len(fuel), 'food', len(food), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
             if len(atm) > 500 and len(fuel) > 300:
                 meta = {'src': 'OpenStreetMap (Geofabrik extract), ODbL', 'atm': save_tiles('atm', atm), 'atm_t': now,
                         'fuel': save_tiles('fuel', near_fuel(fuel, poi)), 'fuel_t': now,
-                        'chains': save_chains(shops), 'chain_t': now}
+                        'chains': save_chains(shops), 'chain_t': now,
+                        'food': save_tiles('food', food), 'food_t': now}
                 with open(f'{OUT}/places.json', 'w', encoding='utf-8') as f:
                     json.dump(places, f, ensure_ascii=False, separators=(',', ':'))
                 meta['places_t'] = now
