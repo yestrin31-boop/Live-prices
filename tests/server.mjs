@@ -364,7 +364,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q), { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec' }, { waitUntil() {} }); return [r.status, await r.text()]; };
   await get('?step=1'); await get('?step=1'); const [st, body] = await get('?list=all'); const j = JSON.parse(body);
   const p1 = (j.programs || []).find(x => x.id === 1), p2 = (j.programs || []).find(x => x.id === 2);
-  ok('Admitad: catalogue read, Israel flagged, joined program marked, nothing secret in the public summary', st === 200 && j.count.n === 2 && p1 && p1.il === 2 && p1.conn === 'active' && p1.feeds === 1 && p1.max_pct === 5 && p2.il === 0 && !/csec|cid|tok|admitad.com\/g/.test(body), body.slice(0, 300)); }
+  ok('Admitad: catalogue read, Israel flagged, joined program marked, nothing secret in the public summary', st === 200 && j.count.n === 2 && p1 && p1.il === 2 && p1.conn === 'active' && p1.feeds === 1 && p1.max_pct === 5 && p2.il === 0 && !/csec|cid|tok|admitad.com\/g/.test(body) && (await DB.prepare("SELECT status FROM partners WHERE id = 'adm-1'").first()).status === 'approved', body.slice(0, 300)); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });

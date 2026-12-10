@@ -3054,6 +3054,11 @@ async function admitadStep(env) {
     if (!r.ok || !j) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'site list ' + r.status }); await memPut(env, 'adm:state', st); return 'site list ' + r.status; }
     const rows = (j.results || []).map(admRow);
     for (const x of rows) await env.DB.prepare('UPDATE adm_programs SET conn = ?, golink = ?, feeds = MAX(feeds, ?) WHERE id = ?').bind(x.conn, x.golink, x.feeds, x.id).run();
+    // A programme we were accepted to becomes a partner candidate ('approved'), never active by itself: switching it on is a
+    // decision in the admin page, and the one-active-partner-per-site rule there prevents duplicates with other networks.
+    await partnersTable(env);
+    for (const x of rows) if (x.conn === 'active' && x.golink && x.host) await env.DB.prepare("INSERT INTO partners (id, name, network, hosts, template, status, note, t) VALUES (?, ?, 'admitad', ?, ?, 'approved', 'from Admitad', ?) ON CONFLICT(id) DO UPDATE SET template = excluded.template, t = excluded.t")
+      .bind('adm-' + x.id, x.name, x.host, x.golink + (x.golink.includes('?') ? '&' : '?') + 'ulp={url}', Date.now()).run();
     st.off += 100; const total = (j._meta && j._meta.count) || 0;
     if (!rows.length || st.off >= total) Object.assign(st, { phase: 'idle', done: Date.now(), off: 0 });
     await memPut(env, 'adm:state', st); return 'site programs ' + rows.length;
