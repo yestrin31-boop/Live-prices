@@ -86,7 +86,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px so
 
 <div class="card" id="dealCard" hidden>
  <h2>🔥 מבצעים לידי · Deals near me</h2>
- <p class="mut">פרסמו מבצע מוגבל בזמן, עסקית, קופון לקוחות צ׳יפי, עודפי מזון בהנחה, או מבצע לשעות השקטות. המבצע מוצג רק עד תאריך הסיום, עם התנאים שכתבתם, ונעלם לבד. עד 20 מבצעים פעילים, עד 60 יום קדימה.</p>
+ <p class="mut">פרסמו מבצע מוגבל בזמן, עסקית, קופון לקוחות צ׳יפי, עודפי מזון בהנחה, או מבצע לשעות השקטות. המבצע מוצג רק עד תאריך הסיום, עם התנאים שכתבתם, ונעלם לבד. עד 20 מבצעים פעילים, עד 60 יום קדימה. ה"מחיר הרגיל" יוצג כ"מחיר רגיל לפי העסק". הנחה של יותר מ־60% תוצג אחרי בדיקה. מבצע שמשתמשים מכמה רשתות שונות ידווחו שלא כובד יוסתר עד בדיקה.</p>
  <div class="row"><div><label for="dk">סוג</label><select id="dk"><option value="deal">מבצע</option><option value="food">אוכל / עסקית</option><option value="surplus">עודפי מזון</option><option value="quiet">שעות שקטות</option><option value="coupon">קופון</option><option value="club">הטבת מועדון / כרטיס</option></select></div><div><label for="dt">כותרת</label><input id="dt" maxlength="80" placeholder="עסקית 49 ₪"></div></div>
  <div><label for="dterms">תנאים מלאים (חובה)</label><input id="dterms" maxlength="300" placeholder="בימים א-ה 12:00-16:00, במקום בלבד, עד גמר המלאי"></div>
  <div class="row"><div><label for="db">מחיר רגיל ₪ (לא חובה)</label><input id="db" inputmode="decimal"></div><div><label for="da">מחיר במבצע ₪ (לא חובה)</label><input id="da" inputmode="decimal"></div></div>
@@ -137,9 +137,9 @@ function login(){const id=$('li').value.trim(),key=$('lk').value.trim();if(!id||
 
 async function dealAdd(){const c=creds();if(!c)return;const v=id=>$(id).value.trim();const end=v('dend');
  const j=await api({action:'deal_add',id:c.id,key:c.key,kind:v('dk'),title:v('dt'),terms:v('dterms'),before:v('db'),after:v('da'),code:v('dcode'),club:v('dclub'),city:v('dcity'),addr:v('daddr'),hours:v('dhours'),online:$('donline').checked,url:v('durl'),ends:end?new Date(end).toISOString():''});
- if(j.ok){say('dmsg',msg('✓ המבצע פורסם','✓ Deal published'));dealList()}else say('dmsg',(j.why||j.error||'')+'',1)}
+ if(j.ok){say('dmsg',j.state=='review'?msg('✓ התקבל. מבצע עם הנחה גדולה במיוחד, או שהמחיר שלו לא מופיע בדף שקישרתם, יוצג אחרי בדיקה קצרה של צ׳יפי.','✓ Received. It will be shown after a short check.'):msg('✓ המבצע פורסם','✓ Deal published'));dealList()}else say('dmsg',(j.why||j.error||'')+'',1)}
 async function dealList(){const c=creds();if(!c||!S)return;$('dealCard').hidden=!(S.verified&&S.status=='live');if($('dealCard').hidden)return;const j=await api({action:'deal_list',id:c.id,key:c.key});const L=j.deals||[];
- $('dlist').innerHTML=L.length?'<table><thead><tr><th>מבצע</th><th>עד</th><th>קליקים 30 יום</th><th></th></tr></thead><tbody>'+L.map(x=>'<tr><td>'+esc(x.title)+'</td><td>'+new Date(x.ends).toLocaleString('he-IL')+'</td><td>'+(x.clicks30||0)+'</td><td>'+(x.ends>Date.now()?'<button class="sec" onclick="dealEnd(\''+x.id+'\')">סיום</button>':'הסתיים')+'</td></tr>').join('')+'</tbody></table>':'<p class="mut">אין עדיין מבצעים.</p>'}
+ $('dlist').innerHTML=L.length?'<table><thead><tr><th>מבצע</th><th>עד</th><th>מצב</th><th>קליקים 30 יום</th><th></th></tr></thead><tbody>'+L.map(x=>'<tr><td>'+esc(x.title)+'</td><td>'+new Date(x.ends).toLocaleString('he-IL')+'</td><td>'+({ok:'מוצג',review:'בבדיקה',hidden:'הוסתר בעקבות דיווחים'}[x.state]||'')+'</td><td>'+(x.clicks30||0)+'</td><td>'+(x.ends>Date.now()?'<button class="sec" onclick="dealEnd(\''+x.id+'\')">סיום</button>':'הסתיים')+'</td></tr>').join('')+'</tbody></table>':'<p class="mut">אין עדיין מבצעים.</p>'}
 async function dealEnd(d){const c=creds();await api({action:'deal_end',id:c.id,key:c.key,deal:d});dealList()}
 function logout(){localStorage.removeItem('chipi_store');location.reload()}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{M=b.dataset.m;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==M)});

@@ -2075,6 +2075,11 @@ async function chipiAdmin(env, request, origin) {
     // A store goes live only after it proved it owns its site.
     await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
   }
+  if (b.action === 'deal' && /^(ok|hidden)$/.test(String(b.state || ''))) {
+    await portalTables(env);
+    await env.DB.prepare('UPDATE store_deals SET state = ? WHERE id = ?').bind(b.state, clean(b.id, 20)).run();
+    try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
+  }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -2111,6 +2116,7 @@ async function chipiAdmin(env, request, origin) {
     now: now.toISOString(),
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
+    deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
@@ -2355,9 +2361,11 @@ async function portalTables(env) {
   if (PT_READY === env.DB) return; PT_READY = env.DB;
   await env.DB.batch([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS stores (id TEXT PRIMARY KEY, slug TEXT UNIQUE, name TEXT NOT NULL, host TEXT NOT NULL, site TEXT NOT NULL, email TEXT NOT NULL, cat TEXT, country TEXT, token TEXT NOT NULL, keyhash TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'pending\', kind TEXT, feed TEXT, report TEXT, items INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS store_deals (id TEXT PRIMARY KEY, sid TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, terms TEXT NOT NULL, before REAL, after REAL, code TEXT, club TEXT, hours TEXT, city TEXT, addr TEXT, online INTEGER NOT NULL DEFAULT 0, url TEXT, starts INTEGER NOT NULL, ends INTEGER NOT NULL, t INTEGER NOT NULL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS store_deals (id TEXT PRIMARY KEY, sid TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, terms TEXT NOT NULL, before REAL, after REAL, code TEXT, club TEXT, hours TEXT, city TEXT, addr TEXT, online INTEGER NOT NULL DEFAULT 0, url TEXT, starts INTEGER NOT NULL, ends INTEGER NOT NULL, t INTEGER NOT NULL, state TEXT NOT NULL DEFAULT \'ok\', checked TEXT)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS deal_reports (id TEXT NOT NULL, device TEXT NOT NULL, net TEXT, why TEXT, t INTEGER NOT NULL, PRIMARY KEY (id, device))'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS store_items (sid TEXT NOT NULL, sku TEXT NOT NULL, name TEXT NOT NULL, nm TEXT NOT NULL, price REAL NOT NULL, url TEXT NOT NULL, stock TEXT, ship REAL, deal TEXT, t INTEGER NOT NULL, PRIMARY KEY (sid, sku))'),
   ]);
+  for (const c of ["state TEXT NOT NULL DEFAULT 'ok'", 'checked TEXT']) { try { await env.DB.prepare('ALTER TABLE store_deals ADD COLUMN ' + c).run(); } catch {} }
 }
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 // A public https web site only: no IP addresses, no local or internal names, a normal domain.
@@ -2521,10 +2529,18 @@ async function chipiStore(env, request, origin) {
     if (!online && !city) return json({ error: 'where', why: 'a city (or "online") is needed' }, 400, origin);
     const active = await env.DB.prepare('SELECT COUNT(*) n FROM store_deals WHERE sid = ? AND ends > ?').bind(s.id, now).first();
     if (active && active.n >= 20) return json({ error: 'too many', why: 'at most 20 active deals' }, 429, origin);
+    // Reliability: a big discount waits for a person to look at it; a deal price on the business's own page is checked there;
+    // the "regular price" the business typed is never shown as checked (it is labeled "regular price according to the business").
     const id = rnd(10);
-    await env.DB.prepare('INSERT INTO store_deals (id, sid, kind, title, terms, before, after, code, club, hours, city, addr, online, url, starts, ends, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, s.id, kind, title, terms, before, after, clean(b.code, 30) || null, clean(b.club, 40) || null, clean(b.hours, 40) || null, city || null, addr || null, online, url || null, starts, ends, now).run();
-    return json({ ok: true, id }, 200, origin);
+    let state = 'ok', checked = null;
+    if (before && after && after < before * 0.4) state = 'review';
+    if (url && after) checked = await dealPageCheck(env, url, after);
+    if (checked === 'differs') state = 'review';
+    const recent = await env.DB.prepare("SELECT COUNT(*) n FROM store_deals WHERE sid = ? AND state = 'hidden' AND t > ?").bind(s.id, now - 90 * 86400_000).first();
+    if (recent && recent.n >= 2) state = 'review';
+    await env.DB.prepare('INSERT INTO store_deals (id, sid, kind, title, terms, before, after, code, club, hours, city, addr, online, url, starts, ends, t, state, checked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, s.id, kind, title, terms, before, after, clean(b.code, 30) || null, clean(b.club, 40) || null, clean(b.hours, 40) || null, city || null, addr || null, online, url || null, starts, ends, now, state, checked).run();
+    return json({ ok: true, id, state, checked, why: state === 'review' ? 'the deal will be shown after a short check by Chipi' : undefined }, 200, origin);
   }
   if (b.action === 'deal_list') {
     const L = ((await env.DB.prepare('SELECT * FROM store_deals WHERE sid = ? AND ends > ? ORDER BY ends').bind(s.id, Date.now() - 7 * 86400_000).all()).results || []);
@@ -2592,10 +2608,39 @@ async function dealsNow(env, origin) {
   try { const c = await caches.default.match(ck); if (c) { const r = new Response(c.body, c); r.headers.set('Access-Control-Allow-Origin', origin || '*'); return r; } } catch {}
   await portalTables(env);
   const now = Date.now();
-  const L = ((await env.DB.prepare("SELECT d.id, d.kind, d.title, d.terms, d.before, d.after, d.code, d.club, d.hours, d.city, d.addr, d.online, d.url, d.starts, d.ends, s.name AS store, s.slug, s.id AS sid FROM store_deals d JOIN stores s ON s.id = d.sid WHERE s.status = 'live' AND s.verified = 1 AND d.starts <= ? AND d.ends > ? ORDER BY d.ends LIMIT 500").bind(now, now).all()).results || []);
+  const L = ((await env.DB.prepare("SELECT d.id, d.kind, d.title, d.terms, d.before, d.after, d.checked, d.code, d.club, d.hours, d.city, d.addr, d.online, d.url, d.starts, d.ends, s.name AS store, s.slug, s.id AS sid FROM store_deals d JOIN stores s ON s.id = d.sid WHERE s.status = 'live' AND s.verified = 1 AND d.state = 'ok' AND d.starts <= ? AND d.ends > ? ORDER BY d.ends LIMIT 500").bind(now, now).all()).results || []);
   const res = json({ deals: L, at: new Date(now).toISOString() }, 200, origin);
   try { const c = new Response(JSON.stringify({ deals: L, at: new Date(now).toISOString() }), { headers: { 'content-type': 'application/json', 'Cache-Control': 'max-age=300' } }); await caches.default.put(ck, c); } catch {}
   return res;
+}
+
+// Does the business's own page show the deal price? 'page' = yes, 'differs' = the page shows prices but not this one, null = could not read.
+async function dealPageCheck(env, url, price) {
+  try {
+    if (!(await robotsOk(env, url))) return null;
+    const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(8000), headers: { 'user-agent': UA, 'accept': 'text/html', 'accept-language': 'he-IL,he;q=0.9' } });
+    if (!r.ok) return null;
+    const t = (await r.text()).slice(0, 600_000).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ');
+    const nums = (t.match(/\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?/g) || []).map(x => Number(x.replace(/,/g, '')));
+    if (nums.some(n => Math.abs(n - price) < 0.01)) return 'page';
+    return /₪|ש"ח|ש״ח|NIS|ILS/.test(t) ? 'differs' : null;
+  } catch { return null; }
+}
+// A user says the deal was not honored / is misleading. 2 phones on 2 networks hide it until the business or Chipi checks.
+async function dealFlag(env, request, origin) {
+  let b; try { b = await request.json(); } catch { return json({ error: 'bad' }, 400, origin); }
+  const id = clean(b.d, 20), device = clean(b.device, 64), why = clean(b.why, 20);
+  if (!id || !device || !/^(not_honored|price|expired|other)$/.test(why)) return json({ error: 'bad' }, 400, origin);
+  await portalTables(env);
+  const ip = request.headers.get('cf-connecting-ip') || '', net = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.');
+  await ensureUsage(env.DB);
+  if ((await usageN(env, today(), 'dfl:' + device)) >= 20) return json({ error: 'too many' }, 429, origin);
+  await bump(env, today(), 'dfl:' + device, 1);
+  await env.DB.prepare('INSERT OR IGNORE INTO deal_reports (id, device, net, why, t) VALUES (?, ?, ?, ?, ?)').bind(id, device, net, why, Date.now()).run();
+  const n = await env.DB.prepare('SELECT COUNT(DISTINCT device) d, COUNT(DISTINCT net) nn FROM deal_reports WHERE id = ?').bind(id).first();
+  let hidden = false;
+  if (n && n.d >= 2 && n.nn >= 2) { await env.DB.prepare("UPDATE store_deals SET state = 'hidden' WHERE id = ? AND state = 'ok'").bind(id).run(); hidden = true; try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {} }
+  return json({ ok: true, hidden }, 200, origin);
 }
 async function dealGo(env, url) {
   const id = clean(url.searchParams.get('d'), 20);
@@ -2765,6 +2810,7 @@ export default {
     if (path === '/history') return chipiHistory(env, request, origin);
     if (path === '/store') return chipiStore(env, request, origin);
     if (path === '/deals') return dealsNow(env, origin);
+    if (path === '/deal_flag') return dealFlag(env, request, origin);
     if (path === '/flag') return addFlag(env, request, origin);
     if (path === '/report') return addReport(env, request, origin);
     if (path === '/reports') return listReports(env, request, origin);

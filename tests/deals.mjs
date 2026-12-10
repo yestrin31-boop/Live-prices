@@ -76,4 +76,23 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   DB.sq.prepare("UPDATE stores SET status = 'paused' WHERE id = ?").run(id);
   ok('deals: an ended deal disappears; a paused business shows nothing', pub2[1].deals.length === 0);
 }
+
+// Deal reliability: big discounts wait for review, user reports from 2 phones on 2 networks hide a deal, admin decides
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_TOKEN: 'adm' }; const call = mkCall(env);
+  const j = await call('/store', { action: 'join', site: 'https://www.goodstore.co.il', name: 'חנות טובה', email: 'owner@goodstore.co.il', cat: 'food' }, '31.0.0.1');
+  const id = j[1].id, key = j[1].key; globalThis.VERIFY = j[1].token;
+  await call('/store', { action: 'verify', id, key }, '31.0.0.1'); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(id);
+  const in2 = new Date(Date.now() + 2 * 86400_000).toISOString();
+  const big = await call('/store', { action: 'deal_add', id, key, kind: 'deal', title: 'ענק', terms: 'תנאים מלאים כאן', before: 500, after: 99, city: 'תל אביב', ends: in2 }, '31.0.0.1');
+  const fair = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עסקית', terms: 'תנאים מלאים כאן', before: 69, after: 49, city: 'תל אביב', ends: in2 }, '31.0.0.1');
+  CACHE.clear(); const pub = await call('/deals', {}, '31.0.0.9');
+  ok('deals: an over-60% discount waits for a check; a normal one is shown', big[1].state === 'review' && pub[1].deals.length === 1 && pub[1].deals[0].id === fair[1].id);
+  const r1 = await call('/deal_flag', { d: fair[1].id, device: dev(1), why: 'not_honored' }, '40.1.1.1');
+  const r1b = await call('/deal_flag', { d: fair[1].id, device: dev(2), why: 'not_honored' }, '40.1.1.2');
+  const r2 = await call('/deal_flag', { d: fair[1].id, device: dev(3), why: 'price' }, '41.2.2.2');
+  CACHE.clear(); const pub2 = await call('/deals', {}, '31.0.0.9');
+  ok('deals: one network is not enough; 2 phones on 2 networks hide the deal', r1b[1].hidden === false && r2[1].hidden === true && pub2[1].deals.length === 0, JSON.stringify([r1[1], r1b[1], r2[1]]));
+  const third = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עוד', terms: 'תנאים מלאים כאן', city: 'תל אביב', ends: in2 }, '31.0.0.1');
+  ok('deals: (one hidden deal is not yet enough to put the business under review)', third[1].state === 'ok');
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);
