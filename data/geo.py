@@ -44,6 +44,11 @@ FOOD_KEYS = ['amenity', 'shop', 'name', 'name:he', 'name:en', 'name:ru', 'name:a
              'diet:vegetarian', 'diet:kosher', 'kosher', 'diet:halal', 'opening_hours', 'takeaway', 'delivery',
              'website', 'contact:website', 'phone', 'contact:phone', 'addr:street', 'addr:housenumber', 'addr:city',
              'wheelchair']
+# Pharmacies and health shops: pharmacies, pharm chains, natural/health food, medical supply, optician. Only what the map says
+# (name, chain, hours, phone, wheelchair access, whether it dispenses prescriptions). No stock, no prices, no on-duty claims.
+PHARM_KEYS = ['amenity', 'shop', 'healthcare', 'name', 'name:he', 'name:en', 'name:ru', 'name:ar', 'brand', 'brand:he', 'operator',
+              'opening_hours', 'phone', 'contact:phone', 'website', 'wheelchair', 'dispensing', 'addr:street', 'addr:housenumber', 'addr:city']
+PHARM_SHOP = {'chemist', 'medical_supply', 'health_food', 'nutrition_supplements', 'herbalist', 'optician', 'hearing_aids', 'cosmetics'}
 POI_AMENITY = {'fast_food', 'cafe', 'restaurant', 'car_wash', 'toilets', 'compressed_air', 'charging_station'}
 POI_SHOP = {'convenience', 'kiosk', 'supermarket'}
 PLACE = {'city', 'town', 'village'}
@@ -84,7 +89,7 @@ def download():
 
 def read():
     import osmium
-    atm, fuel, poi, shops, places, food, park, fun = [], [], [], [], [], [], [], []
+    atm, fuel, poi, shops, places, food, park, fun, pharm = [], [], [], [], [], [], [], [], []
     fp = (osmium.FileProcessor(PBF, osmium.osm.NODE | osmium.osm.WAY)
           .with_locations()
           .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'place', 'leisure', 'tourism', 'natural')))
@@ -119,6 +124,8 @@ def read():
             fun.append(dict(it, t=sub(t, FUN_KEYS)))
         if (a in FOOD_AMENITY or s in ('bakery', 'pastry')) and (t.get('name') or t.get('brand')):
             food.append(dict(it, t=sub(t, FOOD_KEYS)))
+        if (a == 'pharmacy' or s in PHARM_SHOP or t.get('healthcare') == 'pharmacy') and (t.get('name') or t.get('brand')):
+            pharm.append(dict(it, t=sub(t, PHARM_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:
             poi.append(dict(it, t=sub(t, POI_KEYS)))
         if (s or a == 'pharmacy') and (t.get('name') or t.get('brand')):
@@ -126,7 +133,7 @@ def read():
         if o.is_node() and t.get('place') in PLACE and t.get('name'):
             places.append({'la': round(la, 5), 'lo': round(lo, 5), 'p': t['place'],
                            'n': {k: t[k] for k in ('name', 'name:he', 'name:en', 'name:ar', 'name:ru') if k in t}})
-    return atm, fuel, poi, shops, places, food, park, fun
+    return atm, fuel, poi, shops, places, food, park, fun, pharm
 
 
 def dedupe(items, digits):
@@ -235,7 +242,7 @@ def keep_previous():
     # Nothing new: copy yesterday's files so the app keeps working.
     try:
         idx = requests.get(PREV + 'meta.json', timeout=30).json()
-        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun')):
+        for kind, lst in (('atm', 'atm'), ('fuel', 'fuel'), ('chain', 'chains'), ('food', 'food'), ('park', 'park'), ('fun', 'fun'), ('pharm', 'pharm')):
             os.makedirs(f'{OUT}/{kind}', exist_ok=True)
             for k in idx.get(lst) or []:
                 r = requests.get(f'{PREV}{kind}/{k}.json', timeout=30)
@@ -256,17 +263,19 @@ if __name__ == '__main__':
     meta = None
     if download():
         try:
-            atm, fuel, poi, shops, places, food, park, fun = read()
+            atm, fuel, poi, shops, places, food, park, fun, pharm = read()
             park = mot_park_ride() + park   # official first, so dedupe keeps the official one where both exist
             atm, fuel, shops, food, park, fun = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5), dedupe(park, 4), dedupe(fun, 4)
-            print('park', len(park), 'fun', len(fun))
+            pharm = dedupe(pharm, 4)
+            print('park', len(park), 'fun', len(fun), 'pharm', len(pharm))
             print('atm', len(atm), 'fuel', len(fuel), 'food', len(food), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
             if len(atm) > 500 and len(fuel) > 300:
                 meta = {'src': 'OpenStreetMap (Geofabrik extract), ODbL', 'atm': save_tiles('atm', atm), 'atm_t': now,
                         'fuel': save_tiles('fuel', near_fuel(fuel, poi)), 'fuel_t': now,
                         'chains': save_chains(shops), 'chain_t': now,
                         'food': save_tiles('food', food), 'food_t': now,
-                        'park': save_tiles('park', park), 'park_t': now, 'fun': save_tiles('fun', fun), 'fun_t': now}
+                        'park': save_tiles('park', park), 'park_t': now, 'fun': save_tiles('fun', fun), 'fun_t': now,
+                        'pharm': save_tiles('pharm', pharm), 'pharm_t': now}
                 with open(f'{OUT}/places.json', 'w', encoding='utf-8') as f:
                     json.dump(places, f, ensure_ascii=False, separators=(',', ':'))
                 meta['places_t'] = now
