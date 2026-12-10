@@ -715,7 +715,7 @@ async function addFlag(env, request, origin) {
   // - The page still shows the product at that price: nothing changes, the report is marked "page re-read: still ₪X".
   // - The page shows another price, or out of stock: the shared memory is corrected to what the page says now.
   // - The page is gone or is another product: the offer is removed.
-  // - The store blocks reading: only then do reports count, and it takes 2 phones on 2 different networks within 14 days.
+  // - The store blocks reading: 2 phones on 2 different networks within 14 days mark the offer "needs checking" (it is not removed).
   // At most 12 re-reads per store per hour, so reports can't be used to hammer a store's site.
   let removed = false, outcome = '';
   if (host && /^(price|link|no_stock)$/.test(kind)) {
@@ -739,7 +739,8 @@ async function addFlag(env, request, origin) {
     } else {
       // The page can't be read: fall back to counting reports, from different phones on different networks.
       const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) AS d, COUNT(DISTINCT net) AS nn FROM user_reports WHERE pk = ? AND host = ? AND kind IN ('price','link','no_stock') AND (outcome IS NULL OR outcome IN ('unreadable','busy')) AND t > ?").bind(pk, host, now - 14 * 86400_000).first();
-      if (n && n.d >= 2 && n.nn >= 2) { await save(v => { v.verified = (v.verified || []).filter(o => !same(o)); v.unverified = (v.unverified || []).filter(o => !same(o)); }); removed = true; outcome = 'reports'; }
+      // Reports alone don't prove a mistake: the offer stays, marked "needs checking" and shown after the others, until the page can be read again.
+      if (n && n.d >= 2 && n.nn >= 2) { await save(v => { for (const o of [...(v.verified || []), ...(v.unverified || [])]) if (same(o)) o.flagged = true; }); outcome = 'reports'; }
       else outcome = page ? 'unreadable' : (offer ? 'busy' : 'not_in_memory');
     }
     await env.DB.prepare('UPDATE user_reports SET done = ?, outcome = ? WHERE id = (SELECT MAX(id) FROM user_reports WHERE device = ? AND pk = ?)').bind(removed ? 1 : (outcome.startsWith('confirmed') || outcome.startsWith('updated') ? 2 : 0), outcome, device, pk).run();
