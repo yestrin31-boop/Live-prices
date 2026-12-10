@@ -155,6 +155,45 @@ def near_fuel(fuel, poi):
     return fuel
 
 
+# Official park-and-ride lots (Ministry of Transport, data.gov.il, CC BY): free or paid, number of places.
+# Coordinates are in the Israeli grid (ITM); converted here to latitude/longitude (accurate to a few metres).
+MOT_PNR = 'https://data.gov.il/api/3/action/datastore_search?resource_id=e1666064-8b58-41ec-b770-c909a5075134&limit=1000'
+def itm_to_wgs(x, y):
+    a, f = 6378137.0, 1 / 298.257222101
+    e2 = f * (2 - f); ep2 = e2 / (1 - e2)
+    k0, lat0, lon0, FE, FN = 1.0000067, math.radians(31.7343936111111), math.radians(35.2045169444444), 219529.584, 626907.390
+    def M(p): return a * ((1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * p - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * math.sin(2 * p) + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * math.sin(4 * p) - (35 * e2**3 / 3072) * math.sin(6 * p))
+    m = M(lat0) + (y - FN) / k0; mu = m / (a * (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256))
+    e1 = (1 - math.sqrt(1 - e2)) / (1 + math.sqrt(1 - e2))
+    p1 = mu + (3 * e1 / 2 - 27 * e1**3 / 32) * math.sin(2 * mu) + (21 * e1**2 / 16 - 55 * e1**4 / 32) * math.sin(4 * mu) + (151 * e1**3 / 96) * math.sin(6 * mu)
+    C1 = ep2 * math.cos(p1)**2; T1 = math.tan(p1)**2; N1 = a / math.sqrt(1 - e2 * math.sin(p1)**2); R1 = a * (1 - e2) / (1 - e2 * math.sin(p1)**2)**1.5
+    D = (x - FE) / (N1 * k0)
+    lat = p1 - (N1 * math.tan(p1) / R1) * (D**2 / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1**2 - 9 * ep2) * D**4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1**2 - 252 * ep2 - 3 * C1**2) * D**6 / 720)
+    lon = lon0 + (D - (1 + 2 * T1 + C1) * D**3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1**2 + 8 * ep2 + 24 * T1**2) * D**5 / 120) / math.cos(p1)
+    return round(math.degrees(lat), 5), round(math.degrees(lon), 5)
+
+def mot_park_ride():
+    try:
+        r = requests.get(MOT_PNR, headers=UA, timeout=60).json()['result']['records']
+    except Exception as e:
+        print('park and ride skipped', e); return []
+    out = []
+    for x in r:
+        try:
+            if x.get('STATUS') not in ('קיים',) or not x.get('X'): continue
+            la, lo = itm_to_wgs(float(x['X']), float(x['Y']))
+            if not (BOX[0] < la < BOX[2] and BOX[1] < lo < BOX[3]): continue
+            pay = {'לא': 'no', 'כן': 'yes'}.get((x.get('PAY') or '').strip(), '')
+            t = {'amenity': 'parking', 'name': 'חנה וסע ' + str(x.get('NAME') or '').strip(), 'park_ride': 'yes', 'src': 'mot', 'src_date': str(x.get('D_UPDATE') or '')[:10]}
+            if pay: t['fee'] = pay
+            if x.get('PARK_N'): t['capacity'] = str(int(float(x['PARK_N'])))
+            out.append({'la': la, 'lo': lo, 't': t})
+        except Exception:
+            continue
+    print('park and ride', len(out))
+    return out
+
+
 def save_tiles(kind, items):
     tiles = {}
     for it in items:
@@ -218,6 +257,7 @@ if __name__ == '__main__':
     if download():
         try:
             atm, fuel, poi, shops, places, food, park, fun = read()
+            park = mot_park_ride() + park   # official first, so dedupe keeps the official one where both exist
             atm, fuel, shops, food, park, fun = dedupe(atm, 4), dedupe(fuel, 5), dedupe(shops, 5), dedupe(food, 5), dedupe(park, 4), dedupe(fun, 4)
             print('park', len(park), 'fun', len(fun))
             print('atm', len(atm), 'fuel', len(fuel), 'food', len(food), 'poi', len(poi), 'shops', len(shops), 'places', len(places))
