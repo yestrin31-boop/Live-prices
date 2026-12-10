@@ -10,6 +10,12 @@ const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.g
 let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
 globalThis.fetch = async (url, init) => {
   url = String(url);
+  if (url.startsWith('https://api.admitad.com/')) { globalThis.ADM_CALLS = (globalThis.ADM_CALLS || []).concat(url);
+    if (url.endsWith('/token/')) return new Response(JSON.stringify({ access_token: 'tok', scope: 'advcampaigns websites advcampaigns_for_website', expires_in: 604800 }));
+    if (url.includes('/websites/v2/')) return new Response(JSON.stringify({ results: [{ id: 77, name: 'Chipi', kind: 'website', status: 'active' }] }));
+    const one = (id, extra) => Object.assign({ id, name: 'Shop ' + id, site_url: 'https://shop' + id + '.co.il/', regions: [{ region: id === 1 ? 'IL' : 'RU' }], categories: [{ name: 'Electronics' }], actions: [{ name: 'Sale', payment_size: '5%' }], currency: 'USD', ecpc: '0.1', cr: '1.2', allow_deeplink: true }, extra || {});
+    if (url.includes('/advcampaigns/website/77/')) return new Response(JSON.stringify({ results: [one(1, { connection_status: 'active', gotolink: 'https://ad.admitad.com/g/abc/', feeds_info: [{ name: 'f' }] })], _meta: { count: 1 } }));
+    return new Response(JSON.stringify({ results: [one(1), one(2)], _meta: { count: 2 } })); }
   if (url.startsWith('https://api.brightdata.com/')) { globalThis.BD_CALLS = (globalThis.BD_CALLS || 0) + 1; globalThis.BD_BODY = JSON.parse(init.body);
     return new Response(JSON.stringify({ shopping: [ { title: 'Logitech MX Master 3S', shop: 'KSP', link: 'https://ksp.co.il/item/1', price: '‏395.00 ‏₪' }, { title: 'Logitech MX Master 3S', shop: 'desertcart.ae', link: 'https://desertcart.ae/x', price: '‏300 ‏₪' } ] })); }
   if (url.startsWith('https://serpapi.com/')) { globalThis.SERPAPI_CALLS = (globalThis.SERPAPI_CALLS || 0) + 1;
@@ -353,6 +359,12 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await DB.prepare("INSERT OR REPLACE INTO usage (day, who, n) VALUES (?, 'brightdata', 4500)").bind(m).run();
   const r2 = await call('/live', { device: dev(44001), q: 'Logitech MX Master 3S Graphite', quick: true }, '36.0.0.2');
   ok('Bright Data answers after Serper, Israeli stores only; at 4,500 a month it stops (even if a setting asks more) and SerpApi takes over', okA && globalThis.BD_CALLS === 1 && globalThis.SERPAPI_CALLS === 1, `bd ${globalThis.BD_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}, okA ${okA}`); }
+// 30. Admitad: token with the secret keys, catalogue read page by page, Israel flagged, joined programs marked; the public summary never shows keys, tokens or links
+{ reset(); const DB = mk(); const call = mkCall({ DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec' }); globalThis.ADM_CALLS = [];
+  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q), { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec' }, { waitUntil() {} }); return [r.status, await r.text()]; };
+  await get('?step=1'); await get('?step=1'); const [st, body] = await get('?list=all'); const j = JSON.parse(body);
+  const p1 = (j.programs || []).find(x => x.id === 1), p2 = (j.programs || []).find(x => x.id === 2);
+  ok('Admitad: catalogue read, Israel flagged, joined program marked, nothing secret in the public summary', st === 200 && j.count.n === 2 && p1 && p1.il === 2 && p1.conn === 'active' && p1.feeds === 1 && p1.max_pct === 5 && p2.il === 0 && !/csec|cid|tok|admitad.com\/g/.test(body), body.slice(0, 300)); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });

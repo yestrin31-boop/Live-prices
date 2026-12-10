@@ -2986,6 +2986,103 @@ async function dealGo(env, url, request) {
 // The app asks /partners for the active hosts; a link to such a host goes through /out, which counts the click
 // (no personal data: a counter per partner per day and month) and sends the user on with the partner link.
 // The order of results never depends on this. Income per partner is entered by the owner from the network's report.
+
+// ===== Admitad: the catalogue of programs, read with the API (keys only in Cloudflare secrets, never returned) =====
+// Paged: one page of 100 programs per step, so each run stays small. Every 15-minute tick takes one step until the
+// catalogue is read, then it starts again after 24 hours. Nothing here joins a program or accepts terms.
+const ADM_API = 'https://api.admitad.com';
+async function admTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS adm_programs (id INTEGER PRIMARY KEY, name TEXT, site TEXT, host TEXT, regions TEXT, il INTEGER, cats TEXT, pay TEXT, max_pct REAL, max_fix REAL, cur TEXT, cookie INTEGER, ecpc REAL, cr REAL, deeplink INTEGER, conn TEXT, golink TEXT, feeds INTEGER, traffic TEXT, t INTEGER NOT NULL)').run(); }
+async function admToken(env) {
+  if (!env.ADMITAD_CLIENT_ID || !env.ADMITAD_CLIENT_SECRET) return { err: 'no_keys' };
+  const c = await memGet(env, 'adm:tok', 5 * 24 * 3600_000).catch(() => null);
+  if (c && c.a) return { tok: c.a, scope: c.s };
+  const r = await fetch(ADM_API + '/token/', { method: 'POST', headers: { Authorization: 'Basic ' + btoa(env.ADMITAD_CLIENT_ID + ':' + env.ADMITAD_CLIENT_SECRET), 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=client_credentials&client_id=' + encodeURIComponent(env.ADMITAD_CLIENT_ID) + '&scope=' + encodeURIComponent('advcampaigns advcampaigns_for_website websites'), signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.access_token) return { err: 'token ' + r.status + ' ' + String((j && (j.error_description || j.error)) || '').slice(0, 80) };
+  await memPut(env, 'adm:tok', { a: j.access_token, s: j.scope || '' });
+  return { tok: j.access_token, scope: j.scope || '' };
+}
+const admGet = (tok, path) => fetch(ADM_API + path, { headers: { Authorization: 'Bearer ' + tok }, signal: AbortSignal.timeout(15000) });
+function admRow(x) {
+  const regions = (x.regions || []).map(r => String(r.region || r).toUpperCase());
+  const ac = (x.action_countries || []).map(r => String(r.code || r.region || r).toUpperCase());
+  let maxPct = 0, maxFix = 0; const pay = [];
+  for (const a of (x.actions_detail || x.actions || [])) { for (const t of (a.tariffs || [a])) { for (const rt of (t.rates || [t])) {
+    const v = String(rt.size || rt.payment_size || ''); const n = parseFloat(v); if (!(n > 0)) continue;
+    if (/%/.test(v) || rt.is_percentage === true) maxPct = Math.max(maxPct, n); else maxFix = Math.max(maxFix, n);
+    if (pay.length < 4) pay.push(clean((a.name || '') + ' ' + v, 60)); } } }
+  const traffic = (x.traffics || x.traffic || []).filter(t => t.enabled === false).map(t => clean(t.name, 30)).slice(0, 12);
+  let host = ''; try { host = new URL(x.site_url).hostname.replace(/^www\./, '').toLowerCase(); } catch {}
+  return { id: x.id, name: clean(x.name, 80), site: String(x.site_url || '').slice(0, 200), host, regions: regions.join(','),
+    il: regions.includes('IL') || ac.includes('IL') ? 2 : (regions.includes('00') || regions.includes('WW') || regions.length >= 40 || x.allow_actions_all_countries) ? 1 : 0,
+    cats: (x.categories || []).map(c => clean(c.name, 40)).slice(0, 6).join(' | '), pay: pay.join(' ; '), max_pct: maxPct, max_fix: maxFix, cur: String(x.currency || ''),
+    cookie: Number(x.goto_cookie_lifetime) || null, ecpc: Number(x.ecpc) || null, cr: Number(x.cr) || null, deeplink: x.allow_deeplink ? 1 : 0,
+    conn: x.connection_status || (x.connected ? 'active' : ''), golink: /^https:\/\//.test(x.gotolink || '') ? x.gotolink : '',
+    feeds: Array.isArray(x.feeds_info) ? x.feeds_info.length : (x.products_xml_link ? 1 : 0), traffic: traffic.join(', ') };
+}
+// One step of the sync. Returns a short note for the admin.
+async function admitadStep(env) {
+  if (!env.DB) return 'no db';
+  const st = (await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null)) || { phase: 'all', off: 0, w: null, done: 0 };
+  if (st.phase === 'idle' && Date.now() - (st.done || 0) < 24 * 3600_000) return 'up to date';
+  if (st.phase === 'idle') Object.assign(st, { phase: 'all', off: 0 });
+  const T = await admToken(env); if (T.err) { await memPut(env, 'adm:last', { t: Date.now(), err: T.err }); return T.err; }
+  await admTable(env);
+  if (st.phase === 'all') {
+    const r = await admGet(T.tok, '/advcampaigns/?limit=100&offset=' + st.off);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) { if (r.status === 401) await env.DB.prepare('DELETE FROM memory WHERE k = ?').bind('adm:tok').run(); await memPut(env, 'adm:last', { t: Date.now(), err: 'list ' + r.status }); return 'list ' + r.status; }
+    const rows = (j.results || []).map(admRow);
+    for (const x of rows) await env.DB.prepare('INSERT INTO adm_programs (id, name, site, host, regions, il, cats, pay, max_pct, max_fix, cur, cookie, ecpc, cr, deeplink, conn, golink, feeds, traffic, t) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, site=excluded.site, host=excluded.host, regions=excluded.regions, il=excluded.il, cats=excluded.cats, pay=excluded.pay, max_pct=excluded.max_pct, max_fix=excluded.max_fix, cur=excluded.cur, cookie=excluded.cookie, ecpc=excluded.ecpc, cr=excluded.cr, deeplink=excluded.deeplink, traffic=excluded.traffic, t=excluded.t')
+      .bind(x.id, x.name, x.site, x.host, x.regions, x.il, x.cats, x.pay, x.max_pct, x.max_fix, x.cur, x.cookie, x.ecpc, x.cr, x.deeplink, '', '', x.feeds, x.traffic, Date.now()).run();
+    const total = (j._meta && j._meta.count) || 0; st.total = total; st.off += 100; const seen = Math.min(st.off, total);
+    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'site', off: 0 });
+    await memPut(env, 'adm:state', st); await memPut(env, 'adm:last', { t: Date.now(), ok: 'programs ' + seen + '/' + total, scope: T.scope });
+    return 'programs ' + rows.length;
+  }
+  if (st.phase === 'site') {
+    if (!st.w) {
+      const r = await admGet(T.tok, '/websites/v2/?limit=20'); const j = await r.json().catch(() => null);
+      const ws = ((j && (j.results || j)) || []).filter(w => w && w.id);
+      st.sites = ws.map(w => ({ id: w.id, name: clean(w.name, 40), kind: w.kind, status: w.status }));
+      if (!ws.length) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'no ad space yet' }); await memPut(env, 'adm:state', st); return 'no ad space'; }
+      st.w = (ws.find(w => w.status === 'active') || ws[0]).id;
+    }
+    const r = await admGet(T.tok, '/advcampaigns/website/' + st.w + '/?limit=100&offset=' + st.off);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) { Object.assign(st, { phase: 'idle', done: Date.now(), note: 'site list ' + r.status }); await memPut(env, 'adm:state', st); return 'site list ' + r.status; }
+    const rows = (j.results || []).map(admRow);
+    for (const x of rows) await env.DB.prepare('UPDATE adm_programs SET conn = ?, golink = ?, feeds = MAX(feeds, ?) WHERE id = ?').bind(x.conn, x.golink, x.feeds, x.id).run();
+    st.off += 100; const total = (j._meta && j._meta.count) || 0;
+    if (!rows.length || st.off >= total) Object.assign(st, { phase: 'idle', done: Date.now(), off: 0 });
+    await memPut(env, 'adm:state', st); return 'site programs ' + rows.length;
+  }
+  return 'idle';
+}
+// Public, read-only summary of the catalogue (program names and terms only; no keys, no tokens, no tracking links).
+async function admitadStatus(env, url) {
+  const out = { keys: !!(env.ADMITAD_CLIENT_ID && env.ADMITAD_CLIENT_SECRET) };
+  out.last = await memGet(env, 'adm:last', 400 * 24 * 3600_000).catch(() => null);
+  const st = await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null);
+  if (st) out.state = { phase: st.phase, off: st.off, total: st.total, sites: st.sites, note: st.note, done: st.done };
+  // ?step=1 runs one sync step now, at most 40 times an hour (each step is one small API page)
+  if (url.searchParams.get('step') && out.keys) {
+    await ensureUsage(env.DB); const hk = new Date().toISOString().slice(0, 13);
+    await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(hk, 'admstep').run();
+    out.step = (await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 40 RETURNING n').bind(hk, 'admstep').first()) ? await admitadStep(env).catch(e => 'error ' + String(e && e.message || e).slice(0, 80)) : 'hourly limit';
+  }
+  try { await admTable(env);
+    const c = await env.DB.prepare("SELECT COUNT(*) n, SUM(il=2) il, SUM(il=1) world, SUM(feeds>0) feeds, SUM(conn='active') joined, SUM(deeplink) deeplink FROM adm_programs").first();
+    out.count = c;
+    if (url.searchParams.get('list')) {
+      const where = url.searchParams.get('list') === 'all' ? '1=1' : 'il > 0';
+      out.programs = ((await env.DB.prepare('SELECT id, name, host, regions, il, cats, pay, max_pct, max_fix, cur, cookie, ecpc, cr, deeplink, conn, feeds, traffic FROM adm_programs WHERE ' + where + ' ORDER BY il DESC, name LIMIT 1000').all()).results || [])
+        .map(x => Object.assign(x, { regions: String(x.regions || '').split(',').length > 12 ? String(x.regions).split(',').length + ' regions' : x.regions }));
+    }
+  } catch (e) { out.dbErr = String(e && e.message || e).slice(0, 80); }
+  return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
 async function partnersTable(env) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS partners (id TEXT PRIMARY KEY, name TEXT NOT NULL, network TEXT, hosts TEXT NOT NULL, template TEXT NOT NULL, status TEXT NOT NULL, note TEXT, t INTEGER NOT NULL)').run(); }
 let PARTNERS = null, PARTNERS_T = 0;
 async function activePartners(env) {
@@ -3164,6 +3261,7 @@ export default {
       if (u.pathname === '/go') return portalGo(env, u);
       if (u.pathname === '/out') return partnerOut(env, u);
       if (u.pathname === '/search-status') return shopStatus(env, u);
+      if (u.pathname === '/admitad-status') return admitadStatus(env, u);
       if (u.pathname === '/partners') return new Response(JSON.stringify((await activePartners(env)).map(p => ({ id: p.id, name: p.name, hosts: p.hosts }))), { headers: { 'content-type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' } });
       if (u.pathname === '/dgo') return dealGo(env, u, request);
     }
@@ -3221,6 +3319,7 @@ export default {
   async scheduled(event, env, ctx) {
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
+      try { if (env.ADMITAD_CLIENT_ID) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
       try { if (new Date().getUTCHours() === 6 && new Date().getUTCMinutes() < 15) await fxUpdate(env); } catch (e) { console.log('fx', e && e.message); }
       // Petrol: the Ministry publishes at the end of the month; check on days 1-6 of each month.
       try { const n = new Date(); if (n.getUTCDate() <= 6 && n.getUTCHours() === 7 && n.getUTCMinutes() < 15) await fuelUpdate(env); } catch (e) { console.log('fuel', e && e.message); }
