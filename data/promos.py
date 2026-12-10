@@ -34,7 +34,11 @@ def pick(files):
     return chosen
 
 
-def promos_of(xml_text, today):
+DROP = collections.Counter()
+SEEN_KEYS = {}
+
+
+def promos_of(xml_text, today, chain=''):
     """[(codes, text, min_qty, total_price, end, club)] from one PromoFull file."""
     import xml.etree.ElementTree as ET
     xml_text = re.sub(r'^\s*<\?xml[^>]*\?>', '', xml_text.lstrip('﻿'))
@@ -43,6 +47,7 @@ def promos_of(xml_text, today):
     for el in root.iter():
         if el.tag.lower() not in ('promotion', 'sale'):
             continue
+        DROP['seen'] += 1
         f = {}
         for c in el.iter():
             t = c.tag.lower()
@@ -50,12 +55,20 @@ def promos_of(xml_text, today):
                 f[t] = c.text.strip()
         codes = [re.sub(r'\D', '', c.text or '').lstrip('0') for c in el.iter() if c.tag.lower() == 'itemcode']
         codes = [c for c in codes if len(c) >= 7]
-        if not codes or len(codes) > MAX_ITEMS:
+        if chain and chain not in SEEN_KEYS:
+            SEEN_KEYS[chain] = sorted(f)[:40]
+        if not codes:
+            DROP['no codes'] += 1
+            continue
+        if len(codes) > MAX_ITEMS:
+            DROP['too many items'] += 1
             continue
         if f.get('additionaliscoupon') == '1':
+            DROP['coupon'] += 1
             continue
         end = (f.get('promotionenddate') or '')[:10]
         if not re.match(r'\d{4}-\d{2}-\d{2}$', end) or end < today:
+            DROP['ended or no date'] += 1
             continue
         start = (f.get('promotionstartdate') or '')[:10]
         if re.match(r'\d{4}-\d{2}-\d{2}$', start) and start > today:
@@ -66,6 +79,7 @@ def promos_of(xml_text, today):
         except ValueError:
             continue
         if price <= 0 or qty <= 0 or qty > 20:
+            DROP['no fixed price'] += 1
             continue
         club = f.get('clubid', '0').strip()
         club = 0 if club in ('0', '') else 1 if club == '1' else 2
@@ -115,7 +129,7 @@ def main():
                 continue
             key = 'sh' + sub if kind == 'shufersal' else user.lower()
             try:
-                items = promos_of(text_of(s.get(url, timeout=120).content), today)
+                items = promos_of(text_of(s.get(url, timeout=120).content), today, key)
             except Exception as e:
                 log('  bad promo file', name, e)
                 continue
@@ -132,6 +146,9 @@ def main():
         with open(f'{OUT}/promo/{k}.json', 'w', encoding='utf-8') as f:
             json.dump({c: {ch: [list(p) for p in ps] for ch, ps in d.items()} for c, d in v.items()}, f, ensure_ascii=False, separators=(',', ':'))
     log('promo products', len(best))
+    log('promo drops', dict(DROP))
+    for k, v in SEEN_KEYS.items():
+        log('promo fields', k, v)
 
 
 if __name__ == '__main__':
