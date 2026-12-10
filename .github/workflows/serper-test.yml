@@ -1,0 +1,30 @@
+# Serper quality test. Runs only when started by hand. Needs the owner's free-trial key in the secret SERPER_KEY.
+# Without the secret it stops at once. It never buys credits: at most 220 queries of the free 2,500.
+name: Serper test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run the test (free credits only)
+        env:
+          SERPER_KEY: ${{ secrets.SERPER_KEY }}
+        run: node tools/serper-test.mjs
+      - name: Keep the results (14 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: serper-results
+          path: |
+            serper-results.json
+            serper-summary.md
+          if-no-files-found: ignore
+          retention-days: 14
