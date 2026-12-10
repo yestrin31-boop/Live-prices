@@ -2287,6 +2287,29 @@ const SHOP_PROVIDERS = [
     ask: (env, q) => fetch('https://serpapi.com/search.json?engine=google_shopping&gl=il&hl=iw&q=' + encodeURIComponent(q) + '&api_key=' + encodeURIComponent(env.SERPAPI_KEY), { signal: AbortSignal.timeout(8000) }),
     rows: (j) => ((j && j.shopping_results) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.product_link || x.link || ''), p: String(x.price || '') })) },
 ];
+// Public check of the search providers: which ones have a key and which have stopped (never the key itself).
+// ?probe=<id> runs ONE real search with that provider, at most once a day in total, on a fixed product, to prove the key works.
+async function shopStatus(env, url) {
+  const out = {};
+  try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); } catch {}
+  for (const P of SHOP_PROVIDERS) {
+    const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop';
+    let stop = null; try { const r = await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first(); stop = r ? r.v : null; } catch {}
+    out[P.id] = { key: !!env[P.key], stopped: stop, month: await usageN(env, thisMonth(), P.id) };
+  }
+  const pid = clean(url.searchParams.get('probe'), 20), P = SHOP_PROVIDERS.find(x => x.id === pid);
+  if (P && env[P.key]) {
+    await ensureUsage(env.DB); await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(today(), 'probe').run();
+    const ok = await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 1 RETURNING n').bind(today(), 'probe').first();
+    if (!ok) out.probe = { skipped: 'already probed today' };
+    else {
+      const t0 = Date.now(); let r = null; try { r = await P.ask(env, 'Logitech MX Master 3S'); } catch (e) { out.probe = { error: String(e && e.message || e).slice(0, 80) }; }
+      if (r) { const j = await r.json().catch(() => null); const rows = r.ok ? P.rows(j) : []; await bump(env, thisMonth(), P.id, 1);
+        out.probe = { provider: P.id, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
+    }
+  }
+  return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' } });
+}
 async function serperSearch(env, q, he) {
   if (!env.DB || await isOff(env, 'serper')) return [];
   if (!SHOP_PROVIDERS.some(P => env[P.key])) return [];
@@ -3116,6 +3139,7 @@ export default {
       if (u.pathname.startsWith('/s/')) return portalPage(env, decodeURIComponent(u.pathname.slice(3)));
       if (u.pathname === '/go') return portalGo(env, u);
       if (u.pathname === '/out') return partnerOut(env, u);
+      if (u.pathname === '/search-status') return shopStatus(env, u);
       if (u.pathname === '/partners') return new Response(JSON.stringify((await activePartners(env)).map(p => ({ id: p.id, name: p.name, hosts: p.hosts }))), { headers: { 'content-type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' } });
       if (u.pathname === '/dgo') return dealGo(env, u, request);
     }
