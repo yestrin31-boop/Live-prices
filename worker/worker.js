@@ -666,7 +666,8 @@ async function addReport(env, request, origin) {
 // check reads the store's page again. One report alone changes nothing, so a single person can't hide a store.
 const FLAG_KINDS = /^(price|link|other_product|no_stock|other)$/;
 async function flagTable(env) {
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, pk TEXT, q TEXT, name TEXT, kind TEXT, store TEXT, host TEXT, url TEXT, price REAL, device TEXT, t INTEGER, done INTEGER DEFAULT 0)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, pk TEXT, q TEXT, name TEXT, kind TEXT, store TEXT, host TEXT, url TEXT, price REAL, device TEXT, net TEXT, t INTEGER, done INTEGER DEFAULT 0, outcome TEXT)').run();
+  for (const c of ['net TEXT', 'outcome TEXT']) { try { await env.DB.prepare('ALTER TABLE user_reports ADD COLUMN ' + c).run(); } catch {} }
 }
 async function addFlag(env, request, origin) {
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
@@ -681,27 +682,43 @@ async function addFlag(env, request, origin) {
   if (mine && mine.n >= 20) return json({ error: 'too many reports' }, 429, origin);
   const same = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_reports WHERE device = ? AND pk = ? AND kind = ? AND t > ?').bind(device, pk, kind, now - 86400_000).first();
   if (same && same.n) return json({ ok: true, dup: true }, 200, origin);
-  await env.DB.prepare('INSERT INTO user_reports (pk, q, name, kind, store, host, url, price, device, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(pk, q, clean(b.n, 120), kind, clean(b.store, 60), host, url, Number(b.price) > 0 ? Number(b.price) : null, device, now).run();
-  let removed = false;
+  const ip = request.headers.get('cf-connecting-ip') || '', net = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.');
+  await env.DB.prepare('INSERT INTO user_reports (pk, q, name, kind, store, host, url, price, device, net, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(pk, q, clean(b.n, 120), kind, clean(b.store, 60), host, url, Number(b.price) > 0 ? Number(b.price) : null, device, net, now).run();
+  // A report is checked against the store's own page right away (free: one page read), instead of trusting the reporter.
+  // - The page still shows the product at that price: nothing changes, the report is marked "page re-read: still ₪X".
+  // - The page shows another price, or out of stock: the shared memory is corrected to what the page says now.
+  // - The page is gone or is another product: the offer is removed.
+  // - The store blocks reading: only then do reports count, and it takes 2 phones on 2 different networks within 14 days.
+  // At most 12 re-reads per store per hour, so reports can't be used to hammer a store's site.
+  let removed = false, outcome = '';
   if (host && /^(price|link|no_stock)$/.test(kind)) {
-    const n = await env.DB.prepare('SELECT COUNT(DISTINCT device) AS n FROM user_reports WHERE pk = ? AND host = ? AND kind IN (\'price\',\'link\',\'no_stock\') AND t > ?').bind(pk, host, now - 14 * 86400_000).first();
-    if (n && n.n >= 2) {
-      for (const k of ['live:' + pk, 'live:' + pk + ':style']) {
-        const row = await env.DB.prepare('SELECT v, t FROM memory WHERE k = ?').bind(k).first().catch(() => null);
-        if (!row) continue;
-        let v; try { v = JSON.parse(row.v); } catch { continue; }
-        const keep = o => !(o && (String(o.host || '').replace(/^www\./, '') === host || (o.url && o.url.includes(host))));
-        const before = (v.verified || []).length + (v.unverified || []).length;
-        v.verified = (v.verified || []).filter(keep); v.unverified = (v.unverified || []).filter(keep);
-        if ((v.verified.length + v.unverified.length) !== before) {
-          await env.DB.prepare('UPDATE memory SET v = ? WHERE k = ?').bind(JSON.stringify(v), k).run(); removed = true;
-        }
-      }
-      if (removed) await env.DB.prepare('UPDATE user_reports SET done = 1 WHERE pk = ? AND host = ?').bind(pk, host).run();
+    const keys = ['live:' + pk, 'live:' + pk + ':style'];
+    const rows = [];
+    for (const k of keys) { const row = await env.DB.prepare('SELECT v FROM memory WHERE k = ?').bind(k).first().catch(() => null); if (row) { try { rows.push([k, JSON.parse(row.v)]); } catch {} } }
+    const same = o => o && (String(o.host || '').replace(/^www\./, '') === host || (o.url && o.url.includes(host)));
+    const offer = rows.map(([, v]) => [...(v.verified || []), ...(v.unverified || [])].find(same)).find(Boolean);
+    const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_reports WHERE host = ? AND t > ? AND done > 0').bind(host, now - 3600_000).first().catch(() => null);
+    let page = null;
+    if (offer && offer.url && !(recent && recent.n >= 12)) page = await checkPage({ ...offer, status: undefined }, q, '', env).catch(() => null);
+    const save = async fn => { for (const [k, v] of rows) { const before = JSON.stringify(v); fn(v); if (JSON.stringify(v) !== before) await env.DB.prepare('UPDATE memory SET v = ? WHERE k = ?').bind(JSON.stringify(v), k).run(); } };
+    if (page && page.status === 'gone') {
+      await save(v => { v.verified = (v.verified || []).filter(o => !same(o)); v.unverified = (v.unverified || []).filter(o => !same(o)); }); removed = true; outcome = 'gone';
+    } else if (page && page.status === 'verified' && page.price > 0) {
+      const pageSame = samePro(q, '', page.page_name || '', page.page_name || '') && !latinMiss(q, page.page_name).brand;
+      if (!pageSame) { await save(v => { v.verified = (v.verified || []).filter(o => !same(o)); v.unverified = (v.unverified || []).filter(o => !same(o)); }); removed = true; outcome = 'other_product'; }
+      else if (Math.abs(page.price - Number(offer.price)) / Math.max(1, Number(offer.price)) > 0.02 || !!page.out !== !!offer.out) {
+        await save(v => { for (const o of (v.verified || [])) if (same(o)) { o.price = page.price; o.out = !!page.out; o.stock = page.stock || o.stock || ''; } }); outcome = 'updated:' + page.price + (page.out ? ':out' : '');
+      } else outcome = 'confirmed:' + page.price;
+    } else {
+      // The page can't be read: fall back to counting reports, from different phones on different networks.
+      const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) AS d, COUNT(DISTINCT net) AS nn FROM user_reports WHERE pk = ? AND host = ? AND kind IN ('price','link','no_stock') AND (outcome IS NULL OR outcome IN ('unreadable','busy')) AND t > ?").bind(pk, host, now - 14 * 86400_000).first();
+      if (n && n.d >= 2 && n.nn >= 2) { await save(v => { v.verified = (v.verified || []).filter(o => !same(o)); v.unverified = (v.unverified || []).filter(o => !same(o)); }); removed = true; outcome = 'reports'; }
+      else outcome = page ? 'unreadable' : (offer ? 'busy' : 'not_in_memory');
     }
+    await env.DB.prepare('UPDATE user_reports SET done = ?, outcome = ? WHERE id = (SELECT MAX(id) FROM user_reports WHERE device = ? AND pk = ?)').bind(removed ? 1 : (outcome.startsWith('confirmed') || outcome.startsWith('updated') ? 2 : 0), outcome, device, pk).run();
   }
-  return json({ ok: true, removed }, 200, origin);
+  return json({ ok: true, removed, outcome }, 200, origin);
 }
 
 async function listReports(env, request, origin) {
@@ -2058,7 +2075,7 @@ async function chipiAdmin(env, request, origin) {
     note,
     budget: { day_cap_usd: usd(c.day), month_cap_usd: usd(c.month), grow_usd: usd(grow), base_month_usd: usd(c.month - grow) },
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
-    flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
+    flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
