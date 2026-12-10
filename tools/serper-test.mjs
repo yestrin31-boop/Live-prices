@@ -1,13 +1,13 @@
 // One-off quality test of Serper (Google Shopping results) on Chipi's two fixed product samples.
 // Runs only by hand from GitHub Actions (workflow "Serper test"), with the owner's key in the secret SERPER_KEY.
 // Uses the free trial credits only: 2 lists = 210 products, 1 query each (Serper gives 2,500 free queries once).
-// Scoring uses the same matching rules as the live engine (samePro / accessoryOnly from worker.js),
+// Scoring uses exactly the live engine's rule (storeMatch from worker.js) and keeps Israeli stores only,
 // so the numbers are comparable with the engine's own tests (12% exact, 8% in 2+ stores on 210 products).
 import fs from 'fs';
 const KEY = process.env.SERPER_KEY;
 if (!KEY) { console.log('No SERPER_KEY secret: nothing was run and nothing was charged.'); process.exit(0); }
 const src = fs.readFileSync(new URL('../worker/worker.js', import.meta.url), 'utf8');
-const w = await import('data:text/javascript,' + encodeURIComponent(src + '\nexport { samePro, accessoryOnly };'));
+const w = await import('data:text/javascript,' + encodeURIComponent(src + '\nexport { storeMatch, SERPER_FOREIGN };'));
 const MAX = Number(process.env.MAX_QUERIES || 220);   // hard stop, well under the free 2,500
 const lists = { fixed150: 'lists/fixed150.json', holdout60: 'lists/holdout60.json' };
 const ils = (s) => { const m = String(s || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m && /₪|ILS|ש"ח|NIS/.test(String(s)) ? Number(m[1]) : 0; };
@@ -25,14 +25,14 @@ for (const [name, file] of Object.entries(lists)) {
     } catch (e) { err = String(e.message || e); }
     const ms = Date.now() - t0;
     const rows = ((j && j.shopping) || []).map(s => ({ title: s.title, price: ils(s.price), store: s.source || host(s.link), link: s.link }));
-    const israeli = rows.filter(x => x.price > 0);
-    const m = israeli.map(x => ({ ...x, m: w.accessoryOnly(q, x.title) ? 'false' : String(w.samePro(q, '', x.title, x.title)) }));
+    const israeli = rows.filter(x => x.price > 0 && !w.SERPER_FOREIGN.test(x.store) && !w.SERPER_FOREIGN.test(String(x.link)));
+    const m = israeli.map(x => { const r = w.storeMatch(q, '', x.title); return { ...x, m: r ? (r.exact ? 'exact' : 'similar') : 'false' }; });
     const exact = m.filter(x => x.m === 'exact');
     // Price sanity: an exact offer under half or over double the product's median is counted as doubtful.
     const ps = exact.map(x => x.price).sort((a, b) => a - b), med = ps.length ? ps[Math.floor(ps.length / 2)] : 0;
     const sane = exact.filter(x => x.price >= med / 2 && x.price <= med * 2);
     const stores = new Set(sane.map(x => x.store.toLowerCase()));
-    out.push({ list: name, cat, q, ms, err, all: rows.length, ils: israeli.length, exact: exact.length, doubtful: exact.length - sane.length, stores: stores.size, min: ps[0] || 0, med, sample: sane.slice(0, 4).map(x => [x.store, x.price, x.title]) });
+    out.push({ list: name, cat, q, ms, err, all: rows.length, ils: israeli.length, exact: exact.length, doubtful: exact.length - sane.length, stores: stores.size, min: ps[0] || 0, med, sample: sane.slice(0, 4).map(x => [x.store, x.price, x.title]), rows: m.map(x => [x.store, x.price, x.m, x.title]) });
     await new Promise(r => setTimeout(r, 300));
   }
 }

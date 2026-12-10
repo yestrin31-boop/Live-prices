@@ -2210,6 +2210,7 @@ async function chipiAdmin(env, request, origin) {
     fuel: await (async () => { try { const f = await fuel95(env); const c = await env.DB.prepare("SELECT v FROM flags WHERE k = 'fuel95_check'").first(); return { ...f, last_check: c ? c.v : null }; } catch { return null; } })(),
     deals: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT d.id, d.title, d.terms, d.before, d.after, d.url, d.state, d.checked, d.ends, s.name AS store, (SELECT COUNT(*) FROM deal_reports r WHERE r.id = d.id) AS reports FROM store_deals d JOIN stores s ON s.id = d.sid WHERE d.ends > ? AND (d.state != 'ok' OR d.id IN (SELECT id FROM deal_reports)) ORDER BY d.t DESC LIMIT 40").bind(Date.now()).all()).results || []); } catch { return []; } })(),
     stores: await (async () => { try { await portalTables(env); return ((await env.DB.prepare("SELECT id, slug, name, host, email, cat, verified, status, kind, items, report, created, updated FROM stores ORDER BY (status = 'pending') DESC, created DESC LIMIT 60").all()).results || []).map(r => ({ ...r, report: r.report ? JSON.parse(r.report) : null })); } catch { return []; } })(),
+    serper: await (async () => { let stop = null; try { const r = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); stop = r ? r.v : null; } catch {} return { key: !!env.SERPER_KEY, today: await usageN(env, today(), 'serper'), month: await usageN(env, thisMonth(), 'serper'), day_cap: Number(env.SERPER_DAY) || SERPER_DAY, month_cap: Number(env.SERPER_MONTH) || SERPER_MONTH, stopped: stop }; })(),
     fx: await (async () => { await growMicro(env); return { usd_ils: FX_USD || null, owner_cap_usd: Math.round(ownerCapUsd() * 100) / 100, worst_case_ils: Math.round(ownerCapUsd() * (FX_USD || 4.5) * 1.18 * 1.03) }; })(),
     flags: await (async () => { try { await flagTable(env); return ((await env.DB.prepare('SELECT q, kind, store, host, url, price, t, done, outcome FROM user_reports ORDER BY t DESC LIMIT 60').all()).results || []); } catch { return []; } })(),
     demand_missing: await (async () => { try { await qTables(env); return ((await env.DB.prepare('SELECT q, n, miss FROM demand WHERE miss > 0 ORDER BY miss DESC, n DESC LIMIT 30').all()).results || []); } catch { return []; } })(),
@@ -2266,6 +2267,60 @@ async function directStores() {
   return DIRECT_STORES;
 }
 const unHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;/g, "'").replace(/&quot;/g, '"').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
+// Google Shopping results through Serper (serper.dev), only when the owner put the key in the SERPER_KEY secret.
+// Prepaid credits only: there is no card on the account, so it can never charge. Limits on top: SERPER_DAY searches a day
+// and SERPER_MONTH a month (atomic counters), one search per product per 24 hours (memory), and a full stop as soon as
+// Serper refuses (credits used up or key wrong). Only Israeli stores with a shekel price, and the same match rule as the stores.
+const SERPER_DAY = 70, SERPER_MONTH = 1500;
+const SERPER_FOREIGN = /ebay|desertcart|microless|stockx|wafuu|batterymall|amazon|aliexpress|walmart|fonezone|kinetic|temu|etsy|ubuy|joom|shein|farfetch|ssense|\.ae\b|\.sa\b/i;
+async function serperSearch(env, q, he) {
+  if (!env.SERPER_KEY || !env.DB || await isOff(env, 'serper')) return [];
+  const key = 'sp:' + unHtml(q).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 120);
+  let rows = await memGet(env, key, 24 * 3600_000).catch(() => null);
+  if (!rows) {
+    try { const st = await env.DB.prepare("SELECT v FROM flags WHERE k = 'serper_stop'").first(); if (st) return []; } catch {}
+    await ensureUsage(env.DB);
+    const take = async (k, cap) => { await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, 'serper').run(); return env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= ? RETURNING n').bind(k, 'serper', cap).first(); };
+    if (!(await take(today(), Number(env.SERPER_DAY) || SERPER_DAY))) return [];
+    if (!(await take(thisMonth(), Number(env.SERPER_MONTH) || SERPER_MONTH))) return [];
+    let r;
+    try { r = await fetch('https://google.serper.dev/shopping', { method: 'POST', headers: { 'X-API-KEY': env.SERPER_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ q: unHtml(q), gl: 'il', hl: 'iw', location: 'Israel' }), signal: AbortSignal.timeout(6000) }); } catch { return []; }
+    if (!r.ok) {
+      if ([400, 401, 402, 403].includes(r.status)) { try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('serper_stop', new Date().toISOString() + ' ' + r.status).run(); } catch {} }
+      return [];
+    }
+    const j = await r.json().catch(() => null);
+    rows = ((j && j.shopping) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.link || ''), p: String(x.price || '') }));
+    try { await memPut(env, key, rows); } catch {}
+  }
+  const out = [];
+  for (const x of rows) {
+    if (!/₪|ILS|ש"ח/.test(x.p) || SERPER_FOREIGN.test(x.s) || SERPER_FOREIGN.test(x.u)) continue;
+    const price = Number((x.p.replace(/,/g, '').match(/\d+(?:\.\d+)?/) || [])[0]);
+    if (!(price > 0) || !/^https:\/\//.test(x.u)) continue;
+    const mt = storeMatch(q, he, x.t); if (!mt) continue;
+    let host = ''; try { host = new URL(x.u).hostname.replace(/^www\./, ''); } catch {}
+    if (/(^|\.)google\./.test(host)) host = '';
+    out.push({ store: x.s, store_en: '', host, url: x.u, price: Math.round(price * 100) / 100, out: false, stock: '', how: 'google-shopping',
+      page_name: clean(x.t, 120), match: mt.exact ? 'exact' : 'similar', diff: mt.vd || (mt.exact ? '' : clean(x.t, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' });
+  }
+  // One offer per store: the exact one first, then the cheapest.
+  out.sort((a, b) => (a.match !== 'exact') - (b.match !== 'exact') || a.price - b.price);
+  const seen = new Set();
+  return out.filter(o => { const k = (o.host || o.store).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+}
+// One rule for "is this store's product the one searched for?", used by every source (store search, Google Shopping):
+// exact only when the words, numbers and model codes of the search are in the product's name and no variant differs.
+function storeMatch(q, he, name) {
+  const lvl = samePro(q, he, name, name); if (!lvl) return null;
+  const vd = variantDiff(q, he, name);
+  const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => (w.length > 1 || /^\d$/.test(w)) && !/^(של|עם|ל|the|and|for|with)$/.test(w));
+  const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
+  const numMiss = qw.some(w => /\d/.test(w) && !nw.has(w));
+  const lm = latinMiss(q, name); if (lm.brand) return null;
+  if (cover < 0.5) return null;
+  return { exact: lvl === 'exact' && !vd && !numMiss && !lm.any && cover >= 0.7, vd };
+}
 async function directSearch(env, q, he, max, only) {
   const stores = (await directStores()).filter(x => !only || x.host === only).slice(0, max || 10);
   const one = async (st) => {
@@ -2303,17 +2358,8 @@ async function directSearch(env, q, he, max, only) {
         const pr = x.prices || {}, mu = Number(pr.currency_minor_unit) || 0;
         const price = Number(pr.price) / Math.pow(10, mu);
         const name = unHtml(x.name);
-        const lvl = samePro(q, he, name, name);
-        if (!lvl || !(price > 0) || x.is_purchasable === false || (pr.currency_code && pr.currency_code !== 'ILS')) return null;
-        const vd = variantDiff(q, he, name);
-        // "Exact" only when most words of the search are in the store's name for the product.
-        const W = (t) => unHtml(t).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => (w.length > 1 || /^\d$/.test(w)) && !/^(של|עם|ל|the|and|for|with)$/.test(w));
-        const qw = [...new Set(W(q))], nw = new Set(W(name)), cover = qw.length ? qw.filter(w => nw.has(w)).length / qw.length : 0;
-        // A number or model code in the search (Slim 3, 128GB, 990) must be in the product's name, or it is another model.
-        const numMiss = qw.some(w => /\d/.test(w) && !nw.has(w));
-        const lm = latinMiss(q, name); if (lm.brand) return null;
-        const exact = lvl === 'exact' && !vd && !numMiss && !lm.any && cover >= 0.7;
-        if (cover < 0.5) return null; // too few words in common: not shown at all, not even as similar
+        if (!(price > 0) || x.is_purchasable === false || (pr.currency_code && pr.currency_code !== 'ILS')) return null;
+        const mt = storeMatch(q, he, name); if (!mt) return null; const { exact, vd } = mt;
         return { store: st.name, store_en: '', host: st.host, url: x.permalink, price: Math.round(price * 100) / 100, out: x.is_in_stock === false, stock: x.is_in_stock === false ? 'out' : 'in',
           how: 'store-api', page_name: clean(name, 120), match: exact ? 'exact' : 'similar', diff: vd || (exact ? '' : clean(name, 60)), ship: null, ship_how: '', days: '', imp: '', warranty: '' };
       }).filter(Boolean).map(o => { const Q = new Set(unHtml(q).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => w.length > 1)); o._s = String(o.page_name).toLowerCase().split(/[^0-9a-z\u0590-\u05ff.]+/).filter(w => Q.has(w)).length; return o; })
@@ -2324,8 +2370,11 @@ async function directSearch(env, q, he, max, only) {
   // and .rest has every store's answer, for when the live check runs anyway (its search takes longer).
   const late = () => new Promise(r => setTimeout(() => r([]), Number(env && env.DIRECT_MS) || DIRECT_MS));
   const runs = stores.map(one);
-  const out = (await Promise.all(runs.map(p => Promise.race([p, late()])))).flat();
-  out.rest = Promise.all(runs).then(a => a.flat()).catch(() => out);
+  if (!only) runs.push(serperSearch(env, q, he).catch(() => []));
+  // A store found by its own search and by Google Shopping: the store's own answer stays (it was read from the store).
+  const uniq = (l) => { const own = new Set(l.filter(x => x.how !== 'google-shopping').flatMap(x => [x.host, String(x.store).toLowerCase()]).filter(Boolean)); return l.filter(x => x.how !== 'google-shopping' || !(own.has(x.host) || own.has(String(x.store).toLowerCase()))); };
+  const out = uniq((await Promise.all(runs.map(p => Promise.race([p, late()])))).flat());
+  out.rest = Promise.all(runs).then(a => uniq(a.flat())).catch(() => out);
   return out;
 }
 const DIRECT_MS = 8000;

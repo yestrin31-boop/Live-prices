@@ -10,6 +10,13 @@ const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.g
 let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
 globalThis.fetch = async (url, init) => {
   url = String(url);
+  if (url.startsWith('https://google.serper.dev/')) { globalThis.SERPER_CALLS = (globalThis.SERPER_CALLS || 0) + 1; if (globalThis.SERPER_STATUS) return new Response('{"message":"Not enough credits"}', { status: globalThis.SERPER_STATUS });
+    return new Response(JSON.stringify({ shopping: [
+      { title: 'Logitech MX Master 3S Performance Wireless Mouse', source: 'KSP', link: 'https://ksp.co.il/web/item/1', price: '₪399.00' },
+      { title: 'עכבר Logitech MX Master 3S שחור', source: 'IVORY - אייבורי', link: 'https://www.ivory.co.il/item/2', price: '₪419.00' },
+      { title: 'Logitech MX Master 3S', source: 'eBay', link: 'https://www.ebay.com/itm/3', price: '₪310.00' },
+      { title: 'נרתיק לעכבר Logitech MX Master 3S', source: 'Bug', link: 'https://www.bug.co.il/4', price: '₪49.00' },
+      { title: 'Logitech MX Master 3', source: 'Old Shop', link: 'https://oldshop.co.il/5', price: '₪250.00' } ] })); }
   if (url.includes('/v1/organizations/cost_report')) return new Response(JSON.stringify({ data: [{ results: [{ amount: String(globalThis.BILL_CENTS || 0), currency: 'USD' }] }], has_more: false }));
   if (url.startsWith('https://api.anthropic.com')) {
     AI.calls++; await new Promise(r => setTimeout(r, AI.delay));
@@ -311,6 +318,22 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   globalThis.WOO = false;
   const counted = DB.sq.prepare("SELECT COUNT(*) c FROM usage WHERE who LIKE 'livedev:%'").get().c;
   ok('quick answer: store prices, no AI, no check counted, capped per address', r[0] === 200 && r[1].quick && r[1].verified.length > 0 && AI.calls === 0 && counted === 0 && last[1].verified.length === 0, `found ${r[1] && r[1].verified.length}, AI ${AI.calls}, counted ${counted}, 82nd ${last[1] && last[1].verified.length}`); }
+// 26. Google Shopping through Serper: only with the owner's key, Israeli stores only, same match rule, capped a day, one search per product a day, stops when refused
+{ reset(); const DB = mk(); const call0 = mkCall({ DB, ANTHROPIC_API_KEY: 'x' }); globalThis.SERPER_CALLS = 0;
+  const r0 = await call0('/live', { device: dev(42000), q: 'Logitech MX Master 3S', quick: true }, '34.0.0.1');
+  const noKey = globalThis.SERPER_CALLS === 0 && r0[1].verified.length === 0;
+  const env = { DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 'k', SERPER_DAY: '3' }; const call = mkCall(env);
+  const r = await call('/live', { device: dev(42001), q: 'Logitech MX Master 3S', quick: true }, '34.0.0.2');
+  const v = r[1].verified || [], exact = v.filter(x => x.match === 'exact').map(x => x.store);
+  const again = await call('/live', { device: dev(42002), q: 'Logitech MX Master 3S', quick: true }, '34.0.0.3'); const cached = globalThis.SERPER_CALLS === 1;
+  for (const q of ['a1 b2', 'c3 d4', 'e5 f6']) await call('/live', { device: dev(42003), q, quick: true }, '34.0.0.4');
+  const capped = globalThis.SERPER_CALLS === 3;
+  reset(); const DB2 = mk(); const call2 = mkCall({ DB: DB2, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 'k' }); globalThis.SERPER_STATUS = 400; globalThis.SERPER_CALLS = 0;
+  await call2('/live', { device: dev(42010), q: 'x1 y2', quick: true }, '34.0.0.5'); globalThis.SERPER_STATUS = 0;
+  await call2('/live', { device: dev(42011), q: 'x3 y4', quick: true }, '34.0.0.6'); const stopped = globalThis.SERPER_CALLS === 1;
+  ok('Google Shopping (Serper): off without key; Israeli stores only; accessory and other model left out; cached; daily cap; stops when refused',
+    noKey && exact.length === 2 && exact.includes('KSP') && !v.some(x => /ebay/i.test(x.store)) && !v.some(x => x.price === 49) && !v.some(x => x.match === 'exact' && x.price === 250) && cached && capped && stopped && AI.calls === 0,
+    `noKey ${noKey}, exact ${exact.join('/')}, all ${v.map(x => x.store + ':' + x.match).join(',')}, cached ${cached}, capped ${capped}, stopped ${stopped}`); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
   await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');
