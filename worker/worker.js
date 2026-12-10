@@ -341,8 +341,15 @@ async function isOff(env, feature) {
       FLAGS = Object.fromEntries((r.results || []).map(x => [x.k, x.v])); FLAGS_T = Date.now();
     } catch { FLAGS = FLAGS || {}; }
   }
-  return FLAGS['off:all'] === '1' || FLAGS['off:' + String(feature || '').toLowerCase()] === '1';
+  const k = String(feature || '').toLowerCase();
+  if (FLAGS['off:all'] === '1' || FLAGS['off:' + k] === '1') return true;
+  // Sources whose commercial-use permission is not yet documented and verified start switched OFF (owner's rule,
+  // 11.12.2026). The code stays; the owner switches one on in the admin page after the permission is on record.
+  if (DEFAULT_OFF.has(k) && FLAGS['on:' + k] !== '1' && !globalThis.CHIPI_SOURCES_ON) return true;
+  return false;
 }
+// Google Shopping results (Serper, Bright Data, SerpApi) and AI reading of store pages (live and abroad checks)
+const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
 async function seen(env, device) {
   if (!env.DB || !device) return;
@@ -2218,6 +2225,7 @@ async function chipiAdmin(env, request, origin) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
   if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
+    if (DEFAULT_OFF.has(b.feature)) await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('on:' + b.feature, b.off ? '0' : '1').run();
     FLAGS = null;
   }
   if (b.action === 'store' && /^(live|rejected|paused)$/.test(String(b.status || ''))) {
@@ -2267,7 +2275,9 @@ async function chipiAdmin(env, request, origin) {
   const monthUsd = usd(v(m, 'spend')), dayUsd = usd(v(d, 'spend'));
   const one = async (q, ...a) => { try { const r = await env.DB.prepare(q).bind(...a).first(); return r ? Object.values(r)[0] : 0; } catch { return 0; } };
   const feats = FEATURES.map(f => ({ feature: f, calls: v(m, 'fn:' + f), usd: usd(v(m, 'fc:' + f)), today_usd: usd(v(d, 'fc:' + f)), errors: v(m, 'err:' + f), refused_today: v(d, 'deny:' + f), held_usd: usd(v(m, 'held:' + f)), over_usd: usd(v(m, 'over:' + f)), sub_fallback: v(m, 'subfall:' + f) }));
-  const flagRows = ((await env.DB.prepare('SELECT k, v FROM flags').all()).results || []).filter(x => x.v === '1').map(x => x.k.replace('off:', ''));
+  const allFlags = ((await env.DB.prepare('SELECT k, v FROM flags').all()).results || []);
+  const flagRows = [...new Set([...allFlags.filter(x => x.v === '1' && x.k.startsWith('off:')).map(x => x.k.slice(4)),
+    ...[...DEFAULT_OFF].filter(f => !allFlags.some(x => x.k === 'on:' + f && x.v === '1'))])];
   return json({
     now: now.toISOString(),
     note,
@@ -3517,7 +3527,13 @@ async function termsWatch(env, force) {
     else o[id] = { ...prev, h, checked: Date.now(), ok: true, first: prev.first || Date.now() };
   }
   await memPut(env, 'legal:terms', o);
-  if (changed.length) await notifyOwner(env, 'צ׳יפי: התנאים השתנו אצל ' + changed.join(', ') + '. כדאי לקרוא את השינוי לפני שממשיכים. כלום לא שונה אוטומטית.').catch(() => {});
+  // a source whose terms changed is switched off until the owner reads the change and switches it on again
+  const TERMS_SRC = { serper: ['src_serper'], brightdata: ['src_brightdata'], serpapi: ['src_serpapi'], admitad: ['src_admitad', 'src_feeds'] }, offNow = [];
+  for (const [id, x] of Object.entries(o)) if (x && x.changed && Date.now() - x.changed < 3600_000 && TERMS_SRC[id]) for (const f of TERMS_SRC[id]) {
+    await env.DB.prepare("INSERT INTO flags (k, v) VALUES (?, '1') ON CONFLICT(k) DO UPDATE SET v = '1'").bind('off:' + f).run();
+    await env.DB.prepare("INSERT INTO flags (k, v) VALUES (?, '0') ON CONFLICT(k) DO UPDATE SET v = '0'").bind('on:' + f).run(); offNow.push(f); }
+  if (offNow.length) FLAGS = null;
+  if (changed.length) await notifyOwner(env, 'צ׳יפי: התנאים השתנו אצל ' + changed.join(', ') + '. ' + (offNow.length ? 'המקור כובה אוטומטית עד שתקרא את השינוי ותדליק אותו שוב בדף הניהול.' : 'כדאי לקרוא את השינוי לפני שממשיכים.')).catch(() => {});
 }
 async function noncircCheck(env, hosts) {
   const out = { joined: [], listed: [] };

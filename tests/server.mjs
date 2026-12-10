@@ -60,6 +60,7 @@ globalThis.fetch = async (url, init) => {
   PAGES++;
   return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
 };
+globalThis.CHIPI_SOURCES_ON = true;   // tests exercise the switched-off sources too; one test below checks the default
 const w = (await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs')).default;
 const O = 'https://yestrin31-boop.github.io';
 const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
@@ -468,5 +469,13 @@ const stored = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM memo
   ok('My car: official registry answer, cached (one source call for the same plate), unknown plate, bad input refused, 20 a day per phone, plate not stored',
     a[0] === 200 && a[1].found && a[1].model === 'COROLLA' && a[1].tyre_front === '205/55R16' && a[1].licence_until === '2027-03-01' && b[1].found && none[1].found === false && bad[0] === 400 && last[0] === 429 && !/1234567/.test(stored) && globalThis.CAR_GETS === 22,
     `a ${JSON.stringify(a[1])} last ${last[0]} gets ${globalThis.CAR_GETS}`); }
+// 37. Owner's rule: sources without documented permission start off; the owner switches one on; a terms change switches it off again
+{ reset(); globalThis.CHIPI_SOURCES_ON = false; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, SERPER_KEY: 's', ANTHROPIC_API_KEY: 'x', TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  globalThis.SERPER_CALLS = 0; await call('/live', { device: dev(55001), q: 'Logitech MX Master 3S', quick: true }, '44.0.0.1'); const offCalls = globalThis.SERPER_CALLS;
+  const rep = await call('/admin', {}, '44.0.0.2', H);
+  await call('/admin', { action: 'flag', feature: 'src_serper', off: false }, '44.0.0.2', H); await call('/admin', { action: 'flag', feature: 'live', off: false }, '44.0.0.2', H);
+  globalThis.SERPER_CALLS = 0; await call('/live', { device: dev(55002), q: 'Logitech MX Master 3S ON', quick: true }, '44.0.0.3'); const onCalls = globalThis.SERPER_CALLS;
+  globalThis.CHIPI_SOURCES_ON = true;
+  ok('Sources without documented permission start off; owner switches on in the admin page', offCalls === 0 && onCalls >= 1 && (rep[1].off || []).includes('src_serper') && (rep[1].off || []).includes('live'), `off ${offCalls} on ${onCalls} list ${JSON.stringify(rep[1].off)}`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
