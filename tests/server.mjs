@@ -441,7 +441,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   globalThis.ADM_FEED = false;
   ok('Feed watcher: approval announced, feed sampled once, owner switches it on, feed link kept secret',
     TG.some(t => /אושרת/.test(t)) && TG.some(t => /פיד/.test(t) && /תקין/.test(t)) && pr.ok === true && pr.sample === 25 && pr.own_shop_pct === 100 && pr.barcode_pct === 48 && pr.in_stock_pct === 80
-    && /אושר לשילוב/.test(off[1].note || '') && fr.use_ok === 1 && !/feeds\.example|SECRET/.test(body + JSON.stringify(rep[1].feeds)) && globalThis.FEED_GETS === 1,
+    && /אושר לשילוב/.test(off[1].note || '') && fr.use_ok === 1 && (await DB.prepare("SELECT status, kind, host FROM stores WHERE id = 'adm-1'").first()).status === 'live' && !/feeds\.example|SECRET/.test(body + JSON.stringify(rep[1].feeds)) && globalThis.FEED_GETS === 1,
     `tg ${JSON.stringify(TG)} probe ${f.probe} note ${off[1].note} gets ${globalThis.FEED_GETS} body ${body.slice(0, 200)}`); }
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   await DB.prepare('CREATE TABLE IF NOT EXISTS adm_feeds (prog INTEGER NOT NULL, name TEXT NOT NULL, xml TEXT, csv TEXT, upd TEXT, probe_upd TEXT, probe_t INTEGER, probe TEXT, use_ok INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, PRIMARY KEY (prog, name))').run();

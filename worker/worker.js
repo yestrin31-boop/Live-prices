@@ -2707,7 +2707,10 @@ async function limitedText(url, maxBytes, ms) {
 const normName = (t) => String(t || '').toLowerCase().replace(/[םןץףך]/g, c => FINALS[c]).replace(/["״'׳]/g, '').replace(/[^0-9a-z֐-׿Ѐ-ӿ؀-ۿ]+/g, ' ').trim();
 // One product row from any source, checked and cleaned. Returns [row] or [null, reason].
 function portalRow(r, host) {
-  const name = clean(r.name || r.title, 160), price = toNum(r.price || r.sale_price), url = String(r.url || r.link || '').trim();
+  const name = clean(r.name || r.title, 160), price = toNum(r.price || r.sale_price);
+  let url = String(r.url || r.link || '').trim().replace(/&amp;/g, '&');
+  // an affiliate feed's link wraps the shop's page (ulp=...): keep the shop's own page; the partner link is added on the way out
+  try { const u = new URL(url), ulp = u.searchParams.get('ulp'); if (ulp && !sameSite(url, host) && sameSite(ulp, host)) url = ulp; } catch {}
   if (!name) return [null, 'no name'];
   if (!(price > 0 && price < 500000)) return [null, 'bad price'];
   if (!sameSite(url, host)) return [null, 'link not on your site'];
@@ -2919,7 +2922,7 @@ async function chipiStore(env, request, origin) {
       else if (b.action === 'connect' && b.via === 'feed') {
         const f = String(b.feed || ''); if (!publicSite(f) || !/^https:\/\//i.test(f)) return json({ error: 'feed', why: 'a public https address' }, 400, origin);
         const r = await limitedText(f, PORTAL_MAX_BYTES, 15000);
-        rows = /<(item|product|entry)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); kind = 'feed'; feed = f;
+        rows = /<(item|product|entry|offer)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); kind = 'feed'; feed = f;
       } else if (b.action === 'connect' && (b.via === 'woo' || b.via === 'shopify')) { rows = await platformRows(b.via, s.site); kind = b.via; }
       else return json({ error: 'what' }, 400, origin);
     } catch (e) { return json({ error: 'read', why: String(e && e.message || e).slice(0, 60) }, 400, origin); }
@@ -2934,7 +2937,7 @@ async function portalSync(env) {
   const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5).first();
   if (!s) return;
   let rows = [];
-  try { if (s.kind === 'feed') { const r = await limitedText(s.feed, PORTAL_MAX_BYTES, 15000); rows = /<(item|product|entry)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); } else rows = await platformRows(s.kind, s.site); } catch { rows = []; }
+  try { if (s.kind === 'feed') { const r = await limitedText(s.feed, PORTAL_MAX_BYTES, 15000); rows = /<(item|product|entry|offer)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); } else rows = await platformRows(s.kind, s.site); } catch { rows = []; }
   if (rows.length) await saveItems(env, s, rows, s.kind, s.feed);
   else await env.DB.prepare('UPDATE stores SET updated = ? WHERE id = ?').bind(Date.now(), s.id).run();
 }
@@ -3212,8 +3215,9 @@ function feedSample(text, host) {
   }
   const n = Math.min(offers.length, 300), pct = v => n ? Math.round(v / n * 100) : 0;
   const out = { sample: n, price_pct: pct(price), link_pct: pct(link), own_shop_pct: pct(own), barcode_pct: pct(bar), in_stock_pct: pct(avail), currencies: Object.keys(cur).slice(0, 4) };
-  out.ok = n >= 10 && out.price_pct >= 90 && out.link_pct >= 90 && out.own_shop_pct >= 80;
-  out.why = out.ok ? '' : n < 10 ? 'פחות מ־10 מוצרים בדגימה' : out.price_pct < 90 ? 'חסרים מחירים' : out.link_pct < 90 ? 'חסרים קישורים' : 'הקישורים לא מובילים לאתר של החנות';
+  const ils = !out.currencies.length || out.currencies.every(c => /^(ILS|NIS)$/i.test(c));
+  out.ok = n >= 10 && out.price_pct >= 90 && out.link_pct >= 90 && out.own_shop_pct >= 80 && ils;
+  out.why = out.ok ? '' : n < 10 ? 'פחות מ־10 מוצרים בדגימה' : !ils ? 'המחירים לא בשקלים (' + out.currencies.join(', ') + '). צריך לייצא את הפיד בשקלים' : out.price_pct < 90 ? 'חסרים מחירים' : out.link_pct < 90 ? 'חסרים קישורים' : 'הקישורים לא מובילים לאתר של החנות';
   return out;
 }
 async function admFeedProbe(env, max) {
@@ -3342,7 +3346,16 @@ async function partnerAdmin(env, b) {
     if (!f) return 'פיד לא נמצא';
     let ok = false; try { ok = !!JSON.parse(f.probe || 'null').ok; } catch {}
     if (on && !ok) return 'לא הופעל: הפיד לא עבר את הבדיקה';
-    await env.DB.prepare('UPDATE adm_feeds SET use_ok = ? WHERE prog = ? AND name = ?').bind(on, prog, name).run(); return on ? 'אושר לשילוב' : 'כובה';
+    await env.DB.prepare('UPDATE adm_feeds SET use_ok = ? WHERE prog = ? AND name = ?').bind(on, prog, name).run();
+    // an approved feed is read like a store's own catalogue: same checks (name, price, link to the shop's site, a sample
+    // of prices compared with the live page) and the same daily refresh; switching it off removes its products at once
+    await portalTables(env);
+    const p = await env.DB.prepare('SELECT name, host FROM adm_programs WHERE id = ?').bind(prog).first().catch(() => null);
+    const sid = 'adm-' + prog, fx = await env.DB.prepare('SELECT xml FROM adm_feeds WHERE prog = ? AND name = ?').bind(prog, name).first();
+    if (on && p && p.host) await env.DB.prepare("INSERT INTO stores (id, slug, name, host, site, email, token, keyhash, verified, status, kind, feed, created) VALUES (?, ?, ?, ?, ?, '', ?, '', 1, 'live', 'feed', ?, ?) ON CONFLICT(id) DO UPDATE SET status = 'live', kind = 'feed', feed = excluded.feed, updated = NULL")
+      .bind(sid, sid, clean(p.name, 80) || p.host, p.host, 'https://' + p.host + '/', crypto.randomUUID(), fx.xml, Date.now()).run();
+    if (!on) { await env.DB.prepare("UPDATE stores SET status = 'paused' WHERE id = ?").bind(sid).run(); await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(sid).run(); }
+    return on ? 'אושר לשילוב. המוצרים ייקלטו בסבב הבא (עד כמה שעות), אחרי בדיקת מחירים מול האתר' : 'כובה, המוצרים הוסרו מהחיפוש';
   }
   if (b.action === 'notice_set') {
     const id = Math.round(Number(b.id) || 0), st = /^(new|waiting|handled|rejected)$/.test(String(b.status)) ? b.status : '';
