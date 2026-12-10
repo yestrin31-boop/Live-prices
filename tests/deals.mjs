@@ -89,11 +89,22 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const fair = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עסקית', terms: 'תנאים מלאים כאן', before: 69, after: 49, city: 'תל אביב', ends: in2 }, '31.0.0.1');
   CACHE.clear(); const pub = await call('/deals', {}, '31.0.0.9');
   ok('deals: an over-60% discount waits for a check; a normal one is shown', big[1].state === 'review' && pub[1].deals.length === 1 && pub[1].deals[0].id === fair[1].id);
+  // phones seen for the first time 5 days ago; one brand new phone
+  DB.sq.exec('CREATE TABLE IF NOT EXISTS devices (device TEXT PRIMARY KEY, first TEXT NOT NULL)');
+  for (const i of [1, 2, 3, 4, 5]) DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').run(dev(i), new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10));
   const r1 = await call('/deal_flag', { d: fair[1].id, device: dev(1), why: 'not_honored' }, '40.1.1.1');
   const r1b = await call('/deal_flag', { d: fair[1].id, device: dev(2), why: 'not_honored' }, '40.1.1.2');
+  const rNew = await call('/deal_flag', { d: fair[1].id, device: dev(99), why: 'price' }, '42.2.2.2');
   const r2 = await call('/deal_flag', { d: fair[1].id, device: dev(3), why: 'price' }, '41.2.2.2');
+  ok('deals: same network, or a brand-new phone ID, does not count; 2 networks are not enough', r1b[1].hidden === false && rNew[1].hidden === false && r2[1].hidden === false, JSON.stringify([r1b[1], rNew[1], r2[1]]));
+  const spam = []; for (let i = 0; i < 4; i++) spam.push((await call('/deal_flag', { d: 'x' + i, device: dev(4), why: 'price' }, '44.4.4.4'))[0]);
+  ok('deals: one network can report at most 3 deals a day', spam[3] === 429, spam.join(','));
+  const r3 = await call('/deal_flag', { d: fair[1].id, device: dev(5), why: 'price' }, '43.3.3.3');
   CACHE.clear(); const pub2 = await call('/deals', {}, '31.0.0.9');
-  ok('deals: one network is not enough; 2 phones on 2 networks hide the deal', r1b[1].hidden === false && r2[1].hidden === true && pub2[1].deals.length === 0, JSON.stringify([r1[1], r1b[1], r2[1]]));
+  ok('deals: 3 phones in use for 2+ days on 3 networks put the deal aside', r3[1].hidden === true && pub2[1].deals.length === 0, JSON.stringify(r3[1]));
+  const cf = await call('/store', { action: 'deal_confirm', id, key, deal: fair[1].id }, '31.0.0.1');
+  CACHE.clear(); const pub3 = await call('/deals', {}, '31.0.0.9');
+  ok('deals: the business can confirm the deal is valid and it shows again', cf[1].ok && pub3[1].deals.length === 1, JSON.stringify(cf[1]));
   const third = await call('/store', { action: 'deal_add', id, key, kind: 'food', title: 'עוד', terms: 'תנאים מלאים כאן', city: 'תל אביב', ends: in2 }, '31.0.0.1');
   ok('deals: (one hidden deal is not yet enough to put the business under review)', third[1].state === 'ok');
 }

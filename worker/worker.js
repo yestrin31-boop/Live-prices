@@ -2647,6 +2647,17 @@ async function chipiStore(env, request, origin) {
     if (!after || after.used !== stamp) return json({ ok: false, result: 'used' }, 200, origin);
     return json({ ok: true, result: 'redeemed', title: c.title }, 200, origin);
   }
+  // The business says a deal that shoppers reported is valid: shown again, reports cleared; twice in 30 days at most.
+  if (b.action === 'deal_confirm') {
+    const did = clean(b.deal, 20);
+    if ((await usageN(env, thisMonth(), 'dcf:' + s.id)) >= 2) return json({ error: 'admin', why: 'confirmed twice this month; the admin will check' }, 429, origin);
+    const r = await env.DB.prepare("UPDATE store_deals SET state = 'ok', checked = 'confirmed' WHERE id = ? AND sid = ? AND state = 'hidden' RETURNING id").bind(did, s.id).first();
+    if (!r) return json({ error: 'not hidden' }, 400, origin);
+    await bump(env, thisMonth(), 'dcf:' + s.id, 1);
+    await env.DB.prepare('DELETE FROM deal_reports WHERE id = ?').bind(did).run();
+    try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
+    return json({ ok: true }, 200, origin);
+  }
   if (b.action === 'deal_end') {
     await env.DB.prepare('UPDATE store_deals SET ends = ? WHERE id = ? AND sid = ?').bind(Date.now(), clean(b.deal, 20), s.id).run();
     return json({ ok: true }, 200, origin);
@@ -2746,6 +2757,13 @@ async function dealPageCheck(env, url, price) {
   } catch { return null; }
 }
 // A user says the deal was not honored / is misleading. 2 phones on 2 networks hide it until the business or Chipi checks.
+// A shopper reports a deal (not honoured, wrong price, expired). Hard to abuse by a competitor:
+// - only phones that have used Chipi for at least 2 days count (a new random phone ID counts for nothing);
+// - 3 such phones on 3 different networks, within 14 days, are needed;
+// - one network can report at most 3 deals a day, one phone 20;
+// - the deal is then put aside for checking (not deleted). The business sees it in its portal and can confirm the deal
+//   is valid, which shows it again; it can do that twice in 30 days, after that only the admin decides.
+const FLAG_NEED = 3, FLAG_AGE_DAYS = 2;
 async function dealFlag(env, request, origin) {
   let b; try { b = await request.json(); } catch { return json({ error: 'bad' }, 400, origin); }
   const id = clean(b.d, 20), device = clean(b.device, 64), why = clean(b.why, 20);
@@ -2753,12 +2771,15 @@ async function dealFlag(env, request, origin) {
   await portalTables(env);
   const ip = request.headers.get('cf-connecting-ip') || '', net = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.');
   await ensureUsage(env.DB);
-  if ((await usageN(env, today(), 'dfl:' + device)) >= 20) return json({ error: 'too many' }, 429, origin);
-  await bump(env, today(), 'dfl:' + device, 1);
-  await env.DB.prepare('INSERT OR IGNORE INTO deal_reports (id, device, net, why, t) VALUES (?, ?, ?, ?, ?)').bind(id, device, net, why, Date.now()).run();
-  const n = await env.DB.prepare('SELECT COUNT(DISTINCT device) d, COUNT(DISTINCT net) nn FROM deal_reports WHERE id = ?').bind(id).first();
+  if ((await usageN(env, today(), 'dfl:' + device)) >= 20 || (await usageN(env, today(), 'dfn:' + net)) >= 3) return json({ error: 'too many' }, 429, origin);
+  await bump(env, today(), 'dfl:' + device, 1); await bump(env, today(), 'dfn:' + net, 1);
+  let first = null; try { first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(device).first(); } catch {}
+  if (!first) await seen(env, device);   // first contact starts the 2-day clock
+  const aged = first && (Date.now() - Date.parse(first.first + 'T00:00:00Z')) >= FLAG_AGE_DAYS * 86400_000;
+  await env.DB.prepare('INSERT OR IGNORE INTO deal_reports (id, device, net, why, t) VALUES (?, ?, ?, ?, ?)').bind(id, device, aged ? net : 'new:' + net, why, Date.now()).run();
+  const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) d, COUNT(DISTINCT net) nn FROM deal_reports WHERE id = ? AND t > ? AND net NOT LIKE 'new:%'").bind(id, Date.now() - 14 * 86400_000).first();
   let hidden = false;
-  if (n && n.d >= 2 && n.nn >= 2) { await env.DB.prepare("UPDATE store_deals SET state = 'hidden' WHERE id = ? AND state = 'ok'").bind(id).run(); hidden = true; try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {} }
+  if (n && n.d >= FLAG_NEED && n.nn >= FLAG_NEED) { await env.DB.prepare("UPDATE store_deals SET state = 'hidden' WHERE id = ? AND state = 'ok'").bind(id).run(); hidden = true; try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {} }
   return json({ ok: true, hidden }, 200, origin);
 }
 
