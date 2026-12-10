@@ -355,15 +355,22 @@ async function cleanup(env) {
 // "אוזניות Sony WH-1000XM5" / "Sony WH-1000XM5") lands on the same answer, so it is checked (and paid for) once.
 // Brand names in Hebrew become English, sizes are joined to their number, and when the search has a model code
 // the Hebrew category words are dropped (the code already says what it is).
+const HE_COLOR = { 'שחור': 'black', 'שחורה': 'black', 'לבן': 'white', 'לבנה': 'white', 'כחול': 'blue', 'כחולה': 'blue', 'אדום': 'red', 'אדומה': 'red', 'ירוק': 'green', 'ירוקה': 'green', 'ורוד': 'pink', 'ורודה': 'pink', 'סגול': 'purple', 'זהב': 'gold', 'כסף': 'silver', 'כסוף': 'silver', 'אפור': 'gray', 'צהוב': 'yellow', 'כתום': 'orange', 'בז': 'beige', 'חום': 'brown', 'טיטניום': 'titanium' };
 function liveKey(q) {
   let t = ' ' + String(q || '').toLowerCase() + ' ';
+  t = t.replace(/([a-z0-9])\+/g, '$1 plus ').replace(/[\u0590-\u05ff]+/g, w => HE_COLOR[w] ? ' ' + HE_COLOR[w] + ' ' : w);
   t = t.replace(/(\d+)\s*(גיגה|ג['׳]יגה|גיגבייט|gb)/g, '$1gb').replace(/(\d+)\s*(טרה|tb)/g, '$1tb').replace(/(\d+)\s*(אינץ['׳]?|inch|")/g, '$1inch');
   t = t.split(/(\s+)/).map(w => { const k = w.replace(/^[^\u0590-\u05ffa-z0-9]+|[^\u0590-\u05ffa-z0-9'׳]+$/g, ''); for (const [en, hes] of Object.entries(LAT_HE)) if (hes.includes(k)) return en; return w; }).join('');
   if (/\biphone\b|\bairpods\b|\bipad\b|\bmacbook\b/.test(t)) t = t.replace(/\bapple\b/g, ' ');
   if (/\bgalaxy\b/.test(t)) t = t.replace(/\bsamsung\b/g, ' ');
   const hasCode = /\b(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d)[a-z0-9-]{2,}\b/.test(t.replace(/\d+(gb|tb|inch|ml)\b/g, ''));
   if (hasCode) t = t.replace(/[\u0590-\u05ff'"׳״]+/g, ' ');
-  return prodKey(t);
+  t = t.replace(/(\d+(?:[.,]\d+)?)\s*(ליטר|ל['׳]|liter|litre|l)(?![a-z\u0590-\u05ff])/g, (m, n) => n.replace(/[.,]/, 'p') + 'l').replace(/(\d+(?:[.,]\d+)?)\s*(מ["״]ל|מל|ml)(?![a-z\u0590-\u05ff])/g, (m, n) => n.replace(/[.,]/, 'p') + 'ml')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(ק["״]ג|קג|kg)(?![a-z\u0590-\u05ff])/g, (m, n) => n.replace(/[.,]/, 'p') + 'kg').replace(/(\d+(?:[.,]\d+)?)\s*(גרם|גר['׳]?|g)(?![a-z\u0590-\u05ff])/g, (m, n) => n.replace(/[.,]/, 'p') + 'g')
+    .replace(/(\d+)\s*(יח['׳]?|יחידות|pcs|pack)(?![a-z\u0590-\u05ff])/g, '$1pcs').replace(/(\d)[.,](\d)/g, '$1p$2');
+  // own split: unlike prodKey, single digits stay ("iPhone 6" is not "iPhone 7")
+  const w = t.split(/[^0-9a-z\u0590-\u05ff]+/).filter(x => x && !/^(the|and|for|with|new|של|עם|חדש)$/.test(x) && (x.length > 1 || /\d/.test(x)));
+  return [...new Set(w)].sort().join(' ').slice(0, 200);
 }
 function prodKey(q) {
   const t = String(q || '').toLowerCase().replace(/(\d)\s+(gb|tb|ml|l|g|kg|inch)\b/g, '$1$2')
