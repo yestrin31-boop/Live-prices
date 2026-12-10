@@ -2346,7 +2346,7 @@ const SHOP_PROVIDERS = [
     rows: (j) => ((j && j.shopping_results) || []).map(x => ({ t: clean(x.title, 160), s: clean(x.source, 60), u: String(x.product_link || x.link || ''), p: String(x.price || '') })) },
 ];
 // Public check of the search providers: which ones have a key and which have stopped (never the key itself).
-// ?probe=<id> runs ONE real search with that provider, at most once a day in total, on a fixed product, to prove the key works.
+// ?probe=<id>[&q=…] runs ONE real search with that provider (at most 5 a day per provider), to prove the key works and see how many rows match.
 async function shopStatus(env, url) {
   const out = {};
   try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); } catch {}
@@ -2360,14 +2360,14 @@ async function shopStatus(env, url) {
   const pid = clean(url.searchParams.get('probe'), 20), P = SHOP_PROVIDERS.find(x => x.id === pid);
   if (P && env[P.key]) {
     await ensureUsage(env.DB); await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(today(), 'probe:' + P.id).run();
-    const ok = await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 1 RETURNING n').bind(today(), 'probe:' + P.id).first() && (!P.shared || await bdTake(env, 1));
+    const ok = await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 5 RETURNING n').bind(today(), 'probe:' + P.id).first() && (!P.shared || await bdTake(env, 1));
     if (!ok) out.probe = { skipped: 'already probed today' };
     else {
-      const t0 = Date.now(); let r = null; try { r = await P.ask(env, 'Logitech MX Master 3S'); } catch (e) { out.probe = { error: String(e && e.message || e).slice(0, 80) }; }
+      const pq = clean(url.searchParams.get('q'), 80) || 'Logitech MX Master 3S'; const t0 = Date.now(); let r = null; try { r = await P.ask(env, pq); } catch (e) { out.probe = { error: String(e && e.message || e).slice(0, 80) }; }
       if (r) { const j = await r.json().catch(() => null); const rows = r.ok ? P.rows(j) : []; if (!P.shared) await bump(env, thisMonth(), P.id, 1);
         // A key that works again (a new key was put in) clears an old stop, so searches go back to it at once.
         if (r.ok) { try { await env.DB.prepare('DELETE FROM flags WHERE k = ?').bind(P.id === 'serper' ? 'serper_stop' : P.id + '_stop').run(); } catch {} }
-        out.probe = { provider: P.id, keys: j && typeof j === 'object' ? Object.keys(j).slice(0, 15) : typeof j, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
+        const sm = r.ok ? rows.filter(x => /₪|ILS|ש"ח/.test(x.p) && !SERPER_FOREIGN.test(x.s) && !SERPER_FOREIGN.test(x.u)) : []; out.probe = { q: pq, israeli: sm.length, match_exact: sm.filter(x => (storeMatch(pq, '', x.t) || {}).exact).length, match_similar: sm.filter(x => { const m = storeMatch(pq, '', x.t); return m && !m.exact; }).length, provider: P.id, keys: j && typeof j === 'object' ? Object.keys(j).slice(0, 15) : typeof j, status: r.status, results: rows.length, shekel_prices: rows.filter(x => /₪|ILS/.test(x.p)).length, ms: Date.now() - t0, sample: rows.slice(0, 3).map(x => [x.s, x.p]), error: r.ok ? undefined : String((j && (j.error || j.message)) || '').slice(0, 120) }; }
     }
   }
   return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' } });
