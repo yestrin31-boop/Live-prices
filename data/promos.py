@@ -84,7 +84,10 @@ def promos_of(xml_text, today, chain=''):
             continue
         club = f.get('clubid', '0').strip()
         CLUB_RAW[(chain or '?') + ':' + club[:12]] += 1
-        club = 0 if club in ('0', '') else 1 if club == '1' else 2
+        # The chains write e.g. '0 - כלל הלקוחות' (everyone), '1 - המועדון', '1=', '(3=פלטינום)'. The first number decides:
+        # 0 or none = open to everyone, any other number = a club deal. (Before, '0 - כלל הלקוחות' was wrongly shown as 'on condition'.)
+        mnum = re.search(r'\d+', club)
+        club = 0 if not mnum or int(mnum.group()) == 0 else 1
         text = (f.get('promotiondescription') or '').strip()[:60]
         out.append((codes, text, round(qty, 2), round(price, 2), end, club))
     return out
