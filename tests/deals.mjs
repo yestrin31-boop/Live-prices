@@ -117,4 +117,12 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   const L = await call('/store', { action: 'deal_list', id: A.id, key: A.key }, '32.0.0.1'); const x = L[1].deals[0];
   ok('codes: clicks count once per network per day; the business sees codes given and redeemed', x.clicks30 === 2 && x.codes === 6 && x.redeemed === 1, JSON.stringify(x).slice(0, 300));
 }
+
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const j = await call('/store', { action: 'join', site: 'https://www.goodstore.co.il', name: 'חנות טובה', email: 'owner@goodstore.co.il', cat: 'food' }, '33.0.0.1');
+  globalThis.VERIFY = j[1].token; await call('/store', { action: 'verify', id: j[1].id, key: j[1].key }, '33.0.0.1'); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(j[1].id);
+  await call('/store', { action: 'deal_add', id: j[1].id, key: j[1].key, kind: 'food', title: 'עסקית 49', terms: 'בימים א-ה בצהריים', after: 49, city: 'תל אביב', ends: new Date(Date.now() + 86400_000).toISOString() }, '33.0.0.1');
+  const page = await w.fetch(new Request('https://x/s/goodstore'), env, { waitUntil() {} }); const h = await page.text();
+  ok('business page: founding badge and running deals with terms and end date', h.includes('עסק מייסד') && h.includes('עסקית 49') && h.includes('בתוקף עד'));
+}
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

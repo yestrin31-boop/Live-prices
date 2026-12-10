@@ -2758,12 +2758,17 @@ async function portalPage(env, slug) {
   const s = await env.DB.prepare("SELECT * FROM stores WHERE slug = ? AND status = 'live'").bind(clean(slug, 50)).first();
   if (!s) return new Response('<!doctype html><meta charset="utf-8"><p dir="rtl">החנות לא נמצאה.</p>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
   const items = ((await env.DB.prepare('SELECT name, price, url, stock, deal, t FROM store_items WHERE sid = ? ORDER BY (deal IS NULL OR deal = \'\'), t DESC LIMIT 80').bind(s.id).all()).results || []);
+  // The first 100 businesses that joined are "founding businesses": a badge on their own page only. It never changes price order.
+  const rank = await env.DB.prepare('SELECT COUNT(*) n FROM stores WHERE created < ?').bind(s.created).first();
+  const founding = rank && rank.n < 100;
+  const deals = ((await env.DB.prepare("SELECT id, title, terms, after, before, ends FROM store_deals WHERE sid = ? AND state = 'ok' AND starts <= ? AND ends > ? ORDER BY ends LIMIT 20").bind(s.id, Date.now(), Date.now()).all()).results || []);
   const app = 'https://live-prices.chipiapp1.workers.dev/';
   const page = `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${hesc(s.name)} בצ׳יפי</title><meta name="description" content="המוצרים והמבצעים של ${hesc(s.name)} בצ׳יפי">
 <style>body{font:16px/1.5 system-ui,Arial;margin:0;background:#0f1f1d;color:#eaf4f2}main{max-width:720px;margin:auto;padding:18px}h1{margin:0 0 4px}a{color:#7fe3d4}.it{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #24413c}.p{font-weight:800;white-space:nowrap}.d{background:#ffd23f;color:#222;border-radius:8px;padding:0 6px;font-size:13px;margin-inline-start:6px}.mut{color:#9bbab4;font-size:14px}#qr{background:#fff;padding:10px;border-radius:12px;width:max-content;margin:12px 0}.btn{display:inline-block;background:#ffd23f;color:#222;border-radius:12px;padding:10px 16px;font-weight:800;text-decoration:none}</style></head>
-<body><main><h1>${hesc(s.name)}</h1><p class="mut"><a href="${hesc(s.site)}" rel="noopener nofollow">${hesc(s.host)}</a> · ${items.length} מוצרים · עודכן ${new Date(s.updated || s.created).toLocaleDateString('he-IL')}</p>
+<body><main><h1>${hesc(s.name)}</h1>${founding ? '<p class="d">⭐ עסק מייסד בצ׳יפי</p>' : ''}<p class="mut"><a href="${hesc(s.site)}" rel="noopener nofollow">${hesc(s.host)}</a> · ${items.length} מוצרים · עודכן ${new Date(s.updated || s.created).toLocaleDateString('he-IL')}</p>
 <a class="btn" href="${app}">להשוות מחירים בצ׳יפי</a><div id="qr" aria-label="קוד QR לעמוד הזה"></div>
+${deals.length ? '<h2>🔥 מבצעים עכשיו</h2>' + deals.map(d => `<div class="it"><span><b>${hesc(d.title)}</b><br><span class="mut">${hesc(d.terms)} · בתוקף עד ${new Date(d.ends).toLocaleDateString('he-IL')}</span></span><span>${d.after ? hesc(String(d.after)) + ' ₪' : ''}</span></div>`).join('') : ''}
 ${items.map(i => `<div class="it"><span><a href="${hesc(app + '?q=' + encodeURIComponent(i.name))}">${hesc(i.name)}</a>${i.deal ? '<span class="d">' + hesc(i.deal) + '</span>' : ''}${i.stock === 'out' ? ' <span class="mut">(אזל)</span>' : ''}</span><span class="p">${Number(i.price).toFixed(2)} ₪</span></div>`).join('')}
 <p class="mut">המחירים מהקטלוג שהחנות שלחה לצ׳יפי. לפני קנייה המחיר הקובע הוא המחיר באתר החנות. צ׳יפי לא מקבלת תשלום על מיקום בתוצאות.</p></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>try{new QRCode(document.getElementById('qr'),{text:location.href,width:160,height:160})}catch(e){}</script></body></html>`;
