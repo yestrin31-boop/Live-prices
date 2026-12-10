@@ -2065,7 +2065,7 @@ function willLive(d){return !!(API_URL&&d&&!d.demo&&!d.guess&&(d.name||d.q))}
 function sameStore(a,v){const A=storeNames(a).map(x=>x.toLowerCase().replace(/[\s\-–׳'"־.]/g,'')),B=storeNames(v).map(x=>x.toLowerCase().replace(/[\s\-–׳'"־.]/g,''));if(A.some(x=>x.length>2&&B.some(y=>y.length>2&&(x==y||x.includes(y)||y.includes(x)))))return true;const dm=domOf(a.store);return !!(dm&&v.host&&v.host.includes(dm.split('.')[0]))}
 const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv=='done'||d._lv=='none')return false;
  /* supermarket items: the chains publish their prices by law, so first look there (free and instant) */
- if(!d._spTried){d._spTried=1;LVF.add(d);d._lv='busy';superLookup(d).then(ok=>{if(ok){d._lv='done';d._sp=1;d._t=Date.now()}else{LVF.delete(d);d._lv=null;liveCheck(d)}}).catch(()=>{LVF.delete(d);d._lv=null;liveCheck(d)}).finally(()=>{if(R===d)render()});return true}
+ if(!d._spTried){d._spTried=1;LVF.add(d);d._lv='busy';superLookup(d).then(ok=>{if(ok){d._lv='done';d._sp=1;d._t=Date.now();if(d.nop){d.nop=0;d.live=1}}else{LVF.delete(d);d._lv=null;liveCheck(d)}}).catch(()=>{LVF.delete(d);d._lv=null;liveCheck(d)}).finally(()=>{if(R===d)render()});return true}
  LVF.add(d);d._lv='busy';
  const est=(d.il||[]).slice(),stores=est.map(x=>x.store+(x.en&&x.en!=x.store?' ('+x.en+')':'')),q=d.q||[d.brand,d.model].filter(Boolean).join(' ')||d.name;
  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),130000);d._q=q;
