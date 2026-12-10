@@ -2387,6 +2387,10 @@ async function serperSearch(env, q, he) {
       if (!env[P.key]) continue;
       const stopK = P.id === 'serper' ? 'serper_stop' : P.id + '_stop', who = P.id === 'serper' ? 'serper' : P.id;
       try { if (await env.DB.prepare('SELECT v FROM flags WHERE k = ?').bind(stopK).first()) continue; } catch {}
+      // Provider health: when most of a provider's answers in the last hour were unrelated (3 or more, and more bad than good),
+      // it is skipped for the rest of the hour, so credits are not spent on it while it misbehaves.
+      const hr = new Date().toISOString().slice(0, 13);
+      if (await usageN(env, hr, 'shop:bad:' + P.id) >= 3 && await usageN(env, hr, 'shop:bad:' + P.id) > await usageN(env, hr, 'shop:ok:' + P.id)) continue;
       const take = async (k, cap) => { await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(k, who).run(); return env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= ? RETURNING n').bind(k, who, cap).first(); };
       const dayCap = Number(env[P.id.toUpperCase() + '_DAY']) || P.day, monCap = P.shared ? Math.min(P.month, Number(env.BRIGHTDATA_MONTH) || P.month) : (Number(env[P.id.toUpperCase() + '_MONTH']) || P.month);
       if (!(await take(today(), dayCap))) continue;
@@ -2401,7 +2405,8 @@ async function serperSearch(env, q, he) {
       // Google Shopping sometimes answers with unrelated products (checked 10.12.2026: the same search gave slippers
       // for "Logitech MX Master 3S" and the right mice 30 minutes later). An answer where not one row is even a similar
       // product is not kept for the day: the next provider is asked instead, and the bad answer is counted.
-      if (rows.length >= 8 && !rows.some(x => storeMatch(q, he, x.t))) { await bump(env, thisMonth(), 'shop:bad:' + P.id, 1); bad = true; rows = null; continue; }
+      if (rows.length >= 8 && !rows.some(x => storeMatch(q, he, x.t))) { await bump(env, thisMonth(), 'shop:bad:' + P.id, 1); await bump(env, new Date().toISOString().slice(0, 13), 'shop:bad:' + P.id, 1); bad = true; rows = null; continue; }
+      await bump(env, new Date().toISOString().slice(0, 13), 'shop:ok:' + P.id, 1);
       try { await memPut(env, key, rows); } catch {}
       break;
     }
