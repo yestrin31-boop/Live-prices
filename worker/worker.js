@@ -1671,7 +1671,7 @@ In Hebrew always write the name as צ׳יפי (never "Chipi"). Use the exact Heb
 What Chipi does (use this to explain the app):
 - Scan screen: photo (camera button, zoom 1x/2x/3x, flash ⚡ when the phone supports it, gallery 🖼), barcode, typing, or voice. Chipi identifies the product.
 - Results: real prices read from each store's own product page (marked ✓), stock (in stock / out of stock), exact product or the closest similar one (marked ≈ with what is different), nearest branch with address, distance, opening hours and Waze, delivery price and time when the store states them. Tabs: Israel and Abroad (abroad is checked when the tab is opened, price to the door with VAT).
-- Filters: all, near me 📍, fastest ⚡, free delivery 🚚. Crown 👑 marks the cheapest including delivery.
+- Filters: all, near me 📍, fastest ⚡, free delivery 🚚. Crown 👑 marks the lowest price we found, including delivery (not a guarantee that no cheaper price exists).
 - Free: 3 new up-to-date store checks a day; products someone already checked today are free and unlimited. One free price alert: in the results tap "🔔 Tell me when the price drops"; it is checked every morning and shown in Saved.
 - Saved ♥ tab: saved products and the alert. Tools 🧰 tab: ingredient scanner (allergens), unit-price calculator, installments calculator, real-deal checker, fuel prices, holiday lists, my dates, savings, Eilat VAT-free, clubs and benefits, Yad2.
 - Profile 👤: language (Hebrew, English, Russian, Arabic), simple mode, bigger text, read aloud, read every action aloud.
