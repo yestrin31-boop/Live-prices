@@ -1,0 +1,23 @@
+name: tests
+# Every change goes to the "staging" branch first. Only when all tests pass is it moved to main,
+# and only main is published by Cloudflare. A change that breaks something never reaches users.
+on:
+  push:
+    branches: [staging]
+  pull_request:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: sh tests/syntax.sh
+      - run: cp worker/worker.js /tmp/w.mjs && WORKER_MJS=/tmp/w.mjs node tests/server.mjs
+      - run: WORKER_MJS=/tmp/w.mjs node tests/reports.mjs
+      - name: publish (move main to this tested commit)
+        if: github.event_name == 'push'
+        run: git push origin HEAD:main

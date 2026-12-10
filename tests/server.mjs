@@ -1,0 +1,311 @@
+import { DatabaseSync } from 'node:sqlite';
+import { generateKeyPairSync, createHmac } from 'node:crypto';
+const mk = () => { const sq = new DatabaseSync(':memory:');
+  const DB = { sq, prepare(sql){ const o={a:[],bind(...a){this.a=a;return this},
+    async run(){ sq.prepare(sql).run(...this.a); return {} },
+    async first(){ const st=sq.prepare(sql); return (/RETURNING/i.test(sql)? st.all(...this.a)[0] : st.get(...this.a)) ?? null },
+    async all(){ return { results: sq.prepare(sql).all(...this.a) } } }; return o },
+    async batch(l){ for(const x of l) await x.run() } }; return DB; };
+const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.get(k.url);return v?new Response(v):undefined},async put(k,r){CACHE.set(k.url,await r.text())}}};
+let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
+globalThis.fetch = async (url, init) => {
+  url = String(url);
+  if (url.includes('/v1/organizations/cost_report')) return new Response(JSON.stringify({ data: [{ results: [{ amount: String(globalThis.BILL_CENTS || 0), currency: 'USD' }] }], has_more: false }));
+  if (url.startsWith('https://api.anthropic.com')) {
+    AI.calls++; await new Promise(r => setTimeout(r, AI.delay));
+    if (AI.mode === 'throw') throw new Error('timeout');
+    if (AI.mode === '529') return new Response('{"type":"error","error":{"type":"overloaded_error"}}', { status: 529 });
+    if (AI.mode === '500') return new Response('{"type":"error","error":{"type":"api_error"}}', { status: 500 });
+    const body = JSON.parse(init.body);
+    const text = body.tools ? JSON.stringify({ offers: Array.from({ length: AI.offers || 1 }, (_, k) => ({ store: 'Shop' + k, url: 'https://shop' + k + (AI.blocked ? 'blk' : '') + '.co.il/p/' + AI.calls, price: 100, match: 'exact' })) }) : 'hello';
+    const big = AI.mode === 'big';
+    return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn',
+      usage: { input_tokens: body.tools ? (big ? 900000 : AI.inTok) : 2000, output_tokens: body.tools ? AI.outTok : 300, server_tool_use: { web_search_requests: body.tools ? Math.min(AI.ws, body.tools[0].max_uses) : 0 } } }), { status: 200 });
+  }
+  if (url.startsWith('https://api.telegram.org')) { TG.push(JSON.parse(init.body).text); return new Response('{"ok":true}'); }
+  if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'gtok', expires_in: 3600 }));
+  if (url.includes('androidpublisher')) {
+    if (url.includes(':acknowledge')) { G.ack++; return new Response('{}'); }
+    if (url.includes('FAKE')) return new Response('{"error":{}}', { status: 404 });
+    return new Response(JSON.stringify({ subscriptionState: G.state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', lineItems: [{ productId: G.product, expiryTime: new Date(Date.now() + 30 * 86400000).toISOString() }] }));
+  }
+  if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
+  if (url.endsWith('/chipi-verify.txt')) return globalThis.VERIFY ? new Response(globalThis.VERIFY) : new Response('', { status: 404 });
+  if (url.includes('/wp-json/wc/store/v1/products')) { if (!globalThis.WOO) return new Response('<html>no</html>', { headers: { 'content-type': 'text/html' } });
+    return new Response(JSON.stringify([{ name: 'Woo Lamp 40W', permalink: url.split('/wp-json')[0] + '/p/lamp', is_in_stock: true, is_purchasable: true, prices: { price: String(Math.round(5000 + Math.random() * 3000)), currency_code: 'ILS', currency_minor_unit: 2 } }]), { headers: { 'content-type': 'application/json' } }); }
+  if (url.includes('blk.co.il')) return new Response('Forbidden', { status: 403 });
+  PAGES++;
+  return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+};
+const w = (await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs')).default;
+const O = 'https://yestrin31-boop.github.io';
+const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
+  const r = await w.fetch(new Request('https://x' + path, { method: 'POST', headers: { Origin: O, 'content-type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) }), env, { waitUntil() {} });
+  let j = null; try { j = await r.json(); } catch {} return [r.status, j];
+};
+const n = (DB, k, who) => (DB.sq.prepare('SELECT n FROM usage WHERE day=? AND who=?').get(k, who) || { n: 0 }).n;
+const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
+const dev = (i) => ('dev' + String(i).padStart(10, '0'));
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
+const reset = () => { AI.mode = 'ok'; AI.calls = 0; CACHE.clear(); };
+const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TABLE IF NOT EXISTS subs (tok TEXT PRIMARY KEY, device TEXT NOT NULL, plan TEXT NOT NULL, yearly INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL, moves INTEGER NOT NULL DEFAULT 0, raw TEXT)'); DB.sq.prepare('INSERT INTO subs VALUES (?,?,?,?,?,?,0,?,0,NULL)').run('t' + device, device, plan, yearly, Date.now() + 86400000 * 20, 'ACTIVE', Date.now()); };
+
+// 1. Owner's cap: 3000 parallel helper questions stay under $0.75 a day
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  await Promise.all(Array.from({ length: 3000 }, (_, i) => call('/assist', { device: dev(i), msgs: [{ role: 'user', content: 'q' + i }] }, '10.0.' + (i >> 8) + '.' + (i & 255))));
+  ok('owner cap: day spend never above $0.75', n(DB, day, 'spend') <= 750000, '$' + (n(DB, day, 'spend') / 1e6).toFixed(3)); }
+// 2. A Cloudflare variable cannot raise the cap
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', MONTHLY_BUDGET_USD: '500', DAILY_BUDGET_USD: '50' }; const call = mkCall(env);
+  await Promise.all(Array.from({ length: 3000 }, (_, i) => call('/assist', { device: dev(i), msgs: [{ role: 'user', content: 'q' + i }] }, '11.0.' + (i >> 8) + '.' + (i & 255))));
+  ok('variables cannot raise the owner cap', n(DB, day, 'spend') <= 750000, '$' + (n(DB, day, 'spend') / 1e6).toFixed(3)); }
+// 3. No answer (timeout): the reservation stays counted
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.mode = 'throw';
+  const r = await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'hi' }] });
+  ok('no answer: reserved money stays counted (provider may have charged)', n(DB, day, 'spend') > 0 && n(DB, month, 'held:assist') > 0, 'held $' + (n(DB, day, 'spend') / 1e6).toFixed(4) + ', status ' + r[0]); }
+// 4. Overloaded 529: nothing charged
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.mode = '529';
+  await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'hi' }] });
+  ok('overloaded (529): nothing counted', n(DB, day, 'spend') === 0); }
+// 5. Internal error 500 without usage: kept
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.mode = '500';
+  await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'hi' }] });
+  ok('internal error (500): reservation kept, to be safe', n(DB, day, 'spend') > 0); }
+// 6. Real cost far above the estimate: recorded, and the next calls are blocked
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.mode = 'big';
+  const a = await call('/live', { device: dev(2), q: 'big one' }, '12.0.0.1');
+  AI.mode = 'ok'; const before = AI.calls;
+  for (let i = 0; i < 20; i++) await call('/live', { device: dev(100 + i), q: 'after big ' + i }, '12.0.1.' + i);
+  ok('cost above estimate: recorded as overrun, spend never far over the cap', n(DB, month, 'over:live') > 0 && n(DB, day, 'spend') <= 750000 + 100000, 'spent $' + (n(DB, day, 'spend') / 1e6).toFixed(3) + ', overrun $' + (n(DB, month, 'over:live') / 1e6).toFixed(3) + ', calls after ' + (AI.calls - before)); }
+// 7. Subscriber is not blocked when the free budget is used up, and spends only from his own allowance
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.prepare("INSERT INTO usage VALUES (?, 'spend', 20000000), (?, 'spend', 750000)").run(month, day);
+  const f = await call('/live', { device: dev(3), q: 'free person thing' }, '13.0.0.1');
+  sub(DB, dev(4), 'basic');
+  const s = await call('/live', { device: dev(4), q: 'paying person thing' }, '13.0.0.2');
+  ok('free budget used up: free user stops, subscriber still works', f[0] === 429 && s[0] === 200, `free ${f[0]}, subscriber ${s[0]}`);
+  ok('subscriber spend is taken from his allowance, not the owner', n(DB, month, 'spend') === 20000000 && n(DB, month, 'sub:' + dev(4)) > 0); }
+// 8. Subscriber worst case: 20 checks at the highest cost never exceed what he paid
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.ws = 5; AI.inTok = 40000; AI.outTok = 5000;
+  for (const [plan, yearly, nm] of [['basic', 0, 'basic monthly'], ['basic', 1, 'basic yearly'], ['premium', 0, 'premium monthly'], ['premium', 1, 'premium yearly']]) {
+    const d = dev(500 + nm.length + yearly * 7 + (plan === 'premium' ? 50 : 0)); sub(DB, d, plan, yearly);
+    let done = 0; for (let i = 0; i < 60; i++) { const r = await call('/live', { device: d, q: nm + ' item ' + i + ' x' + i }, '14.0.' + i + '.' + yearly); if (r[0] === 200) done++; DB.sq.prepare("DELETE FROM usage WHERE day = ? AND who = ?").run(day, 'livedev:' + d); }
+    const spentIls = n(DB, month, 'sub:' + d) / 1e6 * 4.0;
+    const price = { basic: [9.9, 99], premium: [19.9, 199] }[plan]; const netIls = (yearly ? price[1] / 12 : price[0]) / 1.18 * 0.85;
+    ok('no loss and the promised checks, ' + nm, spentIls <= netIls && done >= (plan === 'premium' ? 40 : 20), `${done} checks (promised ${plan === 'premium' ? 40 : 20}), cost ₪${spentIls.toFixed(2)} of net ₪${netIls.toFixed(2)}`);
+  }
+  AI.ws = 4; AI.inTok = 30000; AI.outTok = 1500; }
+// 8b. Harsher than ever seen: long search results, 3 timeouts charged in full. The owner's budget is never used for subscribers.
+{ const prevM = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  for (const withReserve of [false, true]) {
+  reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.ws = 5; AI.inTok = 150000; AI.outTok = 5000;
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  if (withReserve) DB.sq.prepare("INSERT INTO usage VALUES (?, 'subcaps', 50000000), (?, 'spendpaid', 20000000), (?, 'rev:subs', 3000)").run(prevM, prevM, prevM);
+  for (const [plan, yearly, nm] of [['basic', 1, 'basic yearly'], ['premium', 1, 'premium yearly']]) {
+    const d = dev(800 + yearly + (plan === 'premium' ? 50 : 0) + (withReserve ? 7 : 0)); sub(DB, d, plan, yearly);
+    AI.mode = 'throw'; for (let i = 0; i < 3; i++) { await call('/live', { device: d, q: nm + ' timeout ' + i + withReserve }, '16.1.' + i + '.1'); DB.sq.prepare("DELETE FROM usage WHERE day = ? AND who = ?").run(day, 'livedev:' + d); }
+    AI.mode = 'ok';
+    let done = 0, counted = 0; const want = plan === 'premium' ? 40 : 20;
+    for (let i = 0; i < want + 5 && done < want; i++) { const r = await call('/live', { device: d, q: nm + ' item ' + i + ' y' + i + withReserve }, '16.0.' + i + '.' + yearly); if (r[0] === 200 && !r[1].budget_out) done++; counted += n(DB, day, 'livedev:' + d); DB.sq.prepare("DELETE FROM usage WHERE day = ? AND who = ?").run(day, 'livedev:' + d); }
+    const own = n(DB, month, 'sub:' + d) / 1e6 * 4.0, owner = n(DB, month, 'spend'), res = n(DB, month, 'subres') / 1e6 * 4.0;
+    const price = { basic: [9.9, 99], premium: [19.9, 199] }[plan]; const netIls = (yearly ? price[1] / 12 : price[0]) / 1.18 * 0.85;
+    if (withReserve) ok('harsh cost, reserve from last month: every promised check, owner pays nothing, ' + nm, done === want && owner === 0 && own <= netIls, `${done} of ${want}, his allowance ₪${own.toFixed(2)}, from reserve ₪${res.toFixed(2)}, owner $${owner}`);
+    else ok('harsh cost, no reserve yet: owner pays nothing, checks not made are not counted, ' + nm, owner === 0 && own <= netIls && counted === done, `${done} of ${want} made, counted ${counted}, owner $${owner}`);
+  }
+  AI.ws = 4; AI.inTok = 30000; AI.outTok = 1500; } }
+// 8d. Reserve only from money that really arrived; carried checks next month; fixed costs come out of the owner's cap
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const prevM = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.prepare("INSERT INTO usage VALUES (?, 'subcaps', 50000000), (?, 'spendpaid', 1000000)").run(prevM, prevM);
+  sub(DB, dev(870), 'basic', 0);
+  DB.sq.prepare("INSERT INTO usage VALUES (?, ?, 4)").run(prevM, 'carry:' + dev(870));
+  const st = await call('/sub', { device: dev(870), action: 'status' }, '18.0.0.1');
+  ok('a subscriber gets last month\'s missed checks back', st[1] && st[1].checks === 24 && st[1].carried === 4, JSON.stringify(st[1]));
+  const before = AI.calls; AI.ws = 5; AI.inTok = 150000; AI.outTok = 5000;
+  for (let i = 0; i < 30; i++) { await call('/live', { device: dev(870), q: 'carry item ' + i }, '18.0.1.' + i); DB.sq.prepare("DELETE FROM usage WHERE day = ? AND who = ?").run(day, 'livedev:' + dev(870)); }
+  ok('no payout entered for last month: nothing taken from the reserve', n(DB, month, 'subres') === 0 && n(DB, month, 'spend') === 0, 'reserve used ' + n(DB, month, 'subres'));
+  AI.ws = 4; AI.inTok = 30000; AI.outTok = 1500;
+  DB.sq.prepare("INSERT INTO usage VALUES (?, 'fixed', 5000000)").run(month);
+  const fx = await call('/live', { device: dev(871), q: 'fixed cost check' }, '18.0.2.1');
+  DB.sq.prepare("INSERT OR REPLACE INTO usage VALUES (?, 'spend', 15000000)").run(month);
+  const fx2 = await call('/live', { device: dev(872), q: 'fixed cost check two' }, '18.0.2.2');
+  ok('a $5 fixed cost lowers the AI limit: at $15 spent of $20 the free AI stops', fx2[0] === 429 || (fx2[1] && fx2[1].budget_out), 'status ' + fx2[0]); }
+// 8c. Owner's measuring mode: only the private token opens it, it reports the real cost, and it stops at $1.20 in total
+if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); const TOK = (await import('fs')).readFileSync('/root/.chipi/tok', 'utf8').trim();
+  const bad = await call('/live', { device: dev(900), q: 'measure a', searches: 3 }, '17.0.0.1', { 'x-chipi-test': 'wrong' });
+  const good = await call('/live', { device: dev(901), q: 'measure b', searches: 3 }, '17.0.0.2', { 'x-chipi-test': TOK });
+  ok('measuring mode: wrong token is a normal check, right token reports cost and budget', bad[0] === 200 && !bad[1]._test && good[0] === 200 && good[1]._test && good[1]._test.micro > 0 && good[1]._test.budget.day_cap > 0, JSON.stringify(good[1] && good[1]._test && { micro: good[1]._test.micro, searches: good[1]._test.searches }));
+  ok('measuring mode does not use a phone\'s checks', n(DB, month, 'livedev:' + dev(901)) === 0);
+  DB.sq.prepare("INSERT OR REPLACE INTO usage VALUES ('all', 'test:spend', 1150000)").run();
+  const before = AI.calls; const stop = await call('/live', { device: dev(902), q: 'measure c' }, '17.0.0.3', { 'x-chipi-test': TOK });
+  ok('measuring mode stops before going over $1.20', stop[0] === 429 && AI.calls === before, JSON.stringify(stop[1])); }
+// 8e. Dynamic search: enough exact stores in round 1 -> no second round; stores that block us -> no second round; too few -> one more round
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const L = () => { try { return n(DB, month, 'fn:live'); } catch { return 0; } };
+  AI.offers = 3; let c0 = L(); const a = await call('/live', { device: dev(880), q: 'Test product 128GB' }, '19.0.0.1');
+  const one = L() - c0;
+  AI.offers = 3; AI.blocked = true; c0 = L(); const bl = await call('/live', { device: dev(881), q: 'Test product 128GB blocked' }, '19.0.0.2'); const two = L() - c0; AI.blocked = false;
+  AI.offers = 1; c0 = L(); const f = await call('/live', { device: dev(882), q: 'Test product 128GB few' }, '19.0.0.3'); const three = L() - c0; AI.offers = 0;
+  ok('dynamic search: 3 exact stores -> 1 round; stores block us -> 1 round; 1 store -> 2 rounds, never over 5 searches', one === 1 && two === 1 && three === 2 && a[0] === 200 && bl[0] === 200 && f[0] === 200, `rounds ${one}, ${two}, ${three}`); }
+// 10. Store portal: join, prove ownership, upload, safety checks, only approved stores appear
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const bad = await call('/store', { action: 'join', site: 'http://192.168.1.5', name: 'X', email: 'a@b.co' }, '20.0.0.1');
+  const bad2 = await call('/store', { action: 'join', site: 'https://shop.local', name: 'X', email: 'a@b.co' }, '20.0.0.1');
+  const j = await call('/store', { action: 'join', site: 'https://www.goodstore.co.il', name: 'חנות טובה', email: 'owner@goodstore.co.il', cat: 'electronics' }, '20.0.0.2');
+  ok('portal: internal or local addresses refused, a public site can join', bad[0] === 400 && bad2[0] === 400 && j[0] === 200 && j[1].key && j[1].token, JSON.stringify([bad[1], bad2[1]]));
+  const id = j[1].id, key = j[1].key;
+  const early = await call('/store', { action: 'upload', id, key, rows: [{ name: 'רמקול JBL Flip 6', price: 299, url: 'https://www.goodstore.co.il/p/flip6' }] }, '20.0.0.2');
+  const wrong = await call('/store', { action: 'status', id, key: key.slice(0, -1) + (key.endsWith('x') ? 'y' : 'x') }, '20.0.0.2');
+  ok('portal: no upload before ownership is proven, a wrong key is refused', early[0] === 403 && wrong[0] === 401);
+  globalThis.VERIFY = j[1].token;
+  const v = await call('/store', { action: 'verify', id, key }, '20.0.0.2');
+  const up = await call('/store', { action: 'upload', id, key, kind: 'manual', rows: [
+    { name: 'רמקול JBL Flip 6', price: 299, url: 'https://www.goodstore.co.il/p/flip6', sku: 'F6' },
+    { name: 'מוצר זר', price: 10, url: 'https://evil.example.com/x', sku: 'E1' },
+    { name: 'בלי מחיר', price: 'abc', url: 'https://www.goodstore.co.il/p/2', sku: 'N1' },
+    { name: 'רמקול JBL Flip 6', price: 299, url: 'https://www.goodstore.co.il/p/flip6', sku: 'F6' }] }, '20.0.0.2');
+  ok('portal: verified by the code on the site; only good rows kept (other site, bad price, duplicate dropped)', v[1] && v[1].verified === true && up[0] === 200 && up[1].report.ok === 1 && up[1].report.dropped['link not on your site'] === 1 && up[1].report.dropped['bad price'] === 1 && up[1].report.dropped['duplicate'] === 1, JSON.stringify(up[1] && up[1].report));
+  const before = await call('/live', { device: dev(890), q: 'רמקול JBL Flip 6 portal' }, '20.0.1.1');
+  const shownBefore = (before[1].verified || []).some(x => x.how === 'store-feed');
+  DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(id);
+  const after = await call('/live', { device: dev(891), q: 'רמקול JBL Flip 6' , full: true}, '20.0.1.2');
+  const it = (after[1].verified || []).find(x => x.how === 'store-feed');
+  ok('portal: a store is shown only after approval, with its catalog time', !shownBefore && it && it.price === 299 && it.feed_at, JSON.stringify(it));
+  const many = []; for (let i = 0; i < 6; i++) many.push((await call('/store', { action: 'join', site: 'https://s' + i + '.co.il', name: 'S', email: 'a@b.co' }, '20.0.0.9'))[0]);
+  ok('portal: joining is limited per internet address', many.filter(x => x === 429).length === 1, JSON.stringify(many));
+  const page = await w.fetch(new Request('https://x/s/goodstore'), env, { waitUntil() {} }); const html = await page.text();
+  const go1 = await w.fetch(new Request('https://x/go?s=' + id + '&u=' + encodeURIComponent('https://www.goodstore.co.il/p/flip6')), env, { waitUntil() {} });
+  const go2 = await w.fetch(new Request('https://x/go?s=' + id + '&u=' + encodeURIComponent('https://evil.example.com/')), env, { waitUntil() {} });
+  ok('portal: public store page with QR; the click link goes only to the store\'s own site', page.status === 200 && html.includes('חנות טובה') && html.includes('QRCode') && go1.status === 302 && go2.status === 404, page.status + ' ' + go1.status + ' ' + go2.status); }
+// 9. 50 people search the same product at once: one AI search
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.delay = 400;
+  const rs = await Promise.all(Array.from({ length: 50 }, (_, i) => call('/live', { device: dev(700 + i), q: 'Test product 128GB' }, '15.0.0.' + i)));
+  AI.delay = 20;
+  ok('50 at once, same product: one paid check, everyone gets the answer', n(DB, month, 'fn:live') <= 2 && rs.every(r => r[0] === 200), `live search calls (one check, at most 2 rounds) ${n(DB, month, 'fn:live')}, branch lookups ${n(DB, month, 'fn:branches')}, ok ${rs.filter(r => r[0] === 200).length}`);
+  const charged = DB.sq.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE 'livedev:%'").get(month).s;
+  ok('only the one who searched is charged a check', charged === 1, 'charged ' + charged); }
+// 10. Free re-check of known pages after the day passed: no AI, not counted
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  await call('/live', { device: dev(800), q: 'Test product 128GB' }, '16.0.0.1');
+  DB.sq.prepare('UPDATE memory SET t = ? WHERE k LIKE ?').run(Date.now() - 3 * 86400000, 'live:%');
+  const c0 = AI.calls; const r = await call('/live', { device: dev(801), q: 'Test product 128GB' }, '16.0.0.2');
+  ok('older than a day: known store pages read again for free, no AI', AI.calls === c0 && r[0] === 200 && r[1].recheck === true && r[1].verified.length > 0, `AI ${AI.calls - c0}, recheck ${r[1] && r[1].recheck}`);
+  ok('re-check is labelled with the new check time and the first-found date', r[1] && r[1].checked_at && r[1].first_found && Date.parse(r[1].first_found) < Date.now() - 2 * 86400000);
+  const full = await call('/live', { device: dev(801), q: 'Test product 128GB', full: true }, '16.0.0.2');
+  ok('"search more stores" does a full paid search', AI.calls > c0 && AI.calls <= c0 + 2 && full[0] === 200); }
+// 11. Variant: a 256GB page for a 128GB question is "similar", with the difference
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); pageName = 'Test product 256GB';
+  const r = await call('/live', { device: dev(900), q: 'Test product 128GB' }, '17.0.0.1'); pageName = 'Test product 128GB';
+  const v = (r[1].verified || [])[0] || {};
+  ok('capacity mismatch shown as similar, with the difference', v.match === 'similar' && /256/.test(v.diff), JSON.stringify({ match: v.match, diff: v.diff }));
+  ok('importer and warranty read from the page', v.imp === 'official' && /2 שנים/.test(v.warranty), v.imp + ' / ' + v.warranty); }
+// 12b. Owner limit in shekels: an expensive dollar lowers the dollar cap
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) };
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO memory VALUES ('fx:usd','5',?)").run(Date.now());
+  const [st, aj] = await mkCall(env)('/admin', {}, '20.0.0.9', { 'x-admin-key': 'k'.repeat(20) });
+  ok('dollar at 5 ILS: cap lowered so the real charge stays under 100 ILS', aj && aj.fx && aj.fx.owner_cap_usd < 16.5 && aj.fx.worst_case_ils <= 100, JSON.stringify(aj && aj.fx)); }
+// 12. Spending alerts at 50/75/90, once each
+{ reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO memory VALUES ('fx:usd','3.3',?)").run(Date.now());
+  for (const pct of [0.51, 0.52, 0.76, 0.91, 0.92]) { DB.sq.prepare("INSERT INTO usage VALUES (?, 'spend', ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n").run(month, Math.round(20e6 * pct)); await call('/assist', { device: dev(950), msgs: [{ role: 'user', content: 'x' + pct }] }, '18.0.0.1'); }
+  ok('alerts sent once at 50%, 75% and 90%', TG.length === 3 && /5\d%/.test(TG[0]) && /7\d%/.test(TG[1]) && /9\d%/.test(TG[2]), TG.map(t => t.match(/\d+%/)[0]).join(', ')); }
+// 13. Two-step admin login
+{ const secret = 'JBSWY3DPEHPK3PXP'; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20), ADMIN_TOTP: secret }; const call = mkCall(env);
+  const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const c of secret) bits += B.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map(x => parseInt(x, 2))); const msg = Buffer.alloc(8); msg.writeUInt32BE(Math.floor(Date.now() / 30000), 4);
+  const h = createHmac('sha1', key).update(msg).digest(); const o = h[19] & 15; const code = String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+  const noCode = await call('/admin', {}, '19.0.0.1', { 'x-admin-key': 'k'.repeat(20) });
+  const bad = await call('/admin', {}, '19.0.0.2', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': '000000' === code ? '111111' : '000000' });
+  const good = await call('/admin', {}, '19.0.0.3', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': code });
+  ok('two-step: key alone or a wrong code refused, key + right code accepted', noCode[0] === 401 && bad[0] === 401 && good[0] === 200 && good[1].safety.two_step); }
+// 14. Budget grows only from real income, after what subscribers are owed
+{ const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env); const H = { 'x-admin-key': 'k'.repeat(20) };
+  const a = await call('/admin', { action: 'grow', usd: 50 }, '20.0.0.1', H);
+  await call('/admin', { action: 'revenue', kind: 'aff', ils: 100 }, '20.0.0.1', H);
+  sub(DB, dev(990), 'premium');
+  const b = await call('/admin', { action: 'grow', usd: 50 }, '20.0.0.1', H);
+  ok('grow: no income → no extra; with ₪100 income → capped at income minus subscriber allowance', a[1].budget.grow_usd === 0 && b[1].budget.grow_usd > 0 && b[1].budget.grow_usd < 25, `before $${a[1].budget.grow_usd}, after $${b[1].budget.grow_usd}, note: ${b[1].note}`); }
+// 15. Backup key reads only the backup, without internet addresses
+{ const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20), BACKUP_KEY: 'b'.repeat(30) }; const call = mkCall(env);
+  await call('/live', { device: dev(995), q: 'backup thing' }, '21.0.0.9');
+  const r = await call('/admin', { action: 'backup' }, '21.0.0.1', { 'x-admin-key': 'b'.repeat(30) });
+  const r2 = await call('/admin', {}, '21.0.0.1', { 'x-admin-key': 'b'.repeat(30) });
+  ok('backup key: backup works, admin data refused, no IPs inside', r[0] === 200 && r[1].tables && !JSON.stringify(r[1]).includes('21.0.0.9') && r2[0] === 401); }
+// 16. Purchase check with Google
+{ const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }); const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', PLAY_PACKAGE: 'il.chipi.app', PLAY_SA: JSON.stringify({ client_email: 'x@y.iam.gserviceaccount.com', private_key: pem }) }; const call = mkCall(env);
+  const none = await call('/sub', { device: dev(1000), token: 'x'.repeat(30) }, '22.0.0.1');
+  const fake = await call('/sub', { device: dev(1001), token: 'FAKE' + 'x'.repeat(30) }, '22.0.0.1');
+  const st = await call('/sub', { device: dev(1000), action: 'status' }, '22.0.0.1');
+  ok('a real purchase (Google says active) gives the plan and is acknowledged', none[0] === 200 && none[1].plan === 'basic' && G.ack === 1 && st[1].plan === 'basic', JSON.stringify(none[1]));
+  ok('a made-up purchase token is refused', fake[0] === 402 && fake[1].error === 'unknown purchase');
+  G.state = 'SUBSCRIPTION_STATE_EXPIRED'; DB.sq.prepare('UPDATE subs SET checked = 0').run();
+  let jobs = []; await w.scheduled({}, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs);
+  const st2 = await call('/sub', { device: dev(1000), action: 'status' }, '22.0.0.1');
+  ok('refund or end: the next check by Google removes the plan', st2[1].plan === 'free', st2[1].plan); G.state = 'SUBSCRIPTION_STATE_ACTIVE';
+  const envNo = { DB: mk(), ANTHROPIC_API_KEY: 'x' };
+  const off = await mkCall(envNo)('/sub', { device: dev(1002), token: 'x'.repeat(30) }, '22.0.0.2');
+  ok('without Google settings nobody becomes a subscriber', off[0] === 503); }
+// 17. Nothing found: the second person gets "nothing found" from memory, not another paid search
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.delay = 300;
+  const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => call('/live', { device: dev(1100 + i), q: 'rare unfindable gadget' }, '23.0.0.' + i)));
+  AI.delay = 20;
+  ok('nothing found, 10 at once: one paid check, all get the same answer', AI.calls <= 2 && rs.every(r => r[0] === 200), `AI ${AI.calls}, statuses ${[...new Set(rs.map(r => r[0]))]}`);
+  DB.sq.prepare('UPDATE memory SET t = ? WHERE k LIKE ?').run(Date.now() - 7 * 3600000, 'live:%');
+  const r = await call('/live', { device: dev(1120), q: 'rare unfindable gadget' }, '23.0.1.1');
+  ok('"nothing found" is searched again after 6 hours', AI.calls > 2 - 1 && AI.calls <= 4 && r[0] === 200); }
+// 18. Direct store search: enough exact answers, no AI and no check used
+{ reset(); globalThis.WOO = true; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const r = await call('/live', { device: dev(1200), q: 'Woo Lamp 40W' }, '24.0.0.1'); globalThis.WOO = false;
+  ok('stores with an open search answered: no AI, the phone keeps its check', AI.calls === 0 && r[0] === 200 && r[1].direct === true && r[1].verified.length >= 3 && r[1].left === 15, `AI ${AI.calls}, stores ${r[1] && r[1].verified.length}, left ${r[1] && r[1].left}`); }
+// 19. Subscription life: cancel keeps it to the end, renew extends, refund ends it, new phone restores, sharing blocked
+{ const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }); const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', PLAY_PACKAGE: 'il.chipi.app', PLAY_SA: JSON.stringify({ client_email: 'x@y.iam.gserviceaccount.com', private_key: pem }) }; const call = mkCall(env);
+  const tok = 'T'.repeat(40); G.product = 'chipi_premium_y'; G.state = 'SUBSCRIPTION_STATE_ACTIVE';
+  await call('/sub', { device: dev(1300), token: tok }, '25.0.0.1');
+  const st = async (d) => (await call('/sub', { device: d, action: 'status' }, '25.0.0.1'))[1].plan;
+  G.state = 'SUBSCRIPTION_STATE_CANCELED'; await call('/sub', { device: dev(1300), token: tok }, '25.0.0.1');
+  ok('cancelled: the plan stays until the paid period ends', await st(dev(1300)) === 'premium');
+  G.state = 'SUBSCRIPTION_STATE_ACTIVE'; await call('/sub', { device: dev(1301), token: tok }, '25.0.0.2');
+  ok('new phone: the same Google purchase restores the plan there, and the old phone loses it', await st(dev(1301)) === 'premium' && await st(dev(1300)) === 'free');
+  for (let i = 0; i < 3; i++) await call('/sub', { device: dev(1310 + i), token: tok }, '25.0.0.' + (3 + i));
+  const share = await call('/sub', { device: dev(1320), token: tok }, '25.0.0.9');
+  ok('one purchase cannot be shared across many phones', share[0] === 402 && share[1].error === 'too many phones', JSON.stringify(share[1]));
+  G.state = 'SUBSCRIPTION_STATE_EXPIRED'; DB.sq.prepare('UPDATE subs SET checked = 0').run();
+  let jobs = []; await w.scheduled({}, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs);
+  ok('refund or payment failure: Google reports it, the plan ends', await st(dev(1312)) === 'free');
+  G.state = 'SUBSCRIPTION_STATE_ACTIVE'; G.product = 'chipi_basic_m'; }
+// 21. Budget used up: free store results still come back; nothing found -> clear 'budget' answer
+{ reset(); globalThis.WOO = true; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.prepare("INSERT INTO usage VALUES (?, 'spend', 20000000)").run(month);
+  const r = await call('/live', { device: dev(1500), q: 'Woo Lamp 40W' }, '28.0.0.1'); globalThis.WOO = false;
+  const r2 = await call('/live', { device: dev(1501), q: 'nothing like this' }, '28.0.0.2');
+  ok('budget used up: free store answers still shown, no AI', AI.calls === 0 && r[0] === 200 && r[1].budget_out && r[1].verified.length > 0 && r2[0] === 429, `AI ${AI.calls}, free ${r[1] && r[1].verified.length}, other ${r2[0]}`); }
+// 22. 10,000 at once, some with a broken database: never above the cap
+{ reset(); const DB = mk(); let n = 0; const real = DB.prepare.bind(DB); DB.prepare = (sql) => { const o = real(sql); if (/UPDATE usage SET n = n \+/.test(sql) && (++n % 97 === 0)) { o.run = async () => { throw new Error('db down'); }; o.first = async () => { throw new Error('db down'); }; } return o; };
+  const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const rs = await Promise.all(Array.from({ length: 10000 }, (_, i) => call('/assist', { device: dev(20000 + i), msgs: [{ role: 'user', content: 'q' + i }] }, '30.' + (i >> 16) + '.' + ((i >> 8) & 255) + '.' + (i & 255)).catch(() => [500])));
+  const st = {}; rs.forEach(r => st[r[0]] = (st[r[0]] || 0) + 1);
+  ok('10,000 at once with database errors: spend never above the day cap', n > 0 && DB.sq.prepare("SELECT n FROM usage WHERE day = ? AND who = 'spend'").get(day).n <= 750000, `statuses ${JSON.stringify(st)}, AI calls ${AI.calls}, spend $${(DB.sq.prepare("SELECT n FROM usage WHERE day = ? AND who = 'spend'").get(day).n / 1e6).toFixed(3)}`); }
+// 23. Bot with many fake phones on one address and on many addresses
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); AI.ws = 0; AI.inTok = 500; AI.outTok = 100;
+  let one = 0; for (let i = 0; i < 60; i++) { const r = await call('/live', { device: dev(30000 + i), q: 'bot item ' + String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + (i / 26 | 0)) }, '31.0.0.1'); if (r[0] === 200) one++; }
+  AI.ws = 4; AI.inTok = 30000; AI.outTok = 1500;
+  ok('bot on one address with 60 fake phones: stops at 30', one === 30, `done ${one}`); }
+// 20. Real bill above the cap: everything paid switches off, owner told
+{ reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
+  await call('/assist', { device: dev(1400), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.1');
+  globalThis.BILL_CENTS = 300; DB.sq.prepare("UPDATE usage SET n = 2900000 WHERE day = ? AND who = 'spend'").run('2026-12'); 
+  const run = async () => { const RealDate = Date; globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.UTC(2026, 11, 9, 10, 5)])); } static now() { return RealDate.UTC(2026, 11, 9, 10, 5); } }; let jobs = []; await w.scheduled({}, env, { waitUntil(p) { jobs.push(p); } }); await Promise.all(jobs); globalThis.Date = RealDate; };
+  await run(); const r1 = await call('/assist', { device: dev(1401), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.2');
+  ok('real bill $3 with our count close: nothing stops', r1[0] === 200);
+  globalThis.BILL_CENTS = 2500; await run();
+  const r2 = await call('/assist', { device: dev(1402), msgs: [{ role: 'user', content: 'hi' }] }, '26.0.0.3');
+  const a = await call('/admin', {}, '26.0.0.4', { 'x-admin-key': 'k'.repeat(20) });
+  ok('real bill $25 (over the $20 cap): all paid features off, owner told, admin shows it', r2[0] === 503 && TG.some(t => /עצירת חירום/.test(t)) && a[1].real_bill.usd === 25 && a[1].real_bill.stopped, `helper ${r2[0]}, msgs ${TG.length}, bill ${a[1].real_bill.usd}`); }
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);
