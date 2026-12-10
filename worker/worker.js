@@ -3067,6 +3067,7 @@ async function admitadStatus(env, url) {
   const st = await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null);
   if (st) out.state = { phase: st.phase, off: st.off, total: st.total, sites: st.sites, note: st.note, done: st.done };
   // ?step=1 runs one sync step now, at most 40 times an hour (each step is one small API page)
+  if (url.searchParams.get('redo') && out.keys) { const s0 = (await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null)) || {}; if (s0.phase === 'idle') await memPut(env, 'adm:state', Object.assign(s0, { phase: 'all', off: 0 })); }
   if (url.searchParams.get('step') && out.keys) {
     await ensureUsage(env.DB); const hk = new Date().toISOString().slice(0, 13);
     await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(hk, 'admstep').run();
