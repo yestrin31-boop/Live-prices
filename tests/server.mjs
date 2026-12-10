@@ -371,6 +371,14 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const s1 = await post({ e: ['tool:fuel', 'tool:fuel', 'world:road', 'srch:empty', 'tool:אייפון', 'q:iphone 15', 'tool:' + 'x'.repeat(40), 5] }); const s2 = await post('not json');
   const rows = (await DB.prepare("SELECT who, n FROM usage WHERE who LIKE 'm:%' AND who != 'm:_all' ORDER BY who").all()).results.map(r => r.who + '=' + r.n).join(',');
   ok('Usage counts: whitelisted names only, nothing personal kept', s1 === 204 && s2 === 204 && rows === 'm:srch:empty=1,m:tool:fuel=2,m:world:road=1', rows); }
+// 32. CJ rules: a link that already has affiliate tracking (afsrc=1, cjevent) is passed through untouched; income states kept apart, 20% reserve
+{ reset(); const DB = mk(); const env = { DB, ADMIN_KEY: 'k' };
+  await DB.prepare("CREATE TABLE IF NOT EXISTS partners (id TEXT PRIMARY KEY, name TEXT, network TEXT, hosts TEXT, template TEXT, status TEXT, note TEXT, t INTEGER)").run();
+  await DB.prepare("INSERT INTO partners VALUES ('cj-x','X','cj','shop.co.il','https://www.anrdoezrs.net/click-1-2?url={url}','active','',?)").bind(Date.now()).run();
+  const get = async (q) => await w.fetch(new Request('https://x.dev/out?' + q), env, { waitUntil() {} });
+  const r1 = await get('p=cj-x&u=' + encodeURIComponent('https://shop.co.il/p?afsrc=1')), r2 = await get('p=cj-x&u=' + encodeURIComponent('https://shop.co.il/p?cjevent=abc')), r3 = await get('p=cj-x&u=' + encodeURIComponent('https://shop.co.il/p'));
+  const okKeep = r1.headers.get('Location') === 'https://shop.co.il/p?afsrc=1' && r2.headers.get('Location') === 'https://shop.co.il/p?cjevent=abc' && /anrdoezrs/.test(r3.headers.get('Location') || '');
+  ok('CJ: existing affiliate links are never overwritten (afsrc=1, cjevent)', okKeep, [r1.headers.get('Location'), r2.headers.get('Location'), r3.headers.get('Location')].join(' | ')); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });
@@ -382,7 +390,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await call('/admin', { action: 'partner_income', id: 'dc', ils: 120, orders: 2 }, '36.0.0.1', H);
   const rep = await call('/admin', {}, '36.0.0.1', H); const P = (rep[1].partners || []).find(x => x.id === 'dc');
   ok('partners: one per site, redirect wraps the link and counts it, other sites refused, income adds to affiliate revenue',
-    /נשמר/.test(a1[1].note || '') && /כפילות/.test(a2[1].note || '') && list.length === 1 && r.status === 302 && /a_aid=CHIPI&u=https%3A%2F%2Fwww.discovercars.com%2Fisrael/.test(r.headers.get('location')) && bad.status === 404 && n(DB, month, 'out:dc') === 1 && P && P.income_month === 120 && P.clicks_month === 1 && n(DB, month, 'rev:aff') === 120,
+    /נשמר/.test(a1[1].note || '') && /כפילות/.test(a2[1].note || '') && list.length === 1 && r.status === 302 && /a_aid=CHIPI&u=https%3A%2F%2Fwww.discovercars.com%2Fisrael/.test(r.headers.get('location')) && bad.status === 404 && n(DB, month, 'out:dc') === 1 && P && P.income_month === 120 && P.clicks_month === 1 && n(DB, month, 'rev:aff') === 96,  // 120 paid, 20% kept as reserve
     `a1 ${a1[1].note}, a2 ${a2[1].note}, list ${list.length}, out ${r.status} ${r.headers.get('location')}, bad ${bad.status}, clicks ${n(DB, month, 'out:dc')}, inc ${P && P.income_month}, rev ${n(DB, month, 'rev:aff')}`); }
 // 20. Real bill above the cap: everything paid switches off, owner told
 { reset(); TG = []; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ANTHROPIC_ADMIN_KEY: 'adm', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);

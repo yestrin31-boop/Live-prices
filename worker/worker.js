@@ -3142,10 +3142,14 @@ async function activePartners(env) {
 }
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 const hostIn = (h, list) => list.some(x => h === x || h.endsWith('.' + x));
+// A link that already carries another affiliate's tracking (CJ afsrc=1 / cjevent, Impact, Awin, Admitad, Rakuten, Amazon tag...)
+// is never re-wrapped: we pass it through as it is.
+const AFF_KEEP = /[?&](afsrc=1|cjevent=|cjdata=|irclickid=|clickref=|awc=|admitad_uid=|ranMID=|ranSiteID=|ranEAID=|aff_?id=|affiliate_?id=|tag=[^&]+-2\d\b)/i;
 async function partnerOut(env, url) {
   const pid = clean(url.searchParams.get('p'), 40), to = String(url.searchParams.get('u') || '');
   const P = (await activePartners(env)).find(x => x.id === pid), h = hostOf(to);
   if (!P || !/^https:\/\//.test(to) || !hostIn(h, P.hosts)) return new Response('Not found', { status: 404 });
+  if (AFF_KEEP.test(to)) { await ensureUsage(env.DB); await bump(env, today(), 'out:keep', 1); return new Response(null, { status: 302, headers: { Location: to, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } }); }
   await ensureUsage(env.DB); await bump(env, today(), 'out:' + P.id, 1); await bump(env, thisMonth(), 'out:' + P.id, 1);
   const dest = P.template.split('{url}').join(encodeURIComponent(to));
   return new Response(null, { status: 302, headers: { Location: dest, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
@@ -3168,20 +3172,29 @@ async function partnerAdmin(env, b) {
     PARTNERS = null; return 'נשמר';
   }
   if (b.action === 'partner_income') {
+    // States are kept apart: pending and approved are never money; only paid counts, minus reversals, minus a reserve.
     const id = clean(b.id, 40), ils = Math.max(0, Math.round(Number(b.ils) || 0)), orders = Math.max(0, Math.round(Number(b.orders) || 0)), m = /^\d{4}-\d{2}$/.test(String(b.month)) ? b.month : thisMonth();
-    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'affrev:' + id, ils).run();
-    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'afford:' + id, orders).run();
-    // The month's affiliate income in total is the sum over partners (it feeds the money already received, used by 'grow').
-    const tot = (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE 'affrev:%'").bind(m).first()) || {}).s) || 0;
-    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'rev:aff', tot).run();
+    const key = { pending: 'affpend:', approved: 'affappr:', reversed: 'affrevx:', paid: 'affrev:' }[String(b.state || 'paid')] || 'affrev:';
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, key + id, ils).run();
+    if (key === 'affrev:') await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'afford:' + id, orders).run();
+    if (ils > 0) await memPut(env, 'afflast:' + id, { t: Date.now(), state: key });
+    const sum = async (k) => (((await env.DB.prepare('SELECT SUM(n) s FROM usage WHERE day = ? AND who LIKE ?').bind(m, k + '%').first()) || {}).s) || 0;
+    const paid = await sum('affrev:'), rx = await sum('affrevx:');
+    // A reserve of AFF_RESERVE of the paid money is kept back against later cancellations (a network can take back commission).
+    const usable = Math.max(0, Math.floor((paid - rx) * (1 - AFF_RESERVE)));
+    await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(m, 'rev:aff', usable).run();
     return 'נשמר';
   }
   return null;
 }
+const AFF_RESERVE = 0.2;   // 20% of affiliate money received stays as a reserve for reversals
 async function partnerReport(env) {
   await partnersTable(env); const m = thisMonth();
   const list = (await env.DB.prepare('SELECT id, name, network, hosts, status, note, t FROM partners ORDER BY status, id').all()).results || [];
-  for (const p of list) { p.clicks_month = await usageN(env, m, 'out:' + p.id); p.clicks_today = await usageN(env, today(), 'out:' + p.id); p.income_month = await usageN(env, m, 'affrev:' + p.id); p.orders_month = await usageN(env, m, 'afford:' + p.id); }
+  for (const p of list) { p.clicks_month = await usageN(env, m, 'out:' + p.id); p.clicks_today = await usageN(env, today(), 'out:' + p.id); p.income_month = await usageN(env, m, 'affrev:' + p.id); p.orders_month = await usageN(env, m, 'afford:' + p.id);
+    p.pending_month = await usageN(env, m, 'affpend:' + p.id); p.approved_month = await usageN(env, m, 'affappr:' + p.id); p.reversed_month = await usageN(env, m, 'affrevx:' + p.id);
+    // inactivity: an active partner with no recorded commission for 150+ days may be closed by its network (some charge inactivity fees)
+    if (p.status === 'active') { const l = await memGet(env, 'afflast:' + p.id, 4000 * 864e5).catch(() => null); const since = l ? l.t : p.t; p.days_no_income = Math.floor((Date.now() - (since || Date.now())) / 864e5); p.inactive_warn = p.days_no_income >= 150; } }
   return list;
 }
 async function portalGo(env, url) {
