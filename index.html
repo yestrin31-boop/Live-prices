@@ -2375,7 +2375,7 @@ async function dealsToday(){const day=todayISO();if(DDEALS&&DDEALS.day==day)retu
    out.push({code:c.code,n:p.n,ch:chains[c.ch]||c.ch,q:c.q,P:c.P,r,pct:Math.round(pct*100),end:c.end||'',o,no:oth.length})}
   out.sort((a,b)=>b.pct-a.pct);const pick=[],first=new Set();for(const x of out){const w=spNorm(x.n).split(' ')[0];if(first.has(w))continue;first.add(w);pick.push(x);if(pick.length>=3)break}
   DDEALS={day,v:2,items:pick};LS.set('ddeals',DDEALS);return pick}catch(e){return []}finally{DDRUN=0}}
-const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.o?' · ✅ '+tr('זול גם מהמחיר הרגיל ב־{n} רשתות אחרות (הכי זול שם: {o})').replace('{n}',x.no).replace('{o}',nis(x.o)):x.no===0?' · '+tr('נמכר רק ברשת הזאת'):'')(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
+const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.o?' · ✅ '+tr('זול גם מהמחיר הרגיל ב־{n} רשתות אחרות (הכי זול שם: {o})').replace('{n}',x.no).replace('{o}',nis(x.o)):x.no===0?' · '+tr('נמכר רק ברשת הזאת'):'')+(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
 
 /* ===== Grandparents mode (round 9): in the simple mode the home starts with four big actions, a scam-warning card and official
    benefit links. No ads in this mode (adSlot already refuses). Nothing new is collected. ===== */
