@@ -1,32 +1,25 @@
-# Manual check (run by hand from GitHub Actions): what the official open datasets really contain, and their licence page.
-# Prints only dataset names, field names, row counts and a few sample rows of businesses (public registry data).
+# Manual check (run by hand from GitHub Actions): the exact licence metadata of the official vehicle datasets.
 import json, re, requests
 UA = {'User-Agent': 'Chipi source check (github.com/yestrin31-boop/Live-prices)'}
 CK = 'https://data.gov.il/api/3/action/'
-for q in ('מוסכים', 'מכוני רישוי', 'מספרי רישוי כלי רכב'):
+for pid in ('private-and-commercial-vehicles', 'musachim', 'private_vehicle_history_1', 'degem-rechev-wltp', 'recall'):
     try:
-        res = requests.get(CK + 'package_search', params={'q': q, 'rows': 8}, headers=UA, timeout=60).json()['result']['results']
+        p = requests.get(CK + 'package_show', params={'id': pid}, headers=UA, timeout=60).json().get('result') or {}
+        print('\n=== package', pid, '| title:', p.get('title'), '| license_id:', p.get('license_id'), '| license_title:', p.get('license_title'), '| license_url:', p.get('license_url'))
+        print('   org:', (p.get('organization') or {}).get('title'), '| author:', p.get('author'), p.get('author_email'), '| maintainer:', p.get('maintainer'), p.get('maintainer_email'))
+        print('   notes:', re.sub(r'\s+', ' ', p.get('notes') or '')[:900])
+        for x in p.get('extras') or []: print('   extra:', x)
+        for r in p.get('resources') or []: print('   res:', r.get('id'), r.get('name'), r.get('format'), r.get('datastore_active'))
     except Exception as e:
-        print('SEARCH FAIL', q, e); continue
-    print('\n=== search:', q, len(res))
-    for p in res:
-        print('-- dataset:', p.get('name'), '|', p.get('title'), '| licence:', p.get('license_id'), p.get('license_title'), '| org:', (p.get('organization') or {}).get('title'))
-        for r in p.get('resources') or []:
-            if not r.get('datastore_active'): continue
-            try:
-                j = requests.get(CK + 'datastore_search', params={'resource_id': r['id'], 'limit': 3}, headers=UA, timeout=60).json()['result']
-                print('   resource', r['id'], r.get('name'), 'rows', j.get('total'), 'modified', r.get('last_modified') or r.get('metadata_modified'))
-                print('   fields', [f['id'] for f in j['fields']])
-                for x in j['records']: print('   sample', json.dumps(x, ensure_ascii=False)[:400])
-            except Exception as e:
-                print('   resource fail', r['id'], e)
-for u in ('https://data.gov.il/terms', 'https://data.gov.il/faq', 'https://data.gov.il/api/3/action/license_list'):
+        print('FAIL', pid, e)
+try:
+    L = requests.get(CK + 'license_list', headers=UA, timeout=60).json()['result']
+    for l in L:
+        if l.get('id') in ('other-open', 'cc-by', 'odc-odbl', 'other-at', 'notspecified', 'gov-il'): print('LICENSE', json.dumps(l, ensure_ascii=False)[:600])
+except Exception as e: print('license_list fail', e)
+for q in ('רכב', 'דגמי רכב', 'ריקול', 'צמיגים'):
     try:
-        t = requests.get(u, headers=UA, timeout=60).text
-        t = re.sub(r'<[^>]+>', ' ', t); t = re.sub(r'\s+', ' ', t)
-        for kw in ('מסחרי', 'רישיון', 'license', 'שימוש חוזר', 'ציון', 'commercial'):
-            for m in re.finditer(kw, t):
-                print('TERMS', u, '…' + t[max(0, m.start() - 160):m.start() + 220] + '…'); break
-        print('LEN', u, len(t), t[:300])
-    except Exception as e:
-        print('TERMS FAIL', u, e)
+        res = requests.get(CK + 'package_search', params={'q': q, 'rows': 30}, headers=UA, timeout=60).json()['result']['results']
+        print('\n=== search', q, len(res))
+        for p in res: print('  ', p.get('name'), '|', p.get('title'), '|', p.get('license_id'), '|', (p.get('organization') or {}).get('title'))
+    except Exception as e: print('search fail', q, e)
