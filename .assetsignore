@@ -9,3 +9,6 @@ setup
 wrangler.toml
 README.md
 node_modules
+tests
+docs
+tools

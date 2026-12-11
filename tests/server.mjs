@@ -376,7 +376,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   ok('Bright Data answers after Serper, Israeli stores only; at 4,500 a month it stops (even if a setting asks more) and SerpApi takes over', okA && globalThis.BD_CALLS === 1 && globalThis.SERPAPI_CALLS === 1, `bd ${globalThis.BD_CALLS}, serpapi ${globalThis.SERPAPI_CALLS}, okA ${okA}`); }
 // 30. Admitad: token with the secret keys, catalogue read page by page, Israel flagged, joined programs marked; the public summary never shows keys, tokens or links
 { reset(); const DB = mk(); const call = mkCall({ DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec' }); globalThis.ADM_CALLS = [];
-  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q), { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec' }, { waitUntil() {} }); return [r.status, await r.text()]; };
+  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q, { headers: { 'x-admin-key': 'a'.repeat(20) } }), { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec', ADMIN_KEY: 'a'.repeat(20) }, { waitUntil() {} }); return [r.status, await r.text()]; };
   await get('?step=1'); await get('?step=1'); const [st, body] = await get('?list=all'); const j = JSON.parse(body);
   const p1 = (j.programs || []).find(x => x.id === 1), p2 = (j.programs || []).find(x => x.id === 2);
   ok('Admitad: catalogue read, Israel flagged, joined program marked, nothing secret in the public summary', st === 200 && j.count.n === 2 && p1 && p1.il === 2 && p1.conn === 'active' && p1.feeds === 1 && p1.max_pct === 5 && p2.il === 0 && !/csec|cid|tok|admitad.com\/g/.test(body) && (await DB.prepare("SELECT status FROM partners WHERE id = 'adm-1'").first()).status === 'approved', body.slice(0, 300)); }
@@ -443,7 +443,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
     `a ${a[1].note} | b ${b[1].note} | c ${c[1].note} | note ${pb.note} | conflicts ${JSON.stringify(c[1].legal && c[1].legal.conflicts)}`); }
 // 35. Feed watcher: a new approval tells the owner, the feed is sampled once per update, nothing from it is used until the owner approves, and the feed link never leaves the server
 { reset(); TG = []; globalThis.ADM_FEED = true; globalThis.FEED_GETS = 0; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
-  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q), env, { waitUntil() {} }); return [r.status, await r.text()]; };
+  const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q, { headers: { 'x-admin-key': AK } }), env, { waitUntil() {} }); return [r.status, await r.text()]; };
   for (let i = 0; i < 6; i++) await get('?step=1');
   const [, body] = await get('');
   const f = await DB.prepare('SELECT probe, use_ok FROM adm_feeds').first(); const pr = JSON.parse(f.probe || '{}');
@@ -481,6 +481,16 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   const left = DB.sq.prepare('SELECT id FROM watches').all().map(r => r.id).join(','), u = DB.sq.prepare("SELECT who FROM usage WHERE who LIKE '%devforget01'").all().length;
   const rep = await call('/report', { product_key: 'a', price: 1, store: 's', lat: 32, lng: 34 }, '44.0.0.1');
   ok('Right to deletion: /forget removes this phone\'s server data only; old crowd reports closed', f[0] === 200 && bad[0] === 400 && left === 'w2' && u === 0 && rep[0] === 410, `f ${JSON.stringify(f[1])} left ${left} usage ${u} report ${rep[0]}`); }
+// 36c. Incident review of the old crowd-report table: read-only counts for the owner, full rows only on request, key needed
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  const none = await call('/admin', { action: 'incident' }, '45.0.0.1', H);
+  await DB.prepare('CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, product_key TEXT NOT NULL, product_name TEXT, price REAL NOT NULL, store TEXT NOT NULL, lat REAL, lng REAL, device TEXT, created_at INTEGER NOT NULL)').run();
+  await DB.prepare('INSERT INTO reports (product_key, price, store, lat, lng, device, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('a', 5, 's', 32.1, 34.8, 'd1', Date.now() - 86400_000 * 40).run();
+  await DB.prepare('INSERT INTO reports (product_key, price, store, lat, lng, device, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind('b', 6, 's', null, null, 'd2', Date.now()).run();
+  const c = await call('/admin', { action: 'incident' }, '45.0.0.1', H), f = await call('/admin', { action: 'incident', full: true }, '45.0.0.1', H), no = await call('/admin', { action: 'incident' }, '45.0.0.2', {});
+  const kept = DB.sq.prepare('SELECT COUNT(*) n FROM reports').get().n;
+  const st1 = await w.fetch(new Request('https://x.dev/admitad-status?step=1'), env, { waitUntil() {} }), st2 = await w.fetch(new Request('https://x.dev/search-status'), env, { waitUntil() {} }), qu = await call('/quota', {}, '45.0.0.3');
+  ok('Incident review: counts without personal data, full rows only on request, admin key required, nothing deleted; old status pages need the key; old /quota closed', none[1].exists === false && c[1].summary.total === 2 && c[1].summary.with_location === 1 && c[1].summary.devices === 2 && !c[1].rows && f[1].rows.length === 2 && no[0] === 401 && kept === 2 && st1.status === 404 && st2.status === 404 && qu[0] === 410, JSON.stringify(c[1].summary) + ' status ' + st1.status + '/' + st2.status + ' quota ' + qu[0]); }
 // 37. Owner's rule: sources without documented permission start off; the owner switches one on; a terms change switches it off again
 { reset(); globalThis.CHIPI_SOURCES_ON = false; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, SERPER_KEY: 's', ANTHROPIC_API_KEY: 'x', TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   globalThis.SERPER_CALLS = 0; await call('/live', { device: dev(55001), q: 'Logitech MX Master 3S', quick: true }, '44.0.0.1'); const offCalls = globalThis.SERPER_CALLS;

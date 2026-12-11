@@ -2261,6 +2261,18 @@ async function chipiAdmin(env, request, origin) {
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+  // Incident review (11.12.2026): the old crowd-report table. Read-only. Counts by default; the full rows only on
+  // explicit request, for the owner to keep as evidence offline. Nothing is changed or deleted here.
+  if (b.action === 'incident') {
+    const q = async (sql) => { try { return (await env.DB.prepare(sql).all()).results || []; } catch (e) { return null; } };
+    const exists = await q("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reports'");
+    if (!exists || !exists.length) return json({ exists: false }, 200, origin);
+    const sum = (await q('SELECT COUNT(*) total, SUM(lat IS NOT NULL) with_location, COUNT(DISTINCT device) devices, COUNT(DISTINCT product_key) products, MIN(created_at) first, MAX(created_at) last FROM reports')) || [{}];
+    const days = await q("SELECT date(created_at / 1000, 'unixepoch') day, COUNT(*) n, COUNT(DISTINCT device) devices, SUM(lat IS NOT NULL) with_location FROM reports GROUP BY day ORDER BY day");
+    const out = { exists: true, summary: sum[0], by_day: days };
+    if (b.full === true) out.rows = await q('SELECT * FROM reports ORDER BY created_at');
+    return json(out, 200, origin);
+  }
   if (b.action === 'block') {
     const h = String(b.host || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h)) return json({ error: 'host' }, 400, origin);
@@ -3767,8 +3779,13 @@ export default {
       if (u.pathname.startsWith('/s/')) return portalPage(env, decodeURIComponent(u.pathname.slice(3)));
       if (u.pathname === '/go') return portalGo(env, u);
       if (u.pathname === '/out') return partnerOut(env, u);
-      if (u.pathname === '/search-status') return shopStatus(env, u);
-      if (u.pathname === '/admitad-status') return admitadStatus(env, u);
+      // Status pages (search providers, Admitad sync) need the admin key: without it they showed account state and could
+      // start an Admitad sync step.
+      if (u.pathname === '/search-status' || u.pathname === '/admitad-status') {
+        const k = request.headers.get('x-admin-key') || '';
+        if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(k, env.ADMIN_KEY)) return new Response('not found', { status: 404 });
+        return u.pathname === '/search-status' ? shopStatus(env, u) : admitadStatus(env, u);
+      }
       if (u.pathname === '/partners') return new Response(JSON.stringify((await activePartners(env)).map(p => ({ id: p.id, name: p.name, hosts: p.hosts }))), { headers: { 'content-type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' } });
       if (u.pathname === '/dgo') return dealGo(env, u, request);
     }
@@ -3806,7 +3823,7 @@ export default {
     if (path === '/branches') return chipiBranches(env, request, origin, ctx);
     if (path === '/abroad2') return chipiAbroad(env, request, origin, ctx);
     // The old /price and /abroad endpoints are closed: the app no longer uses them, and every AI call must pass the daily budget.
-    if (path === '/quota') return quotaLeft(env, request, origin);
+    if (path === '/quota') return json({ error: 'gone' }, 410, origin);   // old, unused by the app
     if (path === '/watch') return chipiWatch(env, request, origin);
     if (path === '/assist') return chipiAssist(env, request, origin);
     if (path === '/sub') return chipiSub(env, request, origin);
