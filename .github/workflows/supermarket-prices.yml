@@ -54,3 +54,14 @@ jobs:
           git add -A
           git commit -qm "Supermarket prices $(date -u +%F)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+      # Step 1 of making the code repository private: the same public data is also published to a separate public
+      # data-only repository. Runs only after the owner creates that repository and adds its token as a secret
+      # (DATA_REPO_TOKEN) and the variable DATA_REPO (for example yestrin31-boop/chipi-data). Until then it is skipped.
+      - name: Also publish to the public data repository (when set up)
+        if: ${{ vars.DATA_REPO != '' }}
+        env:
+          TOK: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          [ -n "$TOK" ] || { echo "DATA_REPO_TOKEN missing, skipped"; exit 0; }
+          cd out
+          git push -f "https://x-access-token:${TOK}@github.com/${{ vars.DATA_REPO }}.git" data

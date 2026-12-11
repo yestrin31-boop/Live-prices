@@ -16,6 +16,19 @@ for f in FILES:
         if IGNORE.match(h): continue
         found.setdefault(h, set()).add(os.path.relpath(p, ROOT))
 new = sorted(h for h in found if h not in ok_hosts)
+import datetime
+problems = []
+today = datetime.date.today()
+for h, v in approved['hosts'].items():
+    if v.get('kind') not in ('data', 'service', 'affiliate', 'infra', 'link'): problems.append(f'{h}: unknown kind')
+    try:
+        age = (today - datetime.date.fromisoformat(v.get('checked', ''))).days
+        if age > 180: problems.append(f'{h}: terms last checked {age} days ago, read them again')
+    except ValueError: problems.append(f'{h}: no "checked" date')
+    if v.get('kind') in ('data', 'service', 'affiliate', 'infra') and str(v.get('status', '')).startswith('on') and not v.get('permission'):
+        problems.append(f'{h}: switched on without a stated permission')
+if problems:
+    print('SOURCES REGISTRY PROBLEMS:'); [print('  ', x) for x in problems]; sys.exit(1)
 if new:
     print('NOT APPROVED (check licence/terms, add to tests/approved_sources.json with the owner\'s approval):')
     for h in new: print('  ', h, '<-', ', '.join(sorted(found[h])))

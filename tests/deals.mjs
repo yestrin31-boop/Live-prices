@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init) => {
   PAGES++;
   return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
 };
-const w = (await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs')).default;
+const WM = await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs'); const w = WM.default;
 const O = 'https://yestrin31-boop.github.io';
 const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
   const r = await w.fetch(new Request('https://x' + path, { method: 'POST', headers: { Origin: O, 'content-type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) }), env, { waitUntil() {} });
@@ -92,7 +92,7 @@ const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TAB
   ok('deals: an over-60% discount waits for a check; a normal one is shown', big[1].state === 'review' && pub[1].deals.length === 1 && pub[1].deals[0].id === fair[1].id);
   // phones seen for the first time 5 days ago; one brand new phone
   DB.sq.exec('CREATE TABLE IF NOT EXISTS devices (device TEXT PRIMARY KEY, first TEXT NOT NULL)');
-  for (const i of [1, 2, 3, 4, 5]) DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').run(dev(i), new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10));
+  for (const i of [1, 2, 3, 4, 5]) DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').run(await WM.__test.devCode(env, dev(i)), new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10));
   const r1 = await call('/deal_flag', { d: fair[1].id, device: dev(1), why: 'not_honored' }, '40.1.1.1');
   const r1b = await call('/deal_flag', { d: fair[1].id, device: dev(2), why: 'not_honored' }, '40.1.1.2');
   const rNew = await call('/deal_flag', { d: fair[1].id, device: dev(99), why: 'price' }, '42.2.2.2');

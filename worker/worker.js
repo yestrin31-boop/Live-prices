@@ -353,9 +353,21 @@ async function isOff(env, feature) {
 // is marked 'other-open' (not an explicit licence), so it stays off for the public until its terms are confirmed in writing.
 const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
+// The daily-users count keeps only a keyed code of the phone id, so it cannot be joined with price alerts or codes.
+let DEVK = null;
+async function devCode(env, device) {
+  if (!DEVK) DEVK = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-dev|' + (env.PLATE_KEY || env.ADMIN_KEY || env.ANTHROPIC_API_KEY || 'chipi')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return 'd' + [...new Uint8Array(await crypto.subtle.sign('HMAC', DEVK, new TextEncoder().encode(String(device))))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
+}
 async function seen(env, device) {
   if (!env.DB || !device) return;
   try {
+    const raw = String(device); device = await devCode(env, raw);
+    // one-time move of a phone counted before the change: keep its first day, drop the plain id
+    try { await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO devices (device, first) SELECT ?, first FROM devices WHERE device = ?").bind(device, raw),
+      env.DB.prepare('DELETE FROM devices WHERE device = ?').bind(raw),
+    ]); } catch {}
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS active (day TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (day, device))').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS devices (device TEXT PRIMARY KEY, first TEXT NOT NULL)').run();
     await env.DB.batch([
@@ -402,6 +414,7 @@ async function cleanup(env) {
   await env.DB.prepare('DELETE FROM usage WHERE length(day) = 10 AND day < ?').bind(old).run();
   await env.DB.prepare('DELETE FROM usage WHERE length(day) = 7 AND day < ?').bind(new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 7)).run();
   try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
+  try { await env.DB.prepare('DELETE FROM devices WHERE first < ?').bind(new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
   // The old crowd-report table is NOT cleaned up automatically: it is kept unchanged as evidence until the owner's
@@ -740,6 +753,8 @@ async function forgetDevice(env, request, origin) {
   const done = {};
   const run = async (name, sql, ...args) => { try { const r = await env.DB.prepare(sql).bind(...args).run(); done[name] = (r && r.meta && r.meta.changes) || 0; } catch { done[name] = 'none'; } };
   for (const t of ['watches', 'deal_codes', 'deal_reports', 'devices', 'active', 'reports', 'user_reports', 'subs']) await run(t, `DELETE FROM ${t} WHERE device = ?`, device);
+  const dc = await devCode(env, device);
+  for (const t of ['devices', 'active']) await run(t + '_coded', `DELETE FROM ${t} WHERE device = ?`, dc);
   await run('notices', 'UPDATE notices SET device = NULL WHERE device = ?', device);
   await run('usage', "DELETE FROM usage WHERE who LIKE ? OR who LIKE ?", '%:' + device, device);
   return json({ ok: true, deleted: done }, 200, origin);
@@ -1610,7 +1625,7 @@ async function chipiLive(env, request, origin, ctx) {
     if (devId) {
       await seen(env, devId);
       if (!sub) {
-        const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(devId).first().catch(() => null);
+        const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, devId)).first().catch(() => null);
         if (first && (Date.now() - Date.parse(first.first)) < 7 * 86400_000) per += LIVE_NEW_BONUS;
       }
       nM = await get(month, 'livedev:' + devId); nD = await get(day, 'livedev:' + devId);
@@ -2256,9 +2271,16 @@ async function chipiAdmin(env, request, origin) {
   let b = {};
   try { b = await request.json(); } catch {}
   // The daily backup job has its own key and can only read the backup.
-  if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && sameText(key, env.BACKUP_KEY)) return json(await backupData(env), 200, origin);
+  if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && sameText(key, env.BACKUP_KEY)) { try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS audit (t INTEGER NOT NULL, action TEXT, ip TEXT)').run(); await env.DB.prepare('INSERT INTO audit (t, action, ip) VALUES (?, ?, ?)').bind(Date.now(), 'backup', request.headers.get('CF-Connecting-IP') || '').run(); } catch {} return json(await backupData(env), 200, origin); }
   if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(key, env.ADMIN_KEY)) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
+  // Access record (security): every authorised admin action is written with its time and the monthly IP code, kept
+  // two years. Visitor request logs stay off; this records who touched the data, not who used the app.
+  try {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS audit (t INTEGER NOT NULL, action TEXT, ip TEXT)').run();
+    await env.DB.prepare('INSERT INTO audit (t, action, ip) VALUES (?, ?, ?)').bind(Date.now(), String(b.action || 'overview').slice(0, 40), request.headers.get('CF-Connecting-IP') || '').run();
+    await env.DB.prepare('DELETE FROM audit WHERE t < ?').bind(Date.now() - 730 * 86400_000).run();
+  } catch {}
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
   // Incident review (11.12.2026): the old crowd-report table. Read-only. Counts by default; the full rows only on
@@ -3169,7 +3191,7 @@ async function dealFlag(env, request, origin) {
   await ensureUsage(env.DB);
   if ((await usageN(env, today(), 'dfl:' + device)) >= 20 || (await usageN(env, today(), 'dfn:' + net)) >= 3) return json({ error: 'too many' }, 429, origin);
   await bump(env, today(), 'dfl:' + device, 1); await bump(env, today(), 'dfn:' + net, 1);
-  let first = null; try { first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(device).first(); } catch {}
+  let first = null; try { first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, device)).first(); } catch {}
   if (!first) await seen(env, device);   // first contact starts the 2-day clock
   const aged = first && (Date.now() - Date.parse(first.first + 'T00:00:00Z')) >= FLAG_AGE_DAYS * 86400_000;
   await env.DB.prepare('INSERT OR IGNORE INTO deal_reports (id, device, net, why, t) VALUES (?, ?, ?, ?, ?)').bind(id, device, aged ? net : 'new:' + net, why, Date.now()).run();
@@ -3868,4 +3890,4 @@ export default {
     })());
   },
 };
-export const __test = { dropBlocked, isOff };
+export const __test = { dropBlocked, isOff, devCode };
