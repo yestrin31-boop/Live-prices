@@ -3320,7 +3320,7 @@ let ING=null,ingTok=0;
 function ingAlg(){const my=LS.get('alg',[]);$('ingA').innerHTML=ALG.map(a=>'<button type="button" aria-pressed="'+my.includes(a[0])+'" data-k="'+a[0]+'">'+a[1]+'</button>').join('');
  $('ingA').querySelectorAll('button').forEach(b=>b.onclick=()=>{let m=LS.get('alg',[]);m=m.includes(b.dataset.k)?m.filter(x=>x!=b.dataset.k):m.concat(b.dataset.k);LS.set('alg',m);ingAlg();if(ING)ingDraw()})}
 function ingInit(){ingAlg();const f=e=>{const x=e.target.files&&e.target.files[0];e.target.value='';if(x)ingPhoto(x)};$('ingCam').onchange=f;$('ingGal').onchange=f;
- $('ingF').onsubmit=e=>{e.preventDefault();const v=$('ingQ').value.trim();if(v)ingRun(v,null,'')};if(ING)ingDraw()}
+ $('ingF').onsubmit=e=>{e.preventDefault();const v=$('ingQ').value.trim();if(v)ingRun(v,null,'');else{const o=$('ingOut');if(o){o.innerHTML='<p class="why" role="status">✏️ '+tr('כתוב שם של מוצר או הדבק את רשימת הרכיבים, או צלם את התווית.')+'</p>';try{trNode(o)}catch(e){}}$('ingQ').focus()}};if(ING)ingDraw()}
 const _otIng=window.openTool;window.openTool=k=>{_otIng(k);if(k=='ing')ingInit()};
 const _otCar=window.openTool;window.openTool=k=>{_otCar(k);if(k=='mycar'){try{carInit()}catch(e){}}};
 async function ingPhoto(f){let blob=f,th='';try{const url=URL.createObjectURL(f),im=await new Promise((r,j)=>{const i=new Image();i.onload=()=>r(i);i.onerror=j;i.src=url});
