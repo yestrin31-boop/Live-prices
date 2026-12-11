@@ -198,7 +198,12 @@ let FIXED_MICRO = 0;
 // money lock (ALLOW_ANTHROPIC etc.) must be open as well. Income adds budget only through the admin page (see 'grow').
 const OWNER_ILS_MAX = 100;
 let OWNER_ILS_MONTH = 0;
-const REVENUE_RESERVE = 0.4, REVENUE_TO_SERVICES = 0.5;
+// Reserve kept from net income before any paid service, set by the owner (REVENUE_RESERVE_PCT, 10..60). Default 30%:
+// income tax and National Insurance at the first brackets (about 15-20% of profit for a small sole trader) plus
+// commissions a network may still reverse (returns, cancellations: about 10%). An authorised dealer (osek murshe)
+// should add VAT (18%) on top. Share of the rest that may pay for services: REVENUE_TO_SERVICES_PCT (0..90, default 50).
+function revenueReserve(env) { const n = Number(env && env.REVENUE_RESERVE_PCT); return n >= 10 && n <= 60 ? n / 100 : 0.3; }
+function revenueToServices(env) { const n = Number(env && env.REVENUE_TO_SERVICES_PCT); return n >= 0 && n <= 90 && String(env && env.REVENUE_TO_SERVICES_PCT || '') !== '' ? n / 100 : 0.5; }
 function ownerSeedIls(env) { if (globalThis.CHIPI_MONEY_OPEN === true) return OWNER_ILS_MAX; const n = Number(env && env.OWNER_SEED_ILS); return n > 0 ? Math.min(OWNER_ILS_MAX, n) : 0; }
 let FX_USD = 0;
 function ownerCapUsd() { const r = FX_USD > 2 && FX_USD < 10 ? FX_USD : 4.5; return Math.min(MONTHLY_BUDGET_USD, OWNER_ILS_MONTH / (r * 1.18 * 1.03)); }
@@ -2402,9 +2407,8 @@ async function chipiAdmin(env, request, origin) {
     const rev = (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who IN ('rev:subs','rev:ads','rev:aff')").bind(thisMonth()).first()) || {}).s) || 0;
     let owed = 0;
     try { await subsTable(env); for (const r of ((await env.DB.prepare("SELECT plan, yearly FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')").bind(Date.now()).all()).results || [])) owed += subCapMicro(r.plan, !!r.yearly); } catch {}
-    // Reserve first: 40% of net income is kept for income tax, VAT, refunds and commissions a network may take back;
-    // at most half of the rest may go to paid services. Subscribers' allowances come out of that half.
-    const maxMicro = Math.max(0, Math.floor(rev * (1 - REVENUE_RESERVE) * REVENUE_TO_SERVICES / SAFE_USD_ILS * 1e6) - owed);
+    // Reserve first (owner-set, default 30%), then at most the owner-set share of the rest (default half) for paid services.
+    const maxMicro = Math.max(0, Math.floor(rev * (1 - revenueReserve(env)) * revenueToServices(env) / SAFE_USD_ILS * 1e6) - owed);
     const want = Math.max(0, Math.round((Number(b.usd) || 0) * 1e6));
     const set = Math.min(want, maxMicro);
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'grow', set).run();

@@ -561,5 +561,14 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const r = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.1', { 'x-admin-key': AK });
   const no = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.2', {});
   ok('agreements evidence: admin only, read-only, shows the approved list and every recorded join attempt', r[0] === 200 && r[1].approved_list_10_12.length === 21 && no[0] === 401, r[0] + ' ' + no[0]); }
+{ reset(); const AK = 'k'.repeat(20); const mkG = async (extra) => { const DB = mk(); const env = Object.assign({ DB, ADMIN_KEY: AK }, extra || {}); const call = mkCall(env);
+    await call('/admin', {}, '52.0.0.1', { 'x-admin-key': AK });
+    DB.sq.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'rev:aff', 1000)").run(new Date().toISOString().slice(0, 7));
+    await call('/admin', { action: 'grow', usd: 100000 }, '52.0.0.1', { 'x-admin-key': AK });
+    return (DB.sq.prepare("SELECT n FROM usage WHERE who = 'grow'").get() || {}).n || 0; };
+  const def = await mkG(), owner = await mkG({ REVENUE_RESERVE_PCT: '50', REVENUE_TO_SERVICES_PCT: '20' }), bad = await mkG({ REVENUE_RESERVE_PCT: '5', REVENUE_TO_SERVICES_PCT: '95' });
+  const S = 4.0; const exp = ils => Math.floor(ils / S * 1e6);
+  ok('income budget: 1,000 ILS received gives 350 ILS for services by default (30% reserve, half of the rest); the owner can change both; values outside the safe range fall back to the default',
+    def === exp(350) && owner === exp(100) && bad === exp(350), `${def} ${owner} ${bad} (expected ${exp(350)} ${exp(100)})`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
