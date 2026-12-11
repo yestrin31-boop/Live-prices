@@ -2170,9 +2170,11 @@ window.exGo=async how=>{const o=$('exOut2');if(!o)return;EXBYCITY=how==1;const s
   const all=await geoBox('exch',R_.box);if(!all)return say('לא הצלחנו לטעון את הרשימה. בדוק את החיבור ונסה שוב.');
   raw=[];for(const x of all){const [off,at]=onRoute(R_,x.la,x.lo);if(off<=(R_.road?.8:2))raw.push(Object.assign({off,at,d:km(me[0],me[1],x.la,x.lo)},x))}
   raw.sort((a,b)=>a.at-b.at);EXR={dn:R_.dn,D:R_.D,total:R_.total,road:R_.road}}
- else{for(const rk of [5,15,40,120]){const a=await geoGet('exch',me,rk);if(!a){raw=null;break}raw=a;if(raw.length>=12)break}
+ else{for(const rk of [5,15,40,120]){const a=await geoGet('exch',me,rk);if(!a){raw=null;break}raw=a;/* banks are many and mostly for their own customers: widen until there are enough exchange offices and post offices */if(raw.filter(x=>exKind(x.t||{})!='bank').length>=10)break}
   if(!raw)return say('לא הצלחנו לטעון את הרשימה. בדוק את החיבור ונסה שוב.');raw=raw.map(x=>Object.assign({d:km(me[0],me[1],x.la,x.lo)},x)).sort((a,b)=>a.d-b.d)}
- const seen=new Set();EXL=raw.filter(x=>{const k=x.la.toFixed(4)+','+x.lo.toFixed(4);if(seen.has(k))return false;seen.add(k);return true}).slice(0,40);
+ const seen=new Set();const U=raw.filter(x=>{const k=x.la.toFixed(4)+','+x.lo.toFixed(4);if(seen.has(k))return false;seen.add(k);return true});
+ /* keep the order (distance or route), but never let banks push out exchange offices and post offices: up to 30 of those + up to 15 banks */
+ {let nb=0,nn=0;EXL=U.filter(x=>exKind(x.t||{})=='bank'?(++nb<=15):(++nn<=30))}
  if(document.body.contains(o))exDraw()};
 function exDraw(){const o=$('exOut2');if(!o)return;
  let L=EXL.map(x=>Object.assign({k:exKind(x.t||{}),st:x.t&&x.t.opening_hours&&typeof ohNow=='function'?ohNow(x.t.opening_hours):null},x));
@@ -2182,7 +2184,7 @@ function exDraw(){const o=$('exOut2');if(!o)return;
  const head=EXR?'<div class="mood fwink">'+chipi('wink',52)+'<span><b>'+tr('מצאתי {n} מקומות בדרך').replace('{n}',L.length)+'</b><small>'+tr('ליעד:')+' <bdi data-noi18n>'+esc(EXR.dn)+'</bdi> · '+kmT(EXR.total)+'</small></span></div>':
   '<p><b>'+tr('הכי קרובים אל:')+'</b> <bdi data-noi18n>'+esc(EXWHO)+'</bdi> · '+tr('{a} צ׳יינג׳ים, {b} סניפי דואר, {c} בנקים').replace('{a}',cnt.chg).replace('{b}',cnt.post).replace('{c}',cnt.bank)+'</p>';
  if(!L.length){o.innerHTML=head+'<p class="why">'+tr(EXF=='open'?'אף מקום ברשימה לא מסומן במפה כפתוח עכשיו. ייתכן שהשעות פשוט לא סומנו – כדאי להתקשר.':'לא מצאתי מקום כזה באזור. נסה "הכול" או חיפוש לפי עיר.')+'</p>';try{trNode(o)}catch(e){}return}
- o.innerHTML=head+(EXR?'<p class="fine">'+tr('לפי סדר הדרך. ליד כל מקום: כמה רחוק מתחילת הדרך וכמה סטייה מהמסלול.')+'</p>':'')+'<ul class="mcl">'+L.slice(0,25).map((x,i)=>{const t=x.t||{},kk=EXK[x.k],nm=t['name:'+LNG()]||t.name||t.brand||t.operator||tr(kk[1]),addr=[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' '),ph=String(t.phone||t['contact:phone']||'').replace(/[^\d+]/g,'');
+ o.innerHTML=head+(EXR?'<p class="fine">'+tr('לפי סדר הדרך. ליד כל מקום: כמה רחוק מתחילת הדרך וכמה סטייה מהמסלול.')+'</p>':'')+'<ul class="mcl">'+L.slice(0,45).map((x,i)=>{const t=x.t||{},kk=EXK[x.k],nm=t['name:'+LNG()]||t.name||t.brand||t.operator||tr(kk[1]),addr=[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' '),ph=String(t.phone||t['contact:phone']||'').replace(/[^\d+]/g,'');
   return '<li class="fst"><span class="fic" aria-hidden="true">'+kk[0]+'</span><span class="fnm"><b data-noi18n>'+esc(nm)+'</b><small><span class="tg r">'+tr(kk[1])+'</span>'+(x.k=='bank'?' '+tr('לרוב רק ללקוחות הבנק'):'')+'</small>'+
    (addr?'<small>📍 <bdi data-noi18n>'+esc(addr)+'</bdi></small>':'')+'<small>'+(EXR?'🗺️ '+rtLabel(x.at,x.off):'↔️ '+dd(x.d)+' '+(EXBYCITY?tr('ממרכז {c}, בקו אווירי').replace('{c}',esc(EXWHO)):tr('ממך, בקו אווירי')))+'</small>'+
    (t.opening_hours?'<small>⏰ <bdi dir="ltr" data-noi18n>'+esc(t.opening_hours)+'</bdi> '+(x.st?(x.st.open?'<span class="tg r">'+tr('פתוח עכשיו')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+' '+tr('(לפי המפה)')+'</small>':'<small>⏰ '+tr('שעות לא ידועות – כדאי להתקשר')+'</small>')+
