@@ -266,6 +266,15 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await call('/admin', { action: 'store', id: 's1', status: 'live', adm_ok: true }, '21.0.0.1', H);
   const st3 = DB.sq.prepare("SELECT status FROM stores WHERE id = 's1'").get().status;
   ok('portal: Admitad advertiser held back until the owner confirms; other stores go live', /^ADMITAD:/.test(a[1].note || '') && st1 === 'pending' && st2 === 'live' && st3 === 'live', `${st1}/${st2}/${st3} ${String(a[1].note||'').slice(0,30)}`); }
+// 13c. "Forget me" keeps the privacy-incident evidence (legal hold) and records the request for the owner
+{ const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env);
+  await call('/admin', {}, '22.0.0.1', { 'x-admin-key': 'k'.repeat(20) });
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, product_key TEXT, product_name TEXT, price REAL, store TEXT, lat REAL, lng REAL, device TEXT, created_at INTEGER)");
+  DB.sq.prepare("INSERT INTO reports (product_key, price, store, lat, lng, device, created_at) VALUES ('k', 5, 's', 32.1, 34.8, 'dev12345678', 1)").run();
+  const r = await call('/forget', { device: 'dev12345678' }, '22.0.0.2');
+  const kept = DB.sq.prepare("SELECT COUNT(*) AS n FROM reports WHERE device = 'dev12345678'").get().n;
+  const hold = DB.sq.prepare("SELECT COUNT(*) AS n FROM notices WHERE kind = 'forget_hold' AND note = 'dev12345678'").get().n;
+  ok('forget-me: incident evidence kept under legal hold, request recorded for the owner', r[0] === 200 && kept === 1 && hold === 1, `status ${r[0]} kept ${kept} hold ${hold}`); }
 // 14. Budget grows only from real income, after what subscribers are owed
 { const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env); const H = { 'x-admin-key': 'k'.repeat(20) };
   const a = await call('/admin', { action: 'grow', usd: 50 }, '20.0.0.1', H);

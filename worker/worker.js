@@ -814,7 +814,12 @@ async function forgetDevice(env, request, origin) {
   await bump(env, today(), ipk, 1);
   const done = {};
   const run = async (name, sql, ...args) => { try { const r = await env.DB.prepare(sql).bind(...args).run(); done[name] = (r && r.meta && r.meta.changes) || 0; } catch { done[name] = 'none'; } };
-  for (const t of ['watches', 'deal_codes', 'deal_reports', 'devices', 'active', 'reports', 'user_reports', 'subs']) await run(t, `DELETE FROM ${t} WHERE device = ?`, device);
+  for (const t of ['watches', 'deal_codes', 'deal_reports', 'devices', 'active', 'user_reports', 'subs']) await run(t, `DELETE FROM ${t} WHERE device = ?`, device);
+  // LEGAL HOLD (privacy incident 5.12–11.12.2026, CLAUDE.md §15): rows in `reports` are evidence and are not deleted here.
+  // The request is recorded for the owner (device id in `note`, which the anonymising step below leaves), who deletes
+  // the rows after the investigation and tells the person.
+  try { const h = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE device = ?').bind(device).first();
+    if (h && h.n > 0) { await noticeTable(env); await env.DB.prepare("INSERT INTO notices (kind, text, status, note, t) VALUES ('forget_hold', ?, 'new', ?, ?)").bind('בקשת מחיקה: ' + h.n + ' רשומות בטבלת reports נשמרות כראיה לאירוע הפרטיות עד סיום הבדיקה. למחוק אחרי הבדיקה ולהודיע לפונה.', device, Date.now()).run(); done.reports = 'held: ' + h.n; } } catch { done.reports = 'none'; }
   const dc = await devCode(env, device);
   for (const t of ['devices', 'active']) await run(t + '_coded', `DELETE FROM ${t} WHERE device = ?`, dc);
   await run('notices', 'UPDATE notices SET device = NULL WHERE device = ?', device);
