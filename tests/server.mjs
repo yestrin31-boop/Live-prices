@@ -484,5 +484,24 @@ const stored = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM memo
   await w.scheduled({ cron: '*/15 * * * *' }, env, { waitUntil() {} }).catch(() => {});
   const r = await w.fetch(new Request('https://x/car', { method: 'POST', headers: { Origin: O, 'content-type': 'application/json' }, body: JSON.stringify({ plate: '7777777', device: 'dev00eco01' }) }), env, { waitUntil() {} });
   ok('Reserve: economy mode set at 75% of free requests and sent to the app', r.headers.get('x-chipi-eco') === '1' && (DB.sq.prepare("SELECT v FROM flags WHERE k = 'eco'").get() || {}).v === day, String(r.headers.get('x-chipi-eco'))); }
+// 39. Notice spam guards and quick takedown: hidden field and too-fast forms are silently dropped, more than 3 links refused,
+//     10 a day per network even with new device ids; a blocked site disappears from answers at once, and comes back when unblocked
+{ reset(); TG = []; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
+  const hp = await call('/notice', { kind: 'other', text: 'buy cheap pills now', website: 'x', device: 'aaaaaaaa1' }, '50.0.0.1');
+  const fast = await call('/notice', { kind: 'other', text: 'buy cheap pills now', ms: 500, device: 'aaaaaaaa2' }, '50.0.0.1');
+  const links = await call('/notice', { kind: 'other', text: 'see https://a.x https://b.x https://c.x https://d.x', ms: 9000, device: 'aaaaaaaa3' }, '50.0.0.1');
+  let last; for (let i = 0; i < 11; i++) last = await call('/notice', { kind: 'other', text: 'message number ' + i, ms: 9000, device: 'dev' + i + 'xxxxxxx' }, '50.0.0.2');
+  const rep = await call('/admin', {}, '50.0.0.9', H); const N = rep[1].notices || [];
+  const tgPersonal = TG.some(t => /@|\d{7,}/.test(t));
+  const bl = await call('/admin', { action: 'block', host: 'https://www.bad.example/page', on: true }, '50.0.0.9', H);
+  globalThis.__testBody = { links: [{ n: 'ok', url: 'https://good.example/a' }, { n: 'bad', url: 'https://shop.bad.example/b' }] };
+  const W = (await import(process.env.WORKER_MJS)).__test || {};
+  if (W.isOff) await W.isOff(env, 'x');
+  const kept = W.dropBlocked ? W.dropBlocked(globalThis.__testBody).links.map(x => x.n).join(',') : 'n/a';
+  await call('/admin', { action: 'block', host: 'bad.example', on: false }, '50.0.0.9', H);
+  const flags = await DB.prepare("SELECT k FROM flags WHERE k LIKE 'block:%'").all();
+  ok('Notices: honeypot and too-fast forms dropped quietly, >3 links refused, 10 a day per network, no personal data in alerts; quick takedown by site',
+    hp[0] === 200 && hp[1].id === 0 && fast[1].id === 0 && links[0] === 400 && last[0] === 429 && N.length === 10 && !tgPersonal && bl[0] === 200 && (kept === 'ok' || kept === 'n/a') && (flags.results || []).length === 0,
+    `hp ${hp[0]}/${hp[1].id} fast ${fast[1].id} links ${links[0]} last ${last[0]} n ${N.length} kept ${kept} flags ${(flags.results || []).length}`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

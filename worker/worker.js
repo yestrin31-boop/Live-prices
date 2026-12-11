@@ -800,9 +800,14 @@ async function addNotice(env, request, origin) {
   if (!NOTICE_KINDS.test(kind) || text.length < 5) return json({ error: 'missing fields' }, 400, origin);
   const u = String(b.url || '').trim(), url = /^https?:\/\/\S{3,}$/.test(u) ? u.slice(0, 400) : '';
   const device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : '';
-  const who = 'notice:' + (device || request.headers.get('cf-connecting-ip') || 'x'), d = today();
+  // spam guards: a hidden field people never fill, a minimum time to write, at most 3 links, and limits per device and per network
+  if (String(b.website || '').trim() || (b.ms != null && +b.ms < 3000)) return json({ ok: true, id: 0 }, 200, origin);
+  if ((text.match(/https?:\/\//g) || []).length > 3) return json({ error: 'too many links' }, 400, origin);
+  const ip = request.headers.get('cf-connecting-ip') || 'x', net = 'notice-net:' + (ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip);
+  const who = 'notice:' + (device || ip), d = today();
   await noticeTable(env); await ensureUsage(env.DB);
-  if (await usageN(env, d, who) >= 5) return json({ error: 'too many' }, 429, origin);
+  if (await usageN(env, d, who) >= 5 || await usageN(env, d, net) >= 10) return json({ error: 'too many' }, 429, origin);
+  await bump(env, d, net, 1);
   if (await usageN(env, d, 'notice:all') >= 300) return json({ error: 'busy' }, 429, origin);
   await bump(env, d, who, 1); await bump(env, d, 'notice:all', 1);
   const r = await env.DB.prepare('INSERT INTO notices (kind, url, text, contact, lang, device, t) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id').bind(kind, url, text, clean(b.contact, 120), clean(b.lang, 5), device, Date.now()).first();
@@ -904,10 +909,20 @@ function cors(origin) {
   };
 }
 
+// Quick takedown: a site the owner blocked (admin action 'block') is removed from every answer the app gets,
+// at once and without a deploy: any item whose link is on that site is dropped.
+function blockedHosts() { return Object.keys(FLAGS || {}).filter(k => k.startsWith('block:') && FLAGS[k] === '1').map(k => k.slice(6)); }
+function dropBlocked(body) {
+  const B = blockedHosts(); if (!B.length) return body;
+  const hit = o => { for (const k of ['url', 'u', 'link', 'href']) { const v = o && o[k]; if (typeof v === 'string' && /^https?:/.test(v)) { try { const h = new URL(v).hostname.replace(/^www\./, ''); if (B.some(b => h === b || h.endsWith('.' + b))) return true; } catch {} } } return false; };
+  const walk = (x, d) => { if (d > 6 || !x || typeof x !== 'object') return x; if (Array.isArray(x)) return x.filter(i => !hit(i)).map(i => walk(i, d + 1)); const o = {}; for (const k in x) o[k] = walk(x[k], d + 1); return o; };
+  try { return walk(body, 0); } catch { return body; }
+}
 function json(body, status, origin) {
   // economy mode (most of today's free requests are used): the app is told to skip anything optional until tomorrow,
   // so searches, the basket and safety information keep working instead of the server stopping for everyone
   const eco = FLAGS && FLAGS.eco === today() ? { 'x-chipi-eco': '1' } : {};
+  if (FLAGS && status === 200 && body && typeof body === 'object') body = dropBlocked(body);
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin), ...eco },
@@ -2229,6 +2244,13 @@ async function chipiAdmin(env, request, origin) {
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   let note = '';
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
+  if (b.action === 'block') {
+    const h = String(b.host || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h)) return json({ error: 'host' }, 400, origin);
+    if (b.on) await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('block:' + h, '1').run();
+    else await env.DB.prepare('DELETE FROM flags WHERE k = ?').bind('block:' + h).run();
+    FLAGS = null; FLAGS_T = 0; note = (b.on ? 'blocked ' : 'unblocked ') + h;
+  }
   if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     if (DEFAULT_OFF.has(b.feature)) await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('on:' + b.feature, b.off ? '0' : '1').run();
@@ -3779,8 +3801,13 @@ export default {
       try { await noteSubCaps(env); } catch (e) { console.log('subcaps', e && e.message); }
       try { if (new Date().getUTCMinutes() < 15) await billGuard(env); } catch (e) { console.log('bill', e && e.message); }
       try { await termsWatch(env, false); } catch (e) { console.log('terms', e && e.message); }
-      try { await noticeTable(env); await env.DB.prepare("UPDATE notices SET contact = '' WHERE status != 'new' AND done_t < ? AND contact != ''").bind(Date.now() - 365 * 864e5).run(); } catch {}
+      // keep as little as possible, for as short as possible: the device id only for 30 days (it is there for the limits),
+      // contact details a year after the notice is closed, and the whole closed notice after two years
+      try { await noticeTable(env); await env.DB.prepare("UPDATE notices SET contact = '' WHERE status != 'new' AND done_t < ? AND contact != ''").bind(Date.now() - 365 * 864e5).run();
+        await env.DB.prepare("UPDATE notices SET device = '' WHERE t < ? AND device != ''").bind(Date.now() - 30 * 864e5).run();
+        await env.DB.prepare("DELETE FROM notices WHERE status != 'new' AND done_t < ?").bind(Date.now() - 730 * 864e5).run(); } catch {}
       try { await env.DB.prepare('DELETE FROM prices WHERE t < ?').bind(Date.now() - 400 * 24 * 3600_000).run(); } catch {}
     })());
   },
 };
+export const __test = { dropBlocked, isOff };
