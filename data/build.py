@@ -16,7 +16,18 @@ CERBERUS = {
     'RamiLevi': 'רמי לוי', 'osherad': 'אושר עד', 'yohananof': 'יוחננוף', 'TivTaam': 'טיב טעם',
     'doralon': 'AM:PM / אלונית', 'Keshet': 'קשת טעמים', 'freshmarket': 'פרשמרקט', 'Stop_Market': 'סטופ מרקט',
     'politzer': 'פוליצר', 'SalachD': 'סאלח דבאח',
+    # Not added (11.12.2026): Cofix, Super Yuda and Yellow answer differently or need a published password; small chains.
 }
+# Chains on the Bina Projects platform (<prefix>.binaprojects.com): prefix -> name shown in the app. Added 11.12.2026.
+# Good Pharm adds a pharm chain (cosmetics, toiletries, baby). All are files the chains must publish by law.
+BINA = {
+    'goodpharm': 'גוד פארם', 'zolvebegadol': 'זול ובגדול', 'kingstore': 'קינג סטור', 'superbareket': 'סופר ברקת',
+    'shefabirkathashem': 'שפע ברכת השם', 'supersapir': 'סופר ספיר', 'shuk-hayir': 'שוק העיר', 'maayan2000': 'מעיין 2000',
+}
+# Wolt Market publishes its stores' files on a public index (Wolt is a large retailer under the law). Added 11.12.2026.
+WOLT = 'https://wm-gateway.wolt.com/isr-prices/public/v1/'
+# Chains that block access from outside Israel (where the daily build runs), so they are not in the data yet:
+# Super-Pharm, Victory, Carrefour/Yeinot Bitan, Hazi Hinam, Mahsanei Hashuk, Nativ Hached, H. Cohen.
 # Shufersal publishes on its own site; its formats have different prices.
 SHUFERSAL_SUB = {'1': 'שופרסל שלי', '2': 'שופרסל דיל', '3': 'שערי רווחה', '5': 'Be', '6': 'יש חסד', '7': 'שופרסל אקספרס', '8': 'יוניברס', '15': 'יש בשכונה', '18': 'יש Good'}
 SKIP_SUB = {'32'}   # Cash & Carry: wholesale
@@ -60,7 +71,7 @@ def items_of(xml_text):
         unit = f.get('unitqty', '') or f.get('unitofmeasure', '')
         out.append({
             'code': code.lstrip('0') or code,
-            'name': f.get('itemname', ''),
+            'name': re.sub(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', f.get('itemname', '')).strip(),   # Wolt names start with direction marks
             'maker': f.get('manufacturername', '') or f.get('manufacturename', ''),
             'size': (re.sub(r'\.0+$', '', qty) + ' ' + unit).strip() if qty and qty not in ('0', '0.00') else '',
             'price': round(price, 2),
@@ -117,13 +128,38 @@ def shufersal():
 
 
 
+def bina(prefix):
+    s = requests.Session()
+    s.headers['User-Agent'] = UA
+    base = f'https://{prefix}.binaprojects.com/'
+    lst = s.post(base + 'MainIO_Hok.aspx', data={'WStore': '', 'WDate': '', 'WFileType': '0'}, timeout=60).json()
+    names = [x['FileNm'] for x in lst if str(x.get('FileNm', '')).lower().startswith('pricefull')]
+    return s, [(sub, name, ('bina', base, name)) for sub, name, _ in pick([(n, n) for n in names])]
+
+
+def bina_url(s, base, name):
+    j = s.get(base + 'Download.aspx', params={'FileNm': name}, timeout=60).json()
+    return j[0]['SPath'].replace('\\', '/')
+
+
+def wolt():
+    s = requests.Session()
+    s.headers['User-Agent'] = UA
+    idx = s.get(WOLT + 'index.html', timeout=60).text
+    day = re.findall(r'href="(\d{4}-\d{2}-\d{2})\.html"', idx)[0]
+    h = s.get(WOLT + day + '.html', timeout=60).text
+    files = [(re.search(r'(PriceFull[^/"]+)$', u).group(1), WOLT + u) for u in re.findall(r'href="(download/[^"]*PriceFull[^"]+)"', h)]
+    return s, pick(files)
+
+
 def collect():
     data = {}      # code -> {'names': Counter, 'maker', 'size', 'w', 'p': {chainKey: [prices]}}
     chains = {}
-    jobs = [('shufersal', None)] + [('cerberus', u) for u in CERBERUS]
+    jobs = [('shufersal', None)] + [('cerberus', u) for u in CERBERUS] + [('bina', b) for b in BINA] + [('wolt', 'wolt')]
     for kind, user in jobs:
         try:
-            s, chosen = shufersal() if kind == 'shufersal' else cerberus(user)
+            s, chosen = (shufersal() if kind == 'shufersal' else cerberus(user) if kind == 'cerberus'
+                         else bina(user) if kind == 'bina' else wolt())
         except Exception as e:
             log('skip', kind, user, e)
             continue
@@ -133,10 +169,16 @@ def collect():
                 continue
             if kind == 'shufersal':
                 key, label = 'sh' + sub, SHUFERSAL_SUB.get(sub.lstrip('0'), 'שופרסל')
-            else:
+            elif kind == 'cerberus':
                 key, label = user.lower(), CERBERUS[user]
+            elif kind == 'bina':
+                key, label = user.replace('-', ''), BINA[user]
+            else:
+                key, label = 'wolt', 'וולט מרקט'
             chains[key] = label
             try:
+                if isinstance(url, tuple):
+                    url = bina_url(s, url[1], url[2])
                 raw = s.get(url, timeout=120).content
                 items = items_of(text_of(raw))
             except Exception as e:
