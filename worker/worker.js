@@ -351,7 +351,7 @@ async function isOff(env, feature) {
 // Google Shopping results (Serper, Bright Data, SerpApi) and AI reading of store pages (live and abroad checks)
 // Off until the owner switches them on: no documented commercial permission yet. src_cars: the plate registry on data.gov.il
 // is marked 'other-open' (not an explicit licence), so it stays off for the public until its terms are confirmed in writing.
-const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars']);
+const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
 async function seen(env, device) {
   if (!env.DB || !device) return;
@@ -2909,6 +2909,8 @@ async function chipiStore(env, request, origin) {
   let b = {}; try { b = JSON.parse((await request.text()).slice(0, PORTAL_MAX_BYTES)); } catch { return json({ error: 'bad request' }, 400, origin); }
   await portalTables(env); await ensureUsage(env.DB);
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown', d = today();
+  // New business sign-ups stay closed until the owner opens them (staged launch); existing accounts keep working.
+  if (b.action === 'join' && await isOff(env, 'portal')) return json({ error: 'off', why: 'business sign-up is not open yet' }, 503, origin);
   if (b.action === 'join') {
     if ((await usageN(env, d, 'sj:' + ip)) >= PORTAL_JOIN_PER_IP) return json({ error: 'too many', why: 'limit per day' }, 429, origin);
     const site = publicSite(String(b.site || '')), name = clean(b.name, 60), email = clean(b.email, 100);
