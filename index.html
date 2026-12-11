@@ -1036,7 +1036,7 @@ const API_URL='https://live-prices.chipiapp1.workers.dev';/* after Cloudflare se
 const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.readAsDataURL(b)});
 const WSMP=API_URL?{json:async(prompt,o)=>{const body={prompt};if(o&&o.images&&o.images[0]){body.image=await b64(o.images[0]);body.mime=o.images[0].type||'image/jpeg'}
  body.device=devId();const r=await fetch(API_URL.replace(/\/$/,'')+'/identify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).catch(()=>{throw {code:'server'}});
- if(!r.ok){const j=await r.json().catch(()=>null);if(j&&(j.error=='budget'||j.status==429))throw {code:'budget'};if(r.status==429&&j)throw {code:'rate_limited'};throw {code:'server'}}return await r.json()}}:null;
+ if(!r.ok){const j=await r.json().catch(()=>null);if(j&&(j.error=='budget'||j.error=='off'||j.status==429))throw {code:'budget'};if(r.status==429&&j)throw {code:'rate_limited'};throw {code:'server'}}return await r.json()}}:null;
 async function realLive(st){const my=++tok,bar=vf.dataset.m=='bar';vfReset();stream=st;const v=document.createElement('video');v.playsInline=true;v.muted=true;v.autoplay=true;v.srcObject=st;v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:center';vf.prepend(v);
  /* zoom: real camera zoom when the phone supports it, otherwise digital (crop) */
  let dz=1;const trk=st.getVideoTracks&&st.getVideoTracks()[0];let cz=null,torch=false;try{const cp=trk&&trk.getCapabilities&&trk.getCapabilities();if(cp&&cp.zoom&&cp.zoom.max>1)cz=cp.zoom;torch=!!(cp&&cp.torch)}catch(e){}
@@ -3068,7 +3068,7 @@ window.askSend=async()=>{const inp=$('chi'),q=(inp.value||'').trim();if(!q||askS
  inp.value='';CHAT.push({role:'user',content:q});askSend.busy=1;drawChat(1);
  try{const r=await fetch(API_URL.replace(/\/$/,'')+'/assist',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({device:devId(),lang:S.lang||'he',msgs:CHAT.slice(-8)})});
   const j=await r.json().catch(()=>({}));
-  if(r.status==429||r.status==503)CHAT.push({role:'assistant',content:j.error=='limit'?tr('הגעת ל־{n} שאלות היום. מחר אפשר לשאול שוב 😊').replace('{n}',j.per||15):(faqFor(q)||tr('העוזר החכם סיים את המכסה של היום. בינתיים אפשר לבחור נושא מהרשימה למטה, ומחר אפשר לשאול כל שאלה.')),chips:1});
+  if(r.status==429||r.status==503)CHAT.push({role:'assistant',content:j.error=='limit'?tr('הגעת ל־{n} שאלות היום. מחר אפשר לשאול שוב 😊').replace('{n}',j.per||15):j.error=='off'?(faqFor(q)||tr('העוזר החכם מושבת זמנית. בינתיים אפשר לחפש מוצר או לבחור כלי מהרשימה.')):(faqFor(q)||tr('העוזר החכם סיים את המכסה של היום. בינתיים אפשר לבחור נושא מהרשימה למטה, ומחר אפשר לשאול כל שאלה.')),chips:1});
   else if(!r.ok||!j.text)CHAT.push({role:'assistant',content:tr('לא הצלחתי לענות כרגע. נסה שוב.')});
   else{CHAT.push({role:'assistant',content:j.text,go:wantP||''});try{if(S.read)speak(j.text)}catch(e){}}
  }catch(e){CHAT.push({role:'assistant',content:tr('אין חיבור לאינטרנט כרגע.')})}
