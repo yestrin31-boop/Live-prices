@@ -351,7 +351,8 @@ async function isOff(env, feature) {
 // Google Shopping results (Serper, Bright Data, SerpApi) and AI reading of store pages (live and abroad checks)
 // Off until the owner switches them on: no documented commercial permission yet. src_cars: the plate registry on data.gov.il
 // is marked 'other-open' (not an explicit licence), so it stays off for the public until its terms are confirmed in writing.
-const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal']);
+// src_admitad: the background Admitad sync waits for Admitad's written answer (owner decision, 11.12.2026).
+const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal', 'src_admitad']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
 // The daily-users count keeps only a keyed code of the phone id, so it cannot be joined with price alerts or codes.
 let DEVK = null;
@@ -1888,7 +1889,8 @@ async function recheckWatches(env) {
   // (50 outside requests and little CPU per run). Each watch is checked about once a day. Pages watched by
   // several people are read once. No AI is used, so alerts cost nothing but these page reads.
   const PAGES_PER_RUN = 12;
-  if (await isOff(env, 'watch')) return;
+  // Reading store pages in the background is part of the live store checks, which are off in the staged launch.
+  if (await isOff(env, 'watch') || await isOff(env, 'live')) return;
   const r = await env.DB.prepare('SELECT * FROM watches WHERE COALESCE(checked, 0) < ? ORDER BY COALESCE(checked, 0) ASC LIMIT 10').bind(Date.now() - 20 * 3600_000).all();
   const pageCache = new Map();
   let reads = 0;
@@ -3092,7 +3094,7 @@ async function chipiStore(env, request, origin) {
 }
 // Daily: approved stores with a feed or a platform connection are read again, one store per run, when a day has passed.
 async function portalSync(env) {
-  if (await isOff(env, 'src_stores')) return;
+  if (await isOff(env, 'src_stores') || await isOff(env, 'portal')) return;
   await portalTables(env);
   const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5).first();
   if (!s) return;
@@ -3339,6 +3341,8 @@ async function admitadStep(env) {
     if (!n) Object.assign(st, { phase: 'apply', off: 0 });
     await memPut(env, 'adm:state', st); return 'feeds checked ' + n;
   }
+  // Joining programmes creates a new agreement each time, so it is never done automatically: the owner joins by hand.
+  if (st.phase === 'apply' && !env.ADMITAD_AUTO_APPLY) { Object.assign(st, { phase: 'idle', done: Date.now() }); await memPut(env, 'adm:state', st); return 'apply skipped: joining is by hand only'; }
   if (st.phase === 'apply') {
     const done = (await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null)) || {};
     const conn = {}; try { ((await env.DB.prepare('SELECT id, conn FROM adm_programs WHERE id IN (' + ADM_APPLY.join(',') + ')').all()).results || []).forEach(r => { conn[r.id] = r.conn; }); } catch {}
@@ -3586,19 +3590,19 @@ async function partnerAdmin(env, b) {
 // Defaults are what was checked in the agreements on 10.12.2026; the admin page can change any field (legal_set).
 // "risk" is an estimate for the owner and his lawyer, not a legal opinion.
 const LEGAL = {
-  anthropic: { name: 'Anthropic (AI)', kind: 'ספק', signup: 'כן', agreed: 'כן (תנאי API מסחריים)', connected: 'כן', active: 'כן', law: 'לפי תנאי Anthropic', risk: '🟡', cap: 'תקרה בקוד', notes: 'לוודא בקונסול שאין טעינה אוטומטית (Auto-reload)', terms: 'https://www.anthropic.com/legal/commercial-terms' },
-  cloudflare: { name: 'Cloudflare', kind: 'אחסון', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי Cloudflare', risk: '🟢', cap: 'מסלול חינמי: מעבר למכסה = שגיאה, לא חיוב', notes: 'לוודא שהמסלול Workers Free ואין כרטיס', terms: 'https://www.cloudflare.com/terms/' },
-  github: { name: 'GitHub', kind: 'אחסון קוד', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי GitHub', risk: '🟢', cap: 'חינם', notes: 'מאגר ציבורי: אין מפתחות בקוד', terms: 'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service' },
-  serper: { name: 'Serper', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'אנגליה', risk: '🟡', cap: 'קרדיטים חד־פעמיים, בלי כרטיס', notes: 'שיפוי הדדי; שירות לעסקים. להחליף מפתח שנחשף', terms: 'https://serper.dev/terms' },
-  brightdata: { name: 'Bright Data', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'ישראל, תל אביב (§11.4)', risk: '🟡', cap: '4,500 בחודש, 150 ביום (בקוד)', notes: '§8 שיפוי שלנו; §7 אחריותם עד חודש דמים; §4.1 אחרי ניסיון צריך אמצעי תשלום', terms: 'https://brightdata.com/license' },
-  serpapi: { name: 'SerpApi', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'טקסס (§18)', risk: '🟡', cap: '240 בחודש, 8 ביום (בקוד)', notes: '§14 שיפוי שלנו; ההגנה המשפטית שלהם לא חלה על המסלול החינמי', terms: 'https://serpapi.com/legal' },
-  admitad: { name: 'Admitad', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'כן (קטלוג)', active: 'לא (אין תוכנית פעילה)', law: 'גרמניה, שטוטגרט (§14.3)', risk: '🟡', cap: 'חינם', notes: '§4.15 אי־עקיפה + 6 חודשים, קנס = תגמול 6 חודשים; §5.12 קנס 500 €; §8.4 חשבון לא פעיל 9 חודשים נמחק עם היתרה', terms: 'https://www.admitad.com/terms-for-publishers/' },
-  travelpayouts: { name: 'Travelpayouts', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'הונג קונג, בוררות HKIAC (§6.1, §6.5)', risk: '🟡', cap: 'חינם', notes: '§5.2.1 פיצוי מוגבל לעמלה שלא שולמה; אין סעיף שיפוי כללי; §6.4 העברה לחברה רק באישור כתוב', terms: 'https://support.travelpayouts.com/hc/en-us/articles/203956053' },
-  cj: { name: 'CJ Affiliate', kind: 'שותפים', signup: 'בתהליך', agreed: 'לבדוק בחשבון', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: 'חינם', notes: 'לקרוא את ההסכם מתוך החשבון לפני הפעלה', terms: 'https://www.cj.com/legal/publisher-service-agreement' },
-  impact: { name: 'impact.com', kind: 'שותפים', signup: 'לא ידוע', agreed: 'לא ידוע', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: '-', notes: 'לפי מקור משני: קליפורניה, שיפוי רחב', terms: 'https://impact.com/legal/partner-service-and-program-agreements.pdf' },
-  affiracle: { name: 'Affiracle', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'לא נמצא נוסח ציבורי', risk: '⚪', cap: 'חינם', notes: 'לבקש את ההסכם מהחשבון או מהתמיכה', terms: '' },
-  osm: { name: 'OpenStreetMap', kind: 'מידע', signup: '-', agreed: 'רישיון ODbL', connected: 'כן', active: 'כן', law: 'רישיון פתוח', risk: '🟢', cap: 'חינם', notes: 'קרדיט מוצג', terms: 'https://www.openstreetmap.org/copyright' },
-  prices_law: { name: 'קובצי מחירים (חוק שקיפות)', kind: 'מידע', signup: '-', agreed: '-', connected: 'כן', active: 'כן', law: 'ישראל', risk: '🟢', cap: 'חינם', notes: 'פרסום חובה של הרשתות', terms: '' }
+  anthropic: { permission: 'תנאים מסחריים של Anthropic: שימוש עסקי מותר (ספק, לא מקור מידע)', name: 'Anthropic (AI)', kind: 'ספק', signup: 'כן', agreed: 'כן (תנאי API מסחריים)', connected: 'כן', active: 'כן', law: 'לפי תנאי Anthropic', risk: '🟡', cap: 'תקרה בקוד', notes: 'לוודא בקונסול שאין טעינה אוטומטית (Auto-reload)', terms: 'https://www.anthropic.com/legal/commercial-terms' },
+  cloudflare: { permission: 'תנאי שירות Cloudflare (תשתית)', name: 'Cloudflare', kind: 'אחסון', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי Cloudflare', risk: '🟢', cap: 'מסלול חינמי: מעבר למכסה = שגיאה, לא חיוב', notes: 'לוודא שהמסלול Workers Free ואין כרטיס', terms: 'https://www.cloudflare.com/terms/' },
+  github: { permission: 'תנאי שירות GitHub (תשתית)', name: 'GitHub', kind: 'אחסון קוד', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'לפי תנאי GitHub', risk: '🟢', cap: 'חינם', notes: 'מאגר ציבורי: אין מפתחות בקוד', terms: 'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service' },
+  serper: { permission: '', name: 'Serper', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'אנגליה', risk: '🟡', cap: 'קרדיטים חד־פעמיים, בלי כרטיס', notes: 'שיפוי הדדי; שירות לעסקים. להחליף מפתח שנחשף', terms: 'https://serper.dev/terms' },
+  brightdata: { permission: '', name: 'Bright Data', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'ישראל, תל אביב (§11.4)', risk: '🟡', cap: '4,500 בחודש, 150 ביום (בקוד)', notes: '§8 שיפוי שלנו; §7 אחריותם עד חודש דמים; §4.1 אחרי ניסיון צריך אמצעי תשלום', terms: 'https://brightdata.com/license' },
+  serpapi: { permission: '', name: 'SerpApi', kind: 'חיפוש', signup: 'כן', agreed: 'כן', connected: 'כן', active: 'כן', law: 'טקסס (§18)', risk: '🟡', cap: '240 בחודש, 8 ביום (בקוד)', notes: '§14 שיפוי שלנו; ההגנה המשפטית שלהם לא חלה על המסלול החינמי', terms: 'https://serpapi.com/legal' },
+  admitad: { permission: '', name: 'Admitad', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'כן (קטלוג)', active: 'לא (אין תוכנית פעילה)', law: 'גרמניה, שטוטגרט (§14.3)', risk: '🟡', cap: 'חינם', notes: '§4.15 אי־עקיפה + 6 חודשים, קנס = תגמול 6 חודשים; §5.12 קנס 500 €; §8.4 חשבון לא פעיל 9 חודשים נמחק עם היתרה', terms: 'https://www.admitad.com/terms-for-publishers/' },
+  travelpayouts: { permission: '', name: 'Travelpayouts', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'הונג קונג, בוררות HKIAC (§6.1, §6.5)', risk: '🟡', cap: 'חינם', notes: '§5.2.1 פיצוי מוגבל לעמלה שלא שולמה; אין סעיף שיפוי כללי; §6.4 העברה לחברה רק באישור כתוב', terms: 'https://support.travelpayouts.com/hc/en-us/articles/203956053' },
+  cj: { permission: '', name: 'CJ Affiliate', kind: 'שותפים', signup: 'בתהליך', agreed: 'לבדוק בחשבון', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: 'חינם', notes: 'לקרוא את ההסכם מתוך החשבון לפני הפעלה', terms: 'https://www.cj.com/legal/publisher-service-agreement' },
+  impact: { permission: '', name: 'impact.com', kind: 'שותפים', signup: 'לא ידוע', agreed: 'לא ידוע', connected: 'לא', active: 'לא', law: 'לא נקרא (האתר חוסם קריאה אוטומטית)', risk: '⚪', cap: '-', notes: 'לפי מקור משני: קליפורניה, שיפוי רחב', terms: 'https://impact.com/legal/partner-service-and-program-agreements.pdf' },
+  affiracle: { permission: '', name: 'Affiracle', kind: 'שותפים', signup: 'כן', agreed: 'כן', connected: 'לא', active: 'לא', law: 'לא נמצא נוסח ציבורי', risk: '⚪', cap: 'חינם', notes: 'לבקש את ההסכם מהחשבון או מהתמיכה', terms: '' },
+  osm: { permission: 'רישיון ODbL עם קרדיט', name: 'OpenStreetMap', kind: 'מידע', signup: '-', agreed: 'רישיון ODbL', connected: 'כן', active: 'כן', law: 'רישיון פתוח', risk: '🟢', cap: 'חינם', notes: 'קרדיט מוצג', terms: 'https://www.openstreetmap.org/copyright' },
+  prices_law: { permission: 'פרסום חובה לציבור לפי תקנות שקיפות המחירים; שימוש מסחרי לפי סעיף 30(ה) לחוק המזון', name: 'קובצי מחירים (חוק שקיפות)', kind: 'מידע', signup: '-', agreed: '-', connected: 'כן', active: 'כן', law: 'ישראל', risk: '🟢', cap: 'חינם', notes: 'פרסום חובה של הרשתות', terms: '' }
 };
 const TERMS_WATCH = { admitad: 'https://www.admitad.com/terms-for-publishers/', brightdata: 'https://brightdata.com/license', serper: 'https://serper.dev/terms', serpapi: 'https://serpapi.com/legal', travelpayouts: 'https://support.travelpayouts.com/hc/en-us/articles/203956053', anthropic: 'https://www.anthropic.com/legal/commercial-terms', cloudflare: 'https://www.cloudflare.com/terms/' };
 // Once a week each terms page is read once (robots.txt respected). If its text changed, the owner gets one message.
@@ -3632,6 +3636,13 @@ async function legalReport(env) {
   const o = (await memGet(env, 'legal:svc', 4000 * 864e5).catch(() => null)) || {}, t = (await memGet(env, 'legal:terms', 4000 * 864e5).catch(() => null)) || {};
   const m = thisMonth(), list = {};
   for (const k of Object.keys(LEGAL)) list[k] = Object.assign({}, LEGAL[k], o[k] || {}, { terms_watch: t[k] || null });
+  // Live state, read from the switches and the stored keys, not from the text above (which can go stale).
+  const flagOf = { serper: 'src_serper', brightdata: 'src_brightdata', serpapi: 'src_serpapi' };
+  const keyOf = { serper: env.SERPER_KEY, brightdata: env.BRIGHTDATA_KEY, serpapi: env.SERPAPI_KEY };
+  for (const [k, f] of Object.entries(flagOf)) { const off = await isOff(env, f); list[k].live = off ? 'כבוי' + (keyOf[k] ? ' (יש מפתח שמור)' : ' (אין מפתח)') : (keyOf[k] ? 'פעיל' : 'מופעל בהגדרה, אבל אין מפתח: לא פועל'); list[k].active = list[k].live; }
+  let activePartners = 0; try { await partnersTable(env); activePartners = ((await env.DB.prepare("SELECT COUNT(*) n FROM partners WHERE status = 'active'").first()) || { n: 0 }).n; } catch {}
+  for (const k of ['admitad', 'travelpayouts', 'cj', 'impact', 'affiracle']) list[k].live = activePartners ? 'יש ' + activePartners + ' שותפים פעילים בטבלת השותפים: לבדוק' : 'אין קישורי שותפים פעילים';
+  for (const k of Object.keys(list)) list[k].in_use = !!(list[k].live ? /^פעיל|^יש /.test(list[k].live) : String(list[k].active).startsWith('כן'));
   const c = caps(env, true, 0);
   list.anthropic.used = Math.round((await usageN(env, m, 'spend')) / 1e4) / 100 + ' $ מתוך ' + Math.round(c.month / 1e4) / 100 + ' $ החודש';
   list.serper.used = (await usageN(env, m, 'serper')) + ' החודש';
