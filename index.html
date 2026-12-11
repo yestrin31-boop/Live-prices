@@ -3099,7 +3099,7 @@ function spTrans(q){const M=spLex();let t=spArN(String(q||'').toLowerCase()).rep
   if(w.length>=5&&!/[א-ת\d]/.test(w)){const c=[...M.keys()].filter(k=>!k.includes(' ')&&Math.abs(k.length-w.length)<=1&&spEd1(w,k));if(c.length===1||c.length>1&&new Set(c.map(k=>M.get(k))).size===1)return M.get(c[0])}return null};
  for(let i=0;i<ws.length;){let done=false;for(let n=3;n>=1;n--){if(i+n>ws.length)continue;const k=ws.slice(i,i+n).join(' ');const v=n>1?(M.get(k)||M.get(k.split(' ').map(w=>w.replace(/^ال(?=[\u0600-\u06ff]{3,})/,'')).join(' '))):look(k);if(v){out.push(v);hit++;i+=n;done=true;break}}if(!done){out.push(ws[i]);i++}}
  return {q:out.join(' '),hit}}
-async function spFind(q,barcode,loose){const tq=barcode?{q,hit:0}:spTrans(q);q=tq.q;let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);
+async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{q,hit:0}:spTrans(q);q=tq.q;let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);
  if(!barcode&&toks.length){const has=await Promise.all(toks.map(async t=>((await spIx(t))[t])||null));/* products that have another word of the search, for the check above */
   toks=[...new Set((await Promise.all(toks.map((t,i)=>spFix(t,new Set(has.filter((l,j)=>j!==i&&l&&!/\d/.test(toks[j])).flat()),toks.length===1&&!/\d/.test(q)).catch(()=>[t])))).flat())].slice(0,8)}
  /* single letters at the end of a cut name ("ריטר חלב עם פ") tell two products apart: used only to order the results */
@@ -3121,6 +3121,12 @@ async function spFind(q,barcode,loose){const tq=barcode?{q,hit:0}:spTrans(q);q=t
  const nums=t=>(String(t||'').replace(/(\d),(\d)/g,'$1.$2').match(/\d+(?:\.\d+)?/g)||[]).map(Number),qn=nums(q);
  const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)+(ql.length?ql.filter(l=>spNorm(c.n).split(/[^א-תa-z0-9]+/).includes(l)).length*0.3:0)});
  cand.sort((a,b)=>b._sc-a._sc);let best=cand[0];/* a pack was asked for (six-pack, 6 bottles...): take the best-matching pack; a single unit is never shown as the pack's price */if(qPack&&!barcode&&!PACK.test(best.n+' '+(best.s||''))){const pb=cand.find(c=>PACK.test(c.n+' '+(c.s||''))&&c._sc>=1);if(!pb)return null;best=pb}if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5))return null;
+ /* a brand or model written in Latin letters must be in the found product ("Acana" is not "Bonzo", "Oral-B Pro 3" is not a
+    no-name toothbrush). Product names in the files are often cut at about 20 characters, so a cut model ("AF1") may match "AF101". */
+ if(!barcode&&!loose){const ql=String(q).toLowerCase(),lat=(q0.toLowerCase().match(/[a-z][a-z0-9-]{2,}/g)||[]).filter(w=>ql.includes(w)&&!/^(gb|tb|mah|ml|mm|cm|kg|pro|max|mini|plus|ultra|new|set|pack|the|and|for|with)$/.test(w));
+  if(lat.length){const nm=(best.n+' '+(best.m||'')).toLowerCase(),flat=nm.replace(/[\s.'׳-]+/g,''),cut=String(best.n||'').length>=18;
+   const hit=w=>{const f=w.replace(/-/g,''),he=(()=>{try{const t=spTrans(w);return t.hit?spNorm(t.q).replace(/\s+/g,''):''}catch(e){return ''}})();return flat.includes(f)||(he.length>=3&&spNorm(flat).includes(he))||(cut&&f.length>3&&(nm.match(/[a-z0-9]{2,}/g)||[]).some(t=>t.length>=2&&f.startsWith(t)&&flat.endsWith(t)))};
+   if(!lat.some(hit))return null}}
  best._nums=nums;best._qn=qn;return best}
 
 /* price per 100 g / kg / litre / unit, from the size the chain published (e.g. "80 גרם", "1 ליטר", "12 יחידות"). Sold by weight: the price is per kg. */
