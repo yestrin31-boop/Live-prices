@@ -774,7 +774,11 @@ async function carLookup(env, request, origin) {
   const d = today(); await ensureUsage(env.DB);
   if (await usageN(env, d, 'car:' + device) >= 20) return json({ error: 'too many' }, 429, origin);
   if (await usageN(env, d, 'car:all') >= 3000) return json({ error: 'busy' }, 429, origin);
-  const key = 'car:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('chipi-car|' + plate)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+  // A plain hash of a 7-8 digit plate can be reversed by trying every number, so the one-day cache key is an HMAC
+  // with a server secret: without the secret, the stored key does not reveal which plate was checked.
+  const secret = env.PLATE_KEY || env.ADMIN_KEY || env.ANTHROPIC_API_KEY || 'chipi-car';
+  const hk = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-car|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = 'car:' + [...new Uint8Array(await crypto.subtle.sign('HMAC', hk, new TextEncoder().encode(plate)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
   const hit = await memGet(env, key, 864e5).catch(() => null);
   if (hit) return json(hit, 200, origin);
   await bump(env, d, 'car:' + device, 1); await bump(env, d, 'car:all', 1);
