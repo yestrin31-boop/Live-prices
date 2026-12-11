@@ -1769,7 +1769,9 @@ async function costItems(items,serv){let total=0,buyT=0,parts=[],miss=[];
   else{pk=Math.max(1,Math.ceil(need/cap-0.05));buy=med*pk;lbl=pk+' × '+(String(p.s||'').trim().slice(0,18)||(unit=='u'?cap+' '+tr('יח׳'):cap+' '+tr('גרם')))}
   buyT+=buy;parts.push([p.n,c,q,lbl,buy,c<buy*0.5])}
  return {total:Math.round(total*10)/10,parts,miss,buy:Math.round(buyT*10)/10}}
-async function fuelLoad(){if(DFUEL&&DEALS.length)return;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/deals',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){const j=await r.json();DFUEL=j.fuel||DFUEL;const now=Date.now();if(!DEALS.length)DEALS=(j.deals||[]).filter(x=>x.ends>now&&x.starts<=now)}}catch(e){}}
+async function fuelLoad(){if(DFUEL&&DEALS.length)return;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/deals',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){const j=await r.json();DFUEL=j.fuel||DFUEL;const now=Date.now();if(!DEALS.length)DEALS=(j.deals||[]).filter(x=>x.ends>now&&x.starts<=now)}}catch(e){}
+ /* keep the last official fuel price on the phone; past the server's quota use it, or the price the app shipped with, marked as possibly old */
+ if(DFUEL&&!DFUEL.stale)LS.set('fuel',DFUEL);else if(!DFUEL)DFUEL=Object.assign({},LS.get('fuel',null)||{price:7.61,from:'2026-12-01',src:'משרד האנרגיה והתשתיות'},{stale:1})}
 const r10=x=>Math.round(x*10)/10;
 /* 'Usually free' only for city parks, gardens, playgrounds, picnic sites and beaches. Springs, reserves and viewpoints are often inside paid parks or towers. */
 const FREE_K=/\b(park|garden|playground|beach|picnic_site|dog_park)\b/;const FREEISH=x=>x.fee!='yes'&&(x.fee=='no'||(FREE_K.test(x.k)&&!/nature_reserve|theme_park|water_park/.test(x.k)));
@@ -1919,7 +1921,9 @@ async function outDraw(){const o=$('otOut');if(!o)return;const dest=(($('otTo')|
 window.outDraw=outDraw;
 
 /* ===== Chipi abroad: official Bank of Israel rates, trip budget, spending log, compare with Israel ===== */
-let FX=null;async function fxLoad(){if(FX)return FX;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/fx',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){FX=await r.json();LS.set('fx',FX)}}catch(e){}if(!FX){const c=LS.get('fx',null);if(c)FX=Object.assign(c,{stale:1})}return FX}
+let FX=null;async function fxLoad(){if(FX)return FX;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/fx',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){FX=await r.json();LS.set('fx',FX)}}catch(e){}
+ /* past the server's daily quota (or when it is down): the same Bank of Israel rates from the daily data files */
+ if(!FX){try{const r=await fetch(SPD+'fx.json',{cache:'no-cache'});if(r.ok){const j=await r.json();if(j&&j.rates&&Object.keys(j.rates).length>5){FX=j;LS.set('fx',FX)}}}catch(e){}}if(!FX){const c=LS.get('fx',null);if(c)FX=Object.assign(c,{stale:1})}return FX}
 const CUR={USD:'דולר ארה״ב',EUR:'אירו',GBP:'לירה שטרלינג',CHF:'פרנק שוויצרי',JPY:'ין יפני',CAD:'דולר קנדי',AUD:'דולר אוסטרלי',SEK:'כתר שוודי',NOK:'כתר נורווגי',DKK:'כתר דני',JOD:'דינר ירדני',EGP:'לירה מצרית',ZAR:'ראנד',LBP:'לירה לבנונית'};
 TLS_HTML.abroad='<h1>✈️ חופשה וטיולים</h1><p class="upd">צ׳יפי לא מזמינה ולא גובה כסף. היא מראה איפה לחפש, כמה זה יעלה ואיפה הכי זול להחליף כסף.</p>'+
  '<div class="abtab" role="tablist"><button type="button" role="tab" data-t="plan" onclick="abTab(\'plan\')">🧭 תכנון</button><button type="button" role="tab" data-t="money" onclick="abTab(\'money\')">💱 כסף וצ׳יינג׳</button><button type="button" role="tab" data-t="trip" onclick="abTab(\'trip\')">🧳 בזמן החופשה</button></div>'+

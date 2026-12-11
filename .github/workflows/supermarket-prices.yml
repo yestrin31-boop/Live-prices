@@ -29,6 +29,9 @@ jobs:
       - name: Chain promotions (PromoFull files, same law); a failure here never stops the prices
         run: cd data && python promos.py ../out
         continue-on-error: true
+      - name: Exchange rates (Bank of Israel) for the app when the worker is unavailable
+        run: python data/fx.py out
+        continue-on-error: true
       - name: Map data for all of Israel from the OpenStreetMap extract (ATMs, fuel, chain branches, towns)
         run: python data/geo.py out
         continue-on-error: true
