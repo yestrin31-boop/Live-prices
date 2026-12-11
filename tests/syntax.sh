@@ -12,3 +12,7 @@ done
 for f in /tmp/chk/*.html.*.js; do node --check "$f"; done
 cp worker/worker.js /tmp/chk/worker.mjs && node --check /tmp/chk/worker.mjs
 echo syntax ok
+# Two tools must never share one key (round 11: a new tool replaced "כמה יעלה לי לצאת?" because both were 'out').
+dup=$(grep -oE "^TLS_HTML\.[a-z0-9]+=|^ *[a-z0-9]+:'<h1>" index.html | sed -E "s/^TLS_HTML\.//; s/=$//; s/^ *//; s/:'<h1>$//" | sort | uniq -d)
+if [ -n "$dup" ]; then echo "duplicate tool key(s): $dup"; exit 1; fi
+echo "tool keys unique"
