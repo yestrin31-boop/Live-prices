@@ -3932,7 +3932,10 @@ export default {
       h.set('X-Content-Type-Options', 'nosniff');
       h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
       h.set('X-Frame-Options', 'DENY');
-      h.set('Content-Security-Policy', "frame-ancestors 'none'");
+      // round 12: browsers keep to HTTPS for this site for a year (no subdomains: the workers.dev address is Cloudflare's)
+      h.set('Strict-Transport-Security', 'max-age=31536000');
+      // no plugins (object/embed), no <base> hijack, forms only to this site; scripts stay as they are (the app is one file with inline script)
+      h.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
       h.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=()');
       if (/admin/.test(new URL(request.url).pathname)) { h.set('Cache-Control', 'no-store'); h.set('X-Robots-Tag', 'noindex, nofollow'); }
       return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
