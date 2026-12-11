@@ -822,6 +822,10 @@ async function forgetDevice(env, request, origin) {
   return json({ ok: true, deleted: done }, 200, origin);
 }
 async function addReport(env, request, origin) {
+  // Closed for good (privacy incident 5.12–11.12.2026): price reports with location are no longer accepted, whatever route
+  // reaches this. The old rows stay untouched as evidence (CLAUDE.md §15). Nothing below this line runs.
+  return json({ error: 'gone', why: 'location reports are closed' }, 410, origin);
+  // eslint-disable-next-line no-unreachable
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
   let b;
   try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
