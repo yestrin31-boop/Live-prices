@@ -2272,7 +2272,12 @@ async function chipiAdmin(env, request, origin) {
   try { b = await request.json(); } catch {}
   // The daily backup job has its own key and can only read the backup.
   if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && sameText(key, env.BACKUP_KEY)) { try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS audit (t INTEGER NOT NULL, action TEXT, ip TEXT)').run(); await env.DB.prepare('INSERT INTO audit (t, action, ip) VALUES (?, ?, ?)').bind(Date.now(), 'backup', request.headers.get('CF-Connecting-IP') || '').run(); } catch {} return json(await backupData(env), 200, origin); }
-  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(key, env.ADMIN_KEY)) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
+  // A secret pasted in the dashboard can carry a space or line break at the end: compare without it.
+  const AK = String(env.ADMIN_KEY || '').trim();
+  // Not set up (missing, or shorter than 16): say so, so the owner can fix the setting. Nobody can log in either way,
+  // so this tells an outsider nothing useful, and it does not count as a wrong attempt.
+  if (AK.length < 16) return json({ error: 'setup' }, 401, origin);
+  if (!sameText(key.trim(), AK)) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
   if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
   // Access record (security): every authorised admin action is written with its time and the monthly IP code, kept
   // two years. Visitor request logs stay off; this records who touched the data, not who used the app.

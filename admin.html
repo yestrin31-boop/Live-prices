@@ -88,7 +88,7 @@ let KEY='',CODE='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
 async function call(body){
  const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-admin-key':KEY,'x-admin-code':CODE},body:JSON.stringify(body||{})});
  const j=await r.json().catch(()=>({}));
- if(r.status==401)throw new Error(j.error=='code'?'קוד האימות שגוי או שפג תוקפו. הקלד את הקוד הנוכחי מהאפליקציה.':'המפתח שגוי, או ש־ADMIN_KEY לא הוגדר ב־Cloudflare (נדרשים 16 תווים לפחות).');
+ if(r.status==401)throw new Error(j.error=='code'?'קוד האימות שגוי או שפג תוקפו. הקלד את הקוד הנוכחי מהאפליקציה.':j.error=='setup'?'השרת לא רואה ADMIN_KEY (או שהוא קצר מ־16 תווים). צריך להגדיר אותו ב־Workers ← live-prices ← Settings ← Variables and Secrets (לא תחת Build), כ־Secret, ואז Deploy.':'השרת רואה ADMIN_KEY, אבל המפתח שהוקלד לא תואם לו. בדוק אותיות גדולות/קטנות ורווחים, או הגדר אותו מחדש.');
  if(r.status==429)throw new Error('יותר מדי ניסיונות שגויים היום מהרשת הזו. נסה מחר או מרשת אחרת.');
  if(!r.ok)throw new Error('שגיאה '+r.status+(j.error?': '+j.error:''));
  return j}

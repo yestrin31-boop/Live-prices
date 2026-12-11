@@ -395,6 +395,11 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const okKeep = r1.headers.get('Location') === 'https://shop.co.il/p?afsrc=1' && r2.headers.get('Location') === 'https://shop.co.il/p?cjevent=abc' && /anrdoezrs/.test(r3.headers.get('Location') || '');
   ok('CJ: existing affiliate links are never overwritten (afsrc=1, cjevent)', okKeep, [r1.headers.get('Location'), r2.headers.get('Location'), r3.headers.get('Location')].join(' | ')); }
 // 28. Affiliate partners: one active partner per site, click counted with no personal data, link wrapped, other sites refused, income per partner adds up
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20);
+  const noKey = await mkCall({ DB })('/admin', {}, '37.0.0.1', { 'x-admin-key': 'whatever-long-enough' });
+  const spaced = await mkCall({ DB, ADMIN_KEY: AK + '\n' })('/admin', {}, '37.0.0.2', { 'x-admin-key': AK });
+  const wrong = await mkCall({ DB, ADMIN_KEY: AK })('/admin', {}, '37.0.0.3', { 'x-admin-key': 'k'.repeat(19) + 'j' });
+  ok('admin login: missing key says "setup" (not counted), a line break pasted into the secret is ignored, a wrong key is refused', noKey[0] === 401 && noKey[1].error === 'setup' && spaced[0] === 200 && wrong[0] === 401 && wrong[1].error === 'not allowed', `${noKey[1] && noKey[1].error} ${spaced[0]} ${wrong[1] && wrong[1].error}`); }
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (path) => w.fetch(new Request('https://x' + path, { method: 'GET' }), env, { waitUntil() {} });
   const a1 = await call('/admin', { action: 'partner_set', id: 'dc', name: 'Discover Cars', network: 'direct', hosts: 'discovercars.com', template: 'https://www.discovercars.com/?a_aid=CHIPI&u={url}', status: 'active' }, '36.0.0.1', H);
