@@ -445,6 +445,15 @@ if __name__ == '__main__':
             print('build failed', e)
     if not meta:
         meta = keep_previous()
+        # The map download failed: the official garages list does not depend on it, so build it anyway
+        # (each garage at its town centre; exact spots come back with the next good map download).
+        try:
+            places = json.load(open(f'{OUT}/places.json', encoding='utf-8'))
+            gar, gsrc = mot_garages(places, [])
+            if len(gar) > 200:
+                meta.update({'garage': save_tiles('garage', gar), 'garage_t': now, 'garage_src': gsrc})
+        except Exception as e:
+            print('garages without the map failed', e)
     with open(f'{OUT}/meta.json', 'w', encoding='utf-8') as f:
         json.dump(meta, f, separators=(',', ':'))
     print('meta', {k: (len(v) if isinstance(v, list) else v) for k, v in meta.items()})
