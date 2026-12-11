@@ -404,7 +404,8 @@ async function cleanup(env) {
   try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
-  try { await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_DAYS * 86400_000).run(); } catch {}
+  // The old crowd-report table is NOT cleaned up automatically: it is kept unchanged as evidence until the owner's
+  // privacy review of the incident (11.12.2026) is closed. It is no longer written to or read from (endpoints closed).
   // Vehicle lookups are kept one day only (the answer is not used after a day either).
   await env.DB.prepare("DELETE FROM memory WHERE k LIKE 'car:%' AND t < ?").bind(Date.now() - 86400_000).run();
 }
