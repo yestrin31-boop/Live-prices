@@ -135,8 +135,9 @@ def read():
             food.append(dict(it, t=sub(t, FOOD_KEYS)))
         if (a == 'pharmacy' or s in PHARM_SHOP or t.get('healthcare') == 'pharmacy') and (t.get('name') or t.get('brand')):
             pharm.append(dict(it, t=sub(t, PHARM_KEYS)))
-        if a == 'bureau_de_change' or (a == 'bank' and t.get('currency_exchange') == 'yes'):
-            exch.append(dict(it, t=sub(t, CAR_KEYS + ['operator', 'brand', 'website'])))
+        # exchange: private bureaus, Israel Post branches (sell foreign cash) and banks (mostly for their own customers). The app labels each kind.
+        if a in ('bureau_de_change', 'post_office', 'bank'):
+            exch.append(dict(it, t=sub(t, CAR_KEYS + ['amenity', 'operator', 'brand', 'website', 'currency_exchange', 'wheelchair'])))
         if a == 'vehicle_inspection' or s in ('car_repair', 'tyres'):
             car.append(dict(it, t=sub(t, CAR_KEYS)))
         if a in POI_AMENITY or s in POI_SHOP:

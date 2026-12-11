@@ -883,12 +883,13 @@ function drawTools(){const el=$('toolsList');if(!el)return;
  const bk=(LS.get('basket','')||'').split(/\n+/).filter(x=>x.trim()).length;
  const bud=(()=>{try{return budCalc().tot}catch(e){return 0}})();
  const TOOL_HIDE=['t6','t7','t12','t18'];/* t18 'budget': its job (what fits in my budget for an occasion) is now in 'plan' with a budget field *//* t12 'deals near me' hidden until businesses join (it is empty and unclear); it still opens from search and from 'what else is worth it today' *//* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
- const C=[['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
+ const C=[['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
   ['t2','🎉','חגים ואירועים','רשימות קניות מוכנות לכל חג, שמחה ועונה','openSeason()',occ?'<span>'+(occ.p>0?'בקרוב:':'עכשיו:')+'</span> <span>'+occ.t+'</span>':''],
   ['t3','📅','התאריכים שלי','ימי הולדת וימי נישואין. צ׳יפי יזכיר ויציע מתנה','openDates()',md?md.x.who+' · '+mdtWhen(md.n):''],
   ['t4','💰','מחשבון חיסכון','כמה אתה מוציא בחודש, ואיפה אפשר לחסוך','openBud()',bud?'<span>החודש:</span> '+nis(bud):''],
   ['t6','💳','מחשבון תשלומים','כמה באמת עולה לקנות בתשלומים או בקרדיט',"openTool('pay')",''],
   ['t7','🏷️','מחשבון מבצעים','2+1, אחוזים, השני בהנחה: מה המחיר האמיתי',"openTool('deal')",''],
+  ['t32','💱','צ׳יינג׳ים לידי','צ׳יינג׳ים, סניפי דואר ובנקים: לידך, לפי עיר או בדרך לנתב״ג, עם שעות, טלפון ורישום הצעה',"openTool('exch')",''],
   ['t8','⛽','תחנות דלק קרובות','התחנות הקרובות אליך ובדרך ליעד, עם ניווט ומה יש בכל תחנה',"openTool('fuel')",''],
   ['t11','🍽️','אוכל לידי','מסעדות, אוכל מהיר ובתי קפה לידך: לפי סוג, כשר, טבעוני ופתוח עכשיו',"openTool('food')",''],
   ['t12','🔥','מבצעים לידי','מבצעים אמיתיים מעסקים שהצטרפו לצ׳יפי: עם תנאים ותאריך תפוגה',"openTool('deals')",''],
@@ -1135,7 +1136,7 @@ fuel:'<h1>⛽ תחנות דלק קרובות</h1><p class="upd">תחנות בס�
 const num=id=>{const v=parseFloat(String(($(id)||{}).value||'').replace(',','.'));return isFinite(v)&&v>0?v:0};
 window.fuelCity=()=>{const v=(($('fCity')||{}).value||'').trim();if(!v){toast('כתוב את שם העיר');return}LS.set('city',v);fuelFind()};
 window.openTool=k=>{const w=$('tlsW');w.innerHTML='<button type="button" class="x" aria-label="סגור" onclick="closeTool()">✕</button><button type="button" class="x xr" aria-label="הקראה" title="הקראה" onclick="toolRead()">🔊</button>'+TLS_HTML[k];$('tls').classList.add('on');$('tls').scrollTop=0;try{trNode(w)}catch(e){}
- if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}};
+ if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}};
 window.closeTool=()=>{$('tls').classList.remove('on');try{if($('plOut'))planClear()}catch(e){}};
 /* unit price */
 let U=[{},{}];const UN={g:['גרם',100,'ל־100 גרם'],kg:['ק״ג',.1,'ל־100 גרם'],ml:['מ״ל',100,'ל־100 מ״ל'],l:['ליטר',.1,'ל־100 מ״ל'],u:['יחידות',1,'ליחידה']};
@@ -1157,7 +1158,8 @@ function pCalc(){const c=num('pCash'),n=Math.round(num('pN')),v=num('pM'),o=$('p
  done('<div class="ures'+(ex<=0?' win':'')+'"><b>כל תשלום</b><span>'+nis(m)+'</span><em>'+n+' תשלומים</em></div><div class="ures'+(ex<=0?' win':'')+'"><b>סה״כ תשלם</b><span>'+nis(tot)+'</span><em>'+(ex<=0?'ללא תוספת. בתשלומים בלי ריבית זה משתלם':'תוספת של '+nis(ex)+' ('+(Math.round(ex/c*1000)/10)+'%)')+'</em></div>'+(ex>0&&n>1?'<div class="ures"><b>ריבית שנתית משוערת</b><span>'+rt+'</span><em>'+(r>8?'יקר. כדאי לשקול לשלם במזומן או לבקש תשלומים בלי ריבית':'סביר')+'</em></div>':''))}
 /* ===== "Is it really worth it?": one place for the everyday money questions. Everything is computed on the phone, with no AI.
    The answer always says how sure it is, and says "not enough information" instead of guessing. ===== */
-/* Household electricity tariff, VAT included. Source: Electricity Authority tariff book, valid from 01.07.2026. Update every Jan 1 and Jul 1. */
+/* Household flat tariff (תעריף ביתי אחיד), VAT 18% included: 63.52 ag (53.83 before VAT). Source: Electricity Authority tariff book July 2026, table 5.3-1, valid from 01.07.2026.
+   The Authority announced a tariff-table update from 01.01.2027 (notice under decision 72806); the new price was not in the notice text – update ELEC then. Fixed monthly charges (~30 ₪) are not per-appliance and are left out on purpose. */
 const ELEC={agorot:63.52,from:'1.7.2026',src:'רשות החשמל – ספר לוחות התעריפים'};
 const WM=[['deal','🏷️','מבצע'],['pay','💳','תשלומים'],['pack','📦','מארז גדול או קטן'],['sub','🔁','מנוי חודשי'],['trip','🚗','חנות רחוקה'],['food','🍳','להזמין או להכין'],['fix','🔧','לתקן או להחליף'],['rent','🗓️','לקנות או לשכור'],['used','♻️','חדש או משומש'],['buy','🛍️','מוצר: עכשיו, זול יותר, חו״ל'],['power','⚡','כמה עולה בחשמל'],['habit','🔄','לשנות הרגל אחד']];
 let WMODE='deal';
@@ -1223,7 +1225,7 @@ async function wCalc(){const o=$('wOut');if(!o)return;const my=++WT;const put=h=
   put(wv({s,lab:1,h:s=='yes'?tr('עדיף לתקן'):s=='no'?tr('עדיף להחליף'):tr('לתקן או להחליף: בערך אותו דבר'),why:tr('תיקון')+': '+nis(yr)+' '+tr('לשנה שנשארה')+' ('+rem.toFixed(1)+' '+tr('שנים')+') · '+tr('חדש')+': '+nis(yn)+' '+tr('לשנה')+(r>=n*0.6?'<br>'+tr('התיקון עולה יותר מ־60% ממחיר חדש.'):'')+(w?'':'<br>'+tr('בלי אחריות על התיקון הסיכון גבוה יותר.')),total:s=='no'?n:r,tn:s=='no'?tr('מוצר חדש'):tr('תיקון'),alts:[tr('לבדוק מחיר חדש בצ׳יפי'),tr('משומש או מחודש')],c:age?'בינונית':'נמוכה',cw:tr('כמה שנים מוצר מחזיק הוא הערכה שלך. חדש חוסך גם בחשמל לפעמים, וזה לא חושב')}));return}
  if(WMODE=='power'){const w=num('wEw'),h=num('wEh'),d=num('wEd')||30,ag=num('wEp')||ELEC.agorot,sd=Math.min(num('wEs')||0,30);if(!w||!h){NA(tr('צריך הספק בוואט ושעות שימוש ביום.'));return}
   const kwh=w/1000*h*d,mo=kwh*ag/100*(1-sd/100),own=ag==ELEC.agorot;
-  put(wv({s:'maybe',lab:1,h:tr('בערך')+' '+nis(Math.round(mo*10)/10)+' '+tr('בחודש')+' · '+nis(Math.round(mo*12))+' '+tr('בשנה'),why:Math.round(kwh*10)/10+' '+tr('קוט״ש בחודש')+' × '+ag+' '+tr('אג׳')+(sd?' − '+sd+'%':'')+'<br>'+tr('מזגן, מייבש ודוד צורכים פחות מההספק המקסימלי כשהם לא עובדים במלוא הכוח, ולכן זו תקרה ולא חשבון מדויק.'),total:mo,tn:tr('לחודש'),alts:[tr('מכשיר חסכוני יותר: לחשב שוב עם ההספק שלו'),tr('ספק חשמל פרטי: הנחה קבועה על הצריכה')],c:'בינונית',cw:own?tr('התעריף הביתי מ־{d} לפי רשות החשמל. צפוי עדכון ב־1.1.2027.').replace('{d}',ELEC.from):tr('לפי המחיר שכתבת')}));return}
+  put(wv({s:'maybe',lab:1,h:tr('בערך')+' '+nis(Math.round(mo*10)/10)+' '+tr('בחודש')+' · '+nis(Math.round(mo*12))+' '+tr('בשנה'),why:Math.round(kwh*10)/10+' '+tr('קוט״ש בחודש')+' × '+ag+' '+tr('אג׳')+(sd?' − '+sd+'%':'')+'<br>'+tr('מזגן, מייבש ודוד צורכים פחות מההספק המקסימלי כשהם לא עובדים במלוא הכוח, ולכן זו תקרה ולא חשבון מדויק.'),total:mo,tn:tr('לחודש'),alts:[tr('מכשיר חסכוני יותר: לחשב שוב עם ההספק שלו'),tr('ספק חשמל פרטי: הנחה קבועה על הצריכה')],c:'בינונית',cw:own?tr('התעריף הביתי מ־{d} לפי רשות החשמל. צפוי עדכון ב־1.1.2027.').replace('{d}',ELEC.from)+' '+tr('תעריף ביתי אחיד, כולל מע״מ, בלי התשלומים הקבועים. בתעריף לפי שעות (תעו״ז) המחיר שונה.'):tr('לפי המחיר שכתבת')}));return}
  if(WMODE=='habit'){const a=num('wHa'),n=num('wHn'),b=num('wHb')||0;if(!a||!n){NA(tr('צריך כמה עולה כל פעם וכמה פעמים בשבוע.'));return}
   const wk=(a-b)*n,mo=wk*52/12,yr=wk*52;if(wk<=0){NA(tr('החלופה לא זולה יותר.'));return}
   put(wv({s:'yes',lab:1,h:tr('חיסכון של בערך')+' '+nis(Math.round(mo))+' '+tr('בחודש'),why:nis(Math.round(wk*10)/10)+' '+tr('בשבוע')+' · '+nis(Math.round(yr))+' '+tr('בשנה')+' · '+nis(Math.round(yr*5))+' '+tr('בחמש שנים'),total:yr,tn:tr('בשנה'),alts:[],c:'גבוהה',cw:tr('לפי המספרים שכתבת. זה חיסכון אפשרי, לא חיסכון שכבר קרה.')}));return}
@@ -1964,7 +1966,7 @@ TLS_HTML.abroad='<h1>✈️ חופשה וטיולים</h1><p class="upd">צ׳י�
  '<details class="rdx"><summary>⚖️ השוואת יעדים (עד 3)</summary><p class="fine">כותבים לכל יעד מה מצאתם אצל הספקים. צ׳יפי מחשב את הסך לכולם ולאדם, לפי הלילות והנוסעים שלמעלה, ומסמן את הזול. צ׳יפי לא ממציאה מחירים.</p><div id="trCmp"></div></details>'+
  '<details class="rdx"><summary>🧳 רשימת הכנות לפני שיוצאים</summary><div id="trCk"></div></details></div>'+
  '<div data-abt="money" role="tabpanel" hidden>'+'<h2 class="mch">1️⃣ 💱 כמה כסף צריך?</h2><label class="tl">מטבע<select id="abC" onchange="abDraw();abSpread()"></select></label><div class="abg"><label class="tl">סכום במטבע<input id="abX" type="number" inputmode="decimal" min="0" oninput="abConv();abSpread()"></label><label class="tl">בשקלים ₪<input id="abI" type="number" inputmode="decimal" min="0" oninput="abConv(1);abSpread()"></label></div><p id="abR" class="fine"></p>'+
- '<h2 class="mch">2️⃣ 🏦 צ׳יינג׳ים לידי</h2><p class="fine">לפי המפה הפתוחה (OpenStreetMap). לצ׳יינג׳ים אין קובץ שערים פתוח, אז צ׳יפי לא מציג שערים שלא נבדקו: מתקשרים ושואלים "כמה שקלים עבור הסכום, כולל עמלה?", ורושמים בשלב 3.</p><div class="fdf"><button type="button" class="cta sec" onclick="exNear(0)">📍 לפי המיקום שלי</button></div><div class="dbr"><input id="exCity" list="exCities" autocomplete="off" placeholder="או כתוב עיר" aria-label="עיר" onfocus="carCities(\'exCities\')" onkeydown="if(event.key==\'Enter\')exNear(1)"><button type="button" onclick="exNear(1)">חפש</button></div><datalist id="exCities"></datalist><div id="exOut" aria-live="polite"></div>'+
+ '<h2 class="mch">2️⃣ 🏦 איפה מחליפים?</h2><p class="fine">צ׳יינג׳ים, סניפי דואר ובנקים – לידך, לפי עיר או בדרך לנתב״ג. מתקשרים, שואלים "כמה שקלים בדיוק כולל עמלות?", ולוחצים "רשום הצעה".</p><button type="button" class="cta sec" onclick="closeTool();openTool(\'exch\')">💱 פתח את "צ׳יינג׳ים לידי"</button>'+
  '<section id="abCmpW"><h2 class="mch">3️⃣ ⚖️ מה יוצא הכי זול?</h2><p class="fine">כותבים את מה שכל אחד הציע לך: שער, עמלה באחוזים ועמלה קבועה. אם אין שער, החישוב לפי השער היציג ועוד העמלה. צ׳יפי לא ממציא שערים ולא מבצע המרה.</p><div id="abOpts"></div><div id="abOptR" aria-live="polite"></div></section>'+
  '</div>'+
  '<div data-abt="trip" role="tabpanel" hidden>'+'<h2 class="mch">💼 תקציב החופשה</h2><div class="abg"><label class="tl">תקציב כולל ₪<input id="abB" type="number" inputmode="decimal" min="0" onchange="abSave()"></label><label class="tl">כמה ימים<input id="abD" type="number" inputmode="numeric" min="1" max="90" onchange="abSave()"></label></div><div class="abg"><label class="tl">הוצאה במטבע<input id="abE" type="number" inputmode="decimal" min="0"></label><label class="tl">על מה?<input id="abW" maxlength="40" placeholder="אוכל, תחבורה…"></label></div><button type="button" class="cta" onclick="abAdd()">➕ הוסף הוצאה</button><div id="abOut"></div>'+
@@ -2061,15 +2063,19 @@ function tripInit(){try{TRIP_GO=0;tripForm();tripCkDraw();tripBudDraw();tripCmpD
 
 const AB_OPT=[['bank','🏦','בנק'],['card','💳','כרטיס אשראי בחו״ל'],['chg','💱','צ׳יינג׳'],['chg2','💱','צ׳יינג׳ נוסף'],['atm','🏧','כספומט בחו״ל']];
 function abOptsDraw(){const o=$('abOpts');if(!o)return;const v=LS.get('fxOpt',{});
- o.innerHTML=AB_OPT.map(([k,i,n])=>{const x=v[k]||{};return '<fieldset class="abopt"><legend>'+i+' '+tr(n)+'</legend><div class="abg3"><label class="tl">'+tr('שער (₪ ליחידה)')+'<input type="number" inputmode="decimal" step="0.001" min="0" data-o="'+k+'" data-f="r" value="'+(x.r||'')+'" oninput="abOptSet(this)"></label><label class="tl">'+tr('עמלה %')+'<input type="number" inputmode="decimal" step="0.1" min="0" data-o="'+k+'" data-f="p" value="'+(x.p||'')+'" oninput="abOptSet(this)"></label><label class="tl">'+tr('עמלה קבועה ₪')+'<input type="number" inputmode="decimal" min="0" data-o="'+k+'" data-f="f" value="'+(x.f||'')+'" oninput="abOptSet(this)"></label></div></fieldset>'}).join('');try{trNode(o)}catch(e){}abOptCalc()}
+ o.innerHTML=AB_OPT.map(([k,i,n])=>{const x=v[k]||{};return '<fieldset class="abopt"><legend>'+i+' '+tr(n)+(x.nm?' · <bdi data-noi18n>'+esc(x.nm)+'</bdi>':'')+'</legend><div class="abg3"><label class="tl">'+tr('שער (₪ ליחידה)')+'<input type="number" inputmode="decimal" step="0.001" min="0" data-o="'+k+'" data-f="r" value="'+(x.r||'')+'" oninput="abOptSet(this)"></label><label class="tl">'+tr('עמלה %')+'<input type="number" inputmode="decimal" step="0.1" min="0" data-o="'+k+'" data-f="p" value="'+(x.p||'')+'" oninput="abOptSet(this)"></label><label class="tl">'+tr('עמלה קבועה ₪')+'<input type="number" inputmode="decimal" min="0" data-o="'+k+'" data-f="f" value="'+(x.f||'')+'" oninput="abOptSet(this)"></label></div></fieldset>'}).join('');try{trNode(o)}catch(e){}abOptCalc()}
 window.abOptSet=el=>{const v=LS.get('fxOpt',{});(v[el.dataset.o]=v[el.dataset.o]||{})[el.dataset.f]=+el.value||0;LS.set('fxOpt',v);clearTimeout(abOptSet.t);abOptSet.t=setTimeout(abOptCalc,250)};
 function abOptCalc(){const o=$('abOptR');if(!o)return;const f=FX,k=($('abC')||{}).value,v=LS.get('fxOpt',{});if(!f||!f.rates||!f.rates[k]){o.innerHTML='';return}
  const rep=f.rates[k],amt=+(($('abX')||{}).value||0)||100;
  const ils=+(($('abI')||{}).value||0);
- const L=AB_OPT.map(([id,i,n])=>{const x=v[id]||{};if(!(x.r>0||x.p>0||x.f>0))return null;const rate=x.r>0?x.r:rep,cost=amt*rate*(1+(x.p||0)/100)+(x.f||0),get=ils>0?Math.max(0,(ils-(x.f||0))/(rate*(1+(x.p||0)/100))):0;return {i,n,cost,own:x.r>0,ef:cost/amt,get}}).filter(Boolean).sort((a,b)=>a.cost-b.cost);
+ const L=AB_OPT.map(([id,i,n])=>{const x=v[id]||{};if(!(x.r>0||x.p>0||x.f>0))return null;const rate=x.r>0?x.r:rep,cost=amt*rate*(1+(x.p||0)/100)+(x.f||0),get=ils>0?Math.max(0,(ils-(x.f||0))/(rate*(1+(x.p||0)/100))):0;return {i,n,nm:x.nm||'',cost,own:x.r>0,ef:cost/amt,get}}).filter(Boolean).sort((a,b)=>a.cost-b.cost);
  if(!L.length){o.innerHTML='<p class="fine">'+tr('ממלאים לפחות אפשרות אחת למעלה.')+'</p>';try{trNode(o)}catch(e){}return}
  const base=amt*rep,best=L[0];
- o.innerHTML='<p><b>'+tr('כמה עולה לקבל {a} {c}:').replace('{a}',amt).replace('{c}',esc(k))+'</b></p><ul class="mcl">'+L.map((x,j)=>'<li class="fst"><span class="fic" aria-hidden="true">'+x.i+'</span><span class="fnm"><b>'+tr(x.n)+(j==0?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><small>'+nis(Math.round(x.cost*100)/100)+' · '+tr('שער בפועל {r} ₪ ליחידה').replace('{r}',x.ef.toFixed(3))+' · '+tr('{p}% מעל השער היציג').replace('{p}',((x.ef/rep-1)*100).toFixed(1))+(x.own?'':' · '+tr('לפי השער היציג ועוד העמלה'))+(x.get>0?'<br>'+tr('בעד {s} תקבל בערך {g} {c}').replace('{s}',nis(ils)).replace('{g}',(Math.floor(x.get*100)/100).toLocaleString()).replace('{c}',esc(k)):'')+'</small></span></li>').join('')+'</ul>'+
+ /* final amount first: what you actually get for your shekels after every fee you entered (owner, 11.12: the final amount, not the rate) */
+ const RX=ils>0?[...L].sort((a,b)=>b.get-a.get):null,fxd=f.date?' ('+tr('שער בנק ישראל מ־{d}').replace('{d}',esc(String(f.date).split('-').reverse().join('.')))+')':'';
+ const warn='<p class="why">⚠️ '+tr('אלה לא מחירים חיים. החישוב לפי מה שכתבת בלבד')+fxd+'.</p>';
+ const getBlock=RX?'<p><b>'+tr('בעד {s} תקבל בפועל, אחרי כל העמלות שכתבת:').replace('{s}',nis(ils))+'</b></p><ul class="mcl">'+RX.map((x,j)=>'<li class="fst"><span class="fic" aria-hidden="true">'+x.i+'</span><span class="fnm"><b>'+(Math.floor(x.get*100)/100).toLocaleString()+' '+esc(k)+' · '+(tr(x.n)+(x.nm?' ('+esc(x.nm)+')':''))+(j==0&&RX.length>1?' · ✅ '+tr('הכי הרבה מבין מה שכתבת'):'')+'</b><small>'+(x.own?tr('לפי השער והעמלות שכתבת'):'⚠️ '+tr('לא כתבת שער: הערכה לפי השער היציג. בפועל תקבל פחות.'))+'</small></span></li>').join('')+'</ul>'+(RX.length>1?'<p class="fine">💡 '+tr('ההפרש בין ההצעות: {d} {c}.').replace('{d}',(Math.floor((RX[0].get-RX[RX.length-1].get)*100)/100).toLocaleString()).replace('{c}',esc(k))+'</p>':''):'';
+ o.innerHTML=warn+getBlock+'<details'+(RX?'':' open')+'><summary>'+tr('כמה עולה לקבל {a} {c}:').replace('{a}',amt).replace('{c}',esc(k))+'</summary><ul class="mcl">'+L.map((x,j)=>'<li class="fst"><span class="fic" aria-hidden="true">'+x.i+'</span><span class="fnm"><b>'+(tr(x.n)+(x.nm?' ('+esc(x.nm)+')':''))+(j==0?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><small>'+nis(Math.round(x.cost*100)/100)+' · '+tr('שער בפועל {r} ₪ ליחידה').replace('{r}',x.ef.toFixed(3))+' · '+tr('{p}% מעל השער היציג').replace('{p}',((x.ef/rep-1)*100).toFixed(1))+(x.own?'':' · '+tr('לפי השער היציג ועוד העמלה'))+'</small></span></li>').join('')+'</ul></details>'+
   '<p class="fine">ℹ️ '+tr('השער היציג של בנק ישראל הוא נקודת ייחוס. בית עסק קובע שער משלו ועמלה משלו, ולכן הסכום בפועל שונה. החישוב משתמש רק במה שכתבת.')+'</p>'+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(Math.round((L[L.length-1].cost-best.cost)*10)/10))+'</p>':'')+
   abTripFee(best.ef/rep-1)+'<p class="fine">'+tr('לפני שמחליפים כדאי לוודא שלעסק יש רישיון של רשות שוק ההון כנותן שירותים פיננסיים.')+' <a target="_blank" rel="noopener" href="https://mof.gov.il/hon/ArrangedFinancialServices/Pages/default.aspx">'+tr('לאתר רשות שוק ההון')+' ›</a></p>';
  try{trNode(o)}catch(e){}}
@@ -2094,6 +2100,101 @@ window.exNear=async byCity=>{const o=$('exOut');if(!o)return;const say=t=>{o.inn
 
 window.abCmp=()=>{const q=(($('abQ')||{}).value||'').trim(),v=+(($('abX')||{}).value||0);if(!q){toast(tr('כתוב שם מוצר'));return}const k=$('abC').value;if(v&&FX)toast(tr('בחו״ל:')+' ≈ '+nis(Math.round(v*FX.rates[k]))+' · '+tr('מחפש בישראל…'));try{closeTool&&closeTool()}catch(e){}try{$('tls').classList.remove('on')}catch(e){}ask(q)};
 
+
+/* ===== One budget, several goals (round 7): shopping + fuel + gift + outing + dinner in one plan.
+   Connects existing tools: plan baskets (costItems on today's chain files), the official fuel price, home dishes, the user's own amounts.
+   Nothing is bought, nothing is sent: it runs on the phone. ===== */
+TLS_HTML.multi='<h1>🧩 תקציב אחד, כמה מטרות</h1><p class="upd">כותבים כמה כסף יש, ומסמנים מה צריך לעשות. צ׳יפי בונה תוכנית אחת: כמה עולה כל דבר לפי מחירי היום, כמה נשאר, ואיפה אפשר לחסוך.</p>'+
+ '<div class="row"><div><label for="mtA">כמה כסף יש? ₪</label><input id="mtA" type="number" inputmode="decimal" min="0" value="500" oninput="calcStale(\'mtOut\')"></div><div><label for="mtN">כמה אנשים?</label><input id="mtN" type="number" inputmode="numeric" min="1" max="20" value="4" oninput="calcStale(\'mtOut\')"></div></div>'+
+ '<fieldset class="abopt"><legend>מה צריך?</legend>'+
+ '<label class="tl"><span><input type="checkbox" id="mtS" checked onchange="calcStale(\'mtOut\')"> 🛒 קניות</span><select id="mtSk" onchange="calcStale(\'mtOut\')"><option value="shabbat">ארוחת שישי</option><option value="week">קניות בסיס לשבוע</option><option value="bbq">על האש</option><option value="friends">ערב חברים</option><option value="brunch">ארוחת בוקר משפחתית</option></select></label>'+
+ '<label class="tl"><span><input type="checkbox" id="mtF" checked onchange="calcStale(\'mtOut\')"> ⛽ דלק (ליטרים)</span><input id="mtFl" type="number" inputmode="decimal" min="0" value="20" oninput="calcStale(\'mtOut\')"></label>'+
+ '<label class="tl"><span><input type="checkbox" id="mtG" onchange="calcStale(\'mtOut\')"> 🎁 מתנה (₪)</span><input id="mtGa" type="number" inputmode="decimal" min="0" value="100" oninput="calcStale(\'mtOut\')"></label>'+
+ '<label class="tl"><span><input type="checkbox" id="mtO" onchange="calcStale(\'mtOut\')"> 🎉 בילוי</span><select id="mtOk" onchange="calcStale(\'mtOut\')"><option value="movie">ערב סרט בבית</option><option value="date">דייט בבית</option><option value="family">יום משפחתי בחוץ</option><option value="beach">יום בחוף</option><option value="free">בילוי בחינם (פארק, חוף, טבע)</option></select></label>'+
+ '</fieldset><button type="button" class="cta" id="mtGo" onclick="multiCalc()">🔎 '+'חשב לי'+'</button><div id="mtOut" aria-live="polite"></div>'+
+ '<p class="fine">מחירי הקניות מהקבצים שהרשתות מפרסמות לפי חוק, בזולה מבין הרשתות לכל מוצר (הערכה – בפועל קונים ברשת אחת). מחיר הדלק הוא המחיר המרבי הרשמי. מתנה – הסכום שבחרת.</p>';
+let MTRUN=0;
+window.multiCalc=async()=>{const o=$('mtOut'),b=$('mtGo');if(!o||MTRUN)return;MTRUN=1;if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
+ try{busy(o,'🧩 בונה לך תוכנית…');
+ const A=Math.max(0,+(($('mtA')||{}).value||0)),n=Math.max(1,Math.min(20,+(($('mtN')||{}).value||1)||1)),on=id=>!!($(id)||{}).checked,val=id=>Math.max(0,+(($(id)||{}).value||0));
+ await fuelLoad();const rows=[],tips=[];
+ const jobs=[];
+ if(on('mtS')){const k=$('mtSk').value;jobs.push(costItems(PLANS[k][2],n).then(r=>rows.push({ic:'🛒',n:tr(PLANS[k][1]),c:r.total,src:tr('מחירי הסופר של היום'),miss:r.miss.length,go:"closeTool();openTool('plan')",gl:tr('פרטים'),k:'shop'})).catch(()=>rows.push({ic:'🛒',n:tr(PLANS[k][1]),c:null,src:tr('לא הצלחתי לטעון מחירים'),k:'shop'})))}
+ if(on('mtO')){const k=$('mtOk').value;if(k=='free')rows.push({ic:'🌳',n:tr('בילוי בחינם'),c:0,src:tr('פארק, חוף או טבע'),go:"closeTool();openTool('fun')",gl:tr('מקומות לידי'),k:'out'});
+  else jobs.push(costItems(PLANS[k][2],n).then(r=>rows.push({ic:'🎉',n:tr(PLANS[k][1]),c:r.total,src:tr('מחירי הסופר של היום'),miss:r.miss.length,go:"closeTool();openTool('plan')",gl:tr('פרטים'),k:'out'})).catch(()=>{}))}
+ await Promise.all(jobs);
+ if(on('mtF')){const l=val('mtFl'),pr=DFUEL&&DFUEL.price;rows.push({ic:'⛽',n:tr('דלק')+' · '+l+' '+tr('ליטר'),c:pr?l*pr:null,src:pr?tr('מחיר מרבי רשמי')+' '+nis(pr)+' '+tr('לליטר'):tr('אין מחיר דלק כרגע'),go:"closeTool();openTool('fuel')",gl:tr('תחנות'),k:'fuel'})}
+ if(on('mtG')){rows.push({ic:'🎁',n:tr('מתנה'),c:val('mtGa'),src:tr('הסכום שבחרת'),go:'closeTool();openDates()',gl:tr('רעיונות'),k:'gift'})}
+ const ord={shop:1,fuel:2,gift:3,out:4};rows.sort((a,b)=>ord[a.k]-ord[b.k]);
+ if(!rows.length){o.innerHTML='<p class="why">'+tr('סמן לפחות דבר אחד שצריך.')+'</p>';return}
+ const tot=rows.reduce((a,r)=>a+(r.c||0),0),left=A-tot;
+ /* where to save when over budget: only concrete swaps we can compute */
+ if(left<0){const out=rows.find(r=>r.k=='out'&&r.c>0);if(out)tips.push(tr('בילוי בחינם במקום {x}: חוסך {s}').replace('{x}',out.n).replace('{s}',nis(Math.round(out.c))));
+  const sh=rows.find(r=>r.k=='shop');if(sh&&$('mtSk').value=='week'&&n>2)tips.push(tr('לקנות קודם רק את מה שחסר בבית – סמן מה כבר יש ברשימת הקניות'));
+  const g=rows.find(r=>r.k=='gift');if(g&&g.c>50)tips.push(tr('מתנה ב־{a} במקום {b}: חוסך {s}').replace('{a}',nis(Math.round(g.c*0.6))).replace('{b}',nis(g.c)).replace('{s}',nis(Math.round(g.c*0.4))));
+  const f=rows.find(r=>r.k=='fuel');if(f&&f.c)tips.push(tr('תחנה זולה מהמחיר המרבי: בתחנות בשירות עצמי המחיר לרוב נמוך יותר – בדוק בתחנות'))}
+ o.innerHTML='<div class="mood '+(left>=0?'fwink':'fsad')+'">'+chipi(left>=0?'happy':'sad',52)+'<span><b>'+(left>=0?tr('נכנס בתקציב! נשארים {l}').replace('{l}',nis(Math.round(left))):tr('חסרים {l}').replace('{l}',nis(Math.round(-left))))+'</b><small>'+tr('הכול ביחד:')+' '+nis(Math.round(tot))+' '+tr('מתוך')+' '+nis(A)+'</small></span></div>'+
+  '<ul class="mcl">'+rows.map(r=>'<li class="fst"><span class="fic" aria-hidden="true">'+r.ic+'</span><span class="fnm"><b>'+esc(r.n)+' · '+(r.c==null?'❔':nis(Math.round(r.c*10)/10))+'</b><small>'+esc(r.src)+(r.miss?' · '+tr('{m} מוצרים בלי מחיר').replace('{m}',r.miss):'')+'</small></span>'+(r.go?'<button type="button" class="fgo2" onclick="'+r.go+'">'+esc(r.gl)+'</button>':'')+'</li>').join('')+'</ul>'+
+  (tips.length?'<h3>'+tr('איפה אפשר לחסוך')+'</h3><ul class="mcl">'+tips.map(t=>'<li>💡 '+esc(t)+'</li>').join('')+'</ul>':'')+
+  (left>0?'<p class="fine">💰 '+tr('את מה שנשאר אפשר לשים בצד. צ׳יפי לא מעביר כסף ולא שומר אותו.')+'</p>':'');
+ try{trNode(o)}catch(e){}try{addShare(o,'multi')}catch(e){}
+ }finally{MTRUN=0;if(b){b.disabled=false;b.removeAttribute('aria-busy')}}};
+
+/* ===== Exchange near me: a tool of its own, like ATMs, fuel and parking (owner, 11.12 19:38).
+   Private bureaus, Israel Post branches and banks from the open map. Near me / by city / on the way.
+   No rates are shown: there is no open rate file. Each place gets "what to ask" and a button that records its offer
+   in the comparison (abroad → money), which turns it into the final amount you get after fees. ===== */
+TLS_HTML.exch='<h1>💱 צ׳יינג׳ים לידי</h1><p class="upd">מקומות שמחליפים מטבע: צ׳יינג׳ים, סניפי דואר ובנקים. מהקרוב לרחוק, עם שעות, טלפון וניווט. אחרי שמתקשרים ושומעים הצעה, לוחצים "רשום הצעה" – וצ׳יפי מראה כמה תקבל בפועל אחרי כל העמלות.</p>'+
+ '<div class="fdf"><button type="button" class="cta sec" onclick="exGo(0)">📍 לפי המיקום שלי</button><button type="button" class="fsay" onclick="exSay()">🔊 הקרא לי</button></div>'+
+ '<div class="dbr"><input id="exCity2" list="exCities2" autocomplete="off" placeholder="או כתוב עיר" aria-label="עיר" onfocus="carCities(\'exCities2\')" onkeydown="if(event.key==\'Enter\')exGo(1)"><button type="button" onclick="exGo(1)">חפש</button></div><datalist id="exCities2"></datalist>'+
+ '<div class="dbr"><input id="exTo" type="search" autocomplete="off" placeholder="לאן נוסעים? (למשל נתב״ג)" aria-label="לאן נוסעים" onkeydown="if(event.key==\'Enter\'){event.preventDefault();exGo(2)}"><button type="button" onclick="exGo(2)">🗺️ בדרך</button></div>'+
+ '<div class="fdf" id="exF" role="group" aria-label="סינון"><button type="button" data-f="all" aria-pressed="true">הכול</button><button type="button" data-f="chg" aria-pressed="false">💱 צ׳יינג׳</button><button type="button" data-f="post" aria-pressed="false">📮 דואר</button><button type="button" data-f="bank" aria-pressed="false">🏦 בנק</button><button type="button" data-f="open" aria-pressed="false">🟢 פתוח עכשיו</button></div>'+
+ '<div id="exOut2" role="status" aria-live="polite"></div>'+
+ '<details class="cbx"><summary>📞 מה לשאול בטלפון לפני שנוסעים</summary><ol><li>"כמה שקלים בדיוק עבור [הסכום] [מטבע], כולל כל העמלות?"</li><li>"יש עמלה קבועה או מינימום עמלה?"</li><li>"יש לכם את הסכום במזומן עכשיו, או צריך להזמין מראש?"</li><li>"עד מתי אתם פתוחים היום?"</li></ol><p class="fine">התשובה לשאלה 1 היא המספר שכדאי לרשום בהשוואה.</p></details>'+
+ '<p class="fine">💡 סניפי דואר מוכרים מטבע חוץ במזומן, ואת השערים של המטבעות העיקריים הדואר מפרסם באתר שלו. בנקים מחליפים לרוב רק ללקוחות שלהם, ולעיתים עם עמלה. לפני שמחליפים כדאי לוודא שלצ׳יינג׳ יש רישיון של רשות שוק ההון. <a target="_blank" rel="noopener" href="https://mof.gov.il/hon/ArrangedFinancialServices/Pages/default.aspx">לאתר רשות שוק ההון ›</a></p>'+
+ '<p class="upd">המידע מהמפה הפתוחה, ולא כל מקום מסומן בה. צ׳יפי לא מציג שערים שלא נבדקו, לא ממיר כסף ולא ממליץ על בית עסק.</p><p class="osm">נתוני מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (Geofabrik, ODbL)</p>';
+let EXL=[],EXF='all',EXR=null,EXWHO='',EXBYCITY=false;
+const exKind=t=>t.amenity=='post_office'?'post':t.amenity=='bank'?'bank':'chg';
+const EXK={chg:['💱','צ׳יינג׳'],post:['📮','סניף דואר'],bank:['🏦','בנק']};
+function exInit(){document.querySelectorAll('#exF button').forEach(b=>b.onclick=()=>{EXF=b.dataset.f;document.querySelectorAll('#exF button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));exDraw()});EXF='all';EXR=null;EXL=[];
+ const o=$('exOut2');if(o){o.innerHTML='<p class="why">'+tr('בוחרים: לפי המיקום, לפי עיר, או בדרך ליעד.')+'</p>';try{trNode(o)}catch(e){}}}
+window.exGo=async how=>{const o=$('exOut2');if(!o)return;EXBYCITY=how==1;const say=t=>{o.innerHTML='<p class="why">'+tr(t)+'</p>';try{trNode(o)}catch(e){}};let me=null;EXR=null;
+ routeThinking(o,'💱 מחפש מקומות להחלפת מטבע…');
+ if(how==1){const c=(($('exCity2')||{}).value||'').trim();if(!c)return say('כתוב שם של עיר או יישוב.');me=await carCityLL(c);if(!me)return say('לא מצאתי את היישוב. בחר מהרשימה שנפתחת כשמתחילים להקליד.');EXWHO=c}
+ else{me=await where().catch(()=>null);if(!me)return say(how==2?'לא קיבלנו מיקום מהטלפון. אשר מיקום ונסה שוב.':'אין גישה למיקום. אפשר לכתוב עיר, בלי לתת מיקום.');EXWHO=tr('המיקום שלך')}
+ if(!document.body.contains(o))return;
+ if(!GEOM){try{const r=await dataFetch(SPD+'geo/meta.json',{cache:'no-cache'});if(r.ok)GEOM=await r.json()}catch(e){}}
+ if(!GEOM||!(GEOM.exch||[]).length)return say('הרשימה הזו עוד לא זמינה. היא תתווסף בעדכון המפה הקרוב.');
+ let raw=null;
+ if(how==2){const to=(($('exTo')||{}).value||'').trim();if(!to)return say('כתוב לאן נוסעים.');const R_=await routeFor(to,me);if(R_.err)return say(R_.err);if(R_.total<.3)return say('היעד קרוב מאוד אליך. אפשר לחפש לפי המיקום שלך.');
+  const all=await geoBox('exch',R_.box);if(!all)return say('לא הצלחנו לטעון את הרשימה. בדוק את החיבור ונסה שוב.');
+  raw=[];for(const x of all){const [off,at]=onRoute(R_,x.la,x.lo);if(off<=(R_.road?.8:2))raw.push(Object.assign({off,at,d:km(me[0],me[1],x.la,x.lo)},x))}
+  raw.sort((a,b)=>a.at-b.at);EXR={dn:R_.dn,D:R_.D,total:R_.total,road:R_.road}}
+ else{for(const rk of [5,15,40,120]){const a=await geoGet('exch',me,rk);if(!a){raw=null;break}raw=a;if(raw.length>=12)break}
+  if(!raw)return say('לא הצלחנו לטעון את הרשימה. בדוק את החיבור ונסה שוב.');raw=raw.map(x=>Object.assign({d:km(me[0],me[1],x.la,x.lo)},x)).sort((a,b)=>a.d-b.d)}
+ const seen=new Set();EXL=raw.filter(x=>{const k=x.la.toFixed(4)+','+x.lo.toFixed(4);if(seen.has(k))return false;seen.add(k);return true}).slice(0,40);
+ if(document.body.contains(o))exDraw()};
+function exDraw(){const o=$('exOut2');if(!o)return;
+ let L=EXL.map(x=>Object.assign({k:exKind(x.t||{}),st:x.t&&x.t.opening_hours&&typeof ohNow=='function'?ohNow(x.t.opening_hours):null},x));
+ if(EXF=='open')L=L.filter(x=>x.st&&x.st.open);else if(EXF!='all')L=L.filter(x=>x.k==EXF);EXV=L;
+ const cnt={chg:0,post:0,bank:0};EXL.forEach(x=>cnt[exKind(x.t||{})]++);
+ const dd=d=>d<1?Math.round(d*1000/10)*10+' '+tr('מ׳'):d.toFixed(1)+' '+tr('ק״מ');
+ const head=EXR?'<div class="mood fwink">'+chipi('wink',52)+'<span><b>'+tr('מצאתי {n} מקומות בדרך').replace('{n}',L.length)+'</b><small>'+tr('ליעד:')+' <bdi data-noi18n>'+esc(EXR.dn)+'</bdi> · '+kmT(EXR.total)+'</small></span></div>':
+  '<p><b>'+tr('הכי קרובים אל:')+'</b> <bdi data-noi18n>'+esc(EXWHO)+'</bdi> · '+tr('{a} צ׳יינג׳ים, {b} סניפי דואר, {c} בנקים').replace('{a}',cnt.chg).replace('{b}',cnt.post).replace('{c}',cnt.bank)+'</p>';
+ if(!L.length){o.innerHTML=head+'<p class="why">'+tr(EXF=='open'?'אף מקום ברשימה לא מסומן במפה כפתוח עכשיו. ייתכן שהשעות פשוט לא סומנו – כדאי להתקשר.':'לא מצאתי מקום כזה באזור. נסה "הכול" או חיפוש לפי עיר.')+'</p>';try{trNode(o)}catch(e){}return}
+ o.innerHTML=head+(EXR?'<p class="fine">'+tr('לפי סדר הדרך. ליד כל מקום: כמה רחוק מתחילת הדרך וכמה סטייה מהמסלול.')+'</p>':'')+'<ul class="mcl">'+L.slice(0,25).map((x,i)=>{const t=x.t||{},kk=EXK[x.k],nm=t['name:'+LNG()]||t.name||t.brand||t.operator||tr(kk[1]),addr=[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' '),ph=String(t.phone||t['contact:phone']||'').replace(/[^\d+]/g,'');
+  return '<li class="fst"><span class="fic" aria-hidden="true">'+kk[0]+'</span><span class="fnm"><b data-noi18n>'+esc(nm)+'</b><small><span class="tg r">'+tr(kk[1])+'</span>'+(x.k=='bank'?' '+tr('לרוב רק ללקוחות הבנק'):'')+'</small>'+
+   (addr?'<small>📍 <bdi data-noi18n>'+esc(addr)+'</bdi></small>':'')+'<small>'+(EXR?'🗺️ '+rtLabel(x.at,x.off):'↔️ '+dd(x.d)+' '+(EXBYCITY?tr('ממרכז {c}, בקו אווירי').replace('{c}',esc(EXWHO)):tr('ממך, בקו אווירי')))+'</small>'+
+   (t.opening_hours?'<small>⏰ <bdi dir="ltr" data-noi18n>'+esc(t.opening_hours)+'</bdi> '+(x.st?(x.st.open?'<span class="tg r">'+tr('פתוח עכשיו')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+' '+tr('(לפי המפה)')+'</small>':'<small>⏰ '+tr('שעות לא ידועות – כדאי להתקשר')+'</small>')+
+   (t.wheelchair=='yes'?'<small>♿ '+tr('נגיש (לפי המפה)')+'</small>':'')+
+   '<span class="fdf">'+(ph.length>=7?'<a class="sec" href="tel:'+esc(ph)+'">📞 '+tr('חיוג')+'</a>':'')+'<a class="sec" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+x.la.toFixed(5)+','+x.lo.toFixed(5)+'&navigate=yes">🚗 '+tr('ניווט ב־Waze')+'</a><button type="button" class="sec" onclick="exOffer('+i+')">✍️ '+tr('רשום הצעה')+'</button></span></span></li>'}).join('')+'</ul>';
+ EXV=L;try{trNode(o)}catch(e){}}
+let EXV=[];window.__ex=()=>({EXL,EXV,EXR});/* read-only view for the automatic tests */
+/* "record an offer from this place": opens the comparison (abroad → money), puts the place's name on the free exchange slot and focuses its rate field */
+window.exOffer=i=>{const x=EXV[i];if(!x)return;const t=x.t||{},nm=t.name||t.brand||'';try{const v=LS.get('fxOpt',{});const slot=(v.chg&&(v.chg.r||v.chg.p||v.chg.f))?'chg2':'chg';v[slot]=Object.assign(v[slot]||{},{nm});LS.set('fxOpt',v);
+ closeTool();openTool('abroad');setTimeout(()=>{try{document.querySelector('.abtab [data-t="money"]').click()}catch(e){}setTimeout(()=>{const el=document.querySelector('[data-o="'+slot+'"][data-f="r"]');if(el){el.scrollIntoView({block:'center'});el.focus()}toast(tr('כתוב את השער או את העמלות ששמעת מ־{n}').replace('{n}',nm||tr('המקום')))},400)},500)}catch(e){}};
+window.exSay=()=>{const o=$('exOut2');if(!o)return;const rows=[...o.querySelectorAll('.fst')].slice(0,3);if(!rows.length){speak((o.textContent||'').trim().slice(0,300));return}
+ speak(rows.map(r=>{const n=r.querySelector('.fnm b'),m=[...r.querySelectorAll('.fnm small')].slice(0,3).map(s=>s.textContent).join(', ');return [n&&n.textContent,m].filter(Boolean).join(', ').replace(/[📍🚗⏰↔️🗺️]/gu,' ')+'.'}).join(' ').replace(/ק״מ/g,'קילומטר').replace(/(\d) מ׳/g,'$1 מטר'))};
 /* ===== What's worth it around me now? One place for today: savings, deals, fuel, cheapest dinner, free places ===== */
 TLS_HTML.now='<h1>✨ מה משתלם לי עכשיו?</h1><p class="upd">כל מה שמשתלם היום במקום אחד, מנתונים אמיתיים.</p><div id="nwOut"></div>';
 async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מה משתלם עכשיו…');await fuelLoad();const me=await where().catch(()=>null);
@@ -2115,6 +2216,7 @@ async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מ
   (cheap?card('🍳',tr('ארוחת הערב הזולה היום:')+' ≈ '+nis(cheap===lent?lent.total:pasta.total)+' '+tr('לאדם'),tr(cheap===lent?'מרק עדשים':'פסטה ברוטב עגבניות')+' · '+tr('לפי מחירי הסופר של היום, הערכה'),"openTool('home')"):'')+
   (pl&&pl.length?card('🌳',tr('מקום חינם קרוב:')+' <bdi data-noi18n>'+esc(pl[0].name)+'</bdi>',(pl[0].d<1?Math.round(pl[0].d*100)*10+' '+tr('מ׳'):pl[0].d.toFixed(1)+' '+tr('ק״מ'))+' · '+tr('בדרך כלל חינם (לא מאומת)'),"openTool('fun')"):'')+
   '<h3>'+tr('עוד דרכים לחסוך')+'</h3>'+
+  card('🧩',tr('תקציב אחד, כמה מטרות'),tr('קניות, דלק, מתנה ובילוי בתוכנית אחת'),"openTool('multi')")+
   card('💸',tr('מה אפשר לעשות עם התקציב שלי?'),tr('אפשרויות לפי סכום ומספר אנשים'),"openTool('budget')")+
   card('🎯',tr('בול בשבילך'),tr('על האש, יום הולדת, דייט, יום משפחתי, קניות לשבוע'),"openTool('plan')")+
   card('🚗',tr('כמה באמת יעלה לי לצאת?'),tr('דלק, חניה, בילוי ואוכל ביחד'),"openTool('out')")+
