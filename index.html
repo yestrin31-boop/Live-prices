@@ -3049,6 +3049,7 @@ const QS=['📸 איך סורקים מוצר?','🔔 איך מקבלים התר�
 function drawChat(busy){const el=$('chl');if(!el)return;try{$('chNew').hidden=!CHAT.length}catch(e){}if(CHAT.length)CHAT_AT=Date.now();
  el.innerHTML=(!CHAT.length&&CHAT_OLD.length?'<button type="button" class="chold" onclick="oldChat()">↩ '+esc(tr('הצג את השיחה הקודמת'))+'</button>':'')+(CHAT.length?'':'<div class="cm a">'+esc(tr('היי! אני צ׳יפי 😊 אני עוזר עם: סריקה ומחירים, התראות, חיסכון, טיפים לקנייה וזכויות צרכן. בחר נושא או כתוב שאלה.'))+'</div><div class="chq">'+QS.map(q=>'<button type="button" onclick="askQ(this.textContent)">'+esc(tr(q))+'</button>').join('')+'</div>')+
   CHAT.map((m,i)=>'<div class="cm '+(m.role=='user'?'u':'a')+'">'+esc(m.content)+(m.role!='user'?'<button type="button" class="spk" aria-label="'+tr('הקרא')+'" onclick="askSay('+i+')">🔊</button>':'')+'</div>'+(m.go?'<button type="button" class="xbtn chgo" onclick="chatGo('+i+')">🔎 '+esc(tr('בדוק עכשיו את המחיר של'))+' <bdi>'+esc(m.go)+'</bdi></button>':'')).join('')+
+  (CHAT.some(m=>m.role!='user')?'<p class="fine">'+esc(tr('התשובות נכתבות בעזרת בינה מלאכותית ועלולות לטעות. כדאי לבדוק מחירים, עובדות וזכויות במקור לפני שמחליטים.'))+'</p>':'')+
   (!busy&&CHAT.length&&CHAT[CHAT.length-1].chips?'<div class="chq">'+QS.map(q=>'<button type="button" onclick="askQ(this.textContent)">'+esc(tr(q))+'</button>').join('')+'</div>':'')+
   (busy?'<div class="cm a" role="status"><span class="spn" aria-hidden="true"></span> '+tr('חושב…')+'</div>':'');
  el.scrollTop=el.scrollHeight}
