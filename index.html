@@ -3212,6 +3212,16 @@ async function spSuggest(q,max){const tq=spTrans(q);const toks=[...new Set(spTok
 window.spSuggest=spSuggest;
 window.spPick=code=>{const c=String(code);if(/^p\d\d$/.test(c)){const p=(R&&R._choose||[]).find(x=>x.code==c);ask(p?p.n:c)}else ask(c)};
 window.superLookup=superLookup;window.spFind=spFind;
+/* ===== Native ads: built, OFF (owner's decision; docs/ads.md has the rules and the steps to switch on) =====
+   One ad at most per screen, never inside search results or between price rows, marked "מודעה", not personalised
+   (requestNonPersonalizedAds), no pop-ups, video, full screen or countdowns, and the Google script is not even loaded
+   while ADS.on is false. Gambling and the other sensitive categories are blocked in the ad account itself. */
+const ADS={on:false,client:'',slot:''};
+function adSlot(where){if(!ADS.on||!/^ca-pub-\d{10,20}$/.test(ADS.client)||!/^\d{6,12}$/.test(ADS.slot))return '';if(document.querySelector('.adw'))return '';
+ if(!window.__adsJs){window.__adsJs=1;window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.requestNonPersonalizedAds=1;const sc=document.createElement('script');sc.async=true;sc.crossOrigin='anonymous';sc.src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client='+ADS.client;document.head.appendChild(sc)}
+ setTimeout(()=>{try{(window.adsbygoogle=window.adsbygoogle||[]).push({})}catch(e){}},50);
+ return '<aside class="adw" aria-label="'+esc(tr('מודעה'))+'"><span class="adl">'+tr('מודעה')+'</span><ins class="adsbygoogle" style="display:block" data-ad-client="'+ADS.client+'" data-ad-slot="'+ADS.slot+'" data-ad-format="fluid" data-ad-layout="in-article"></ins></aside>'}
+window.adSlot=adSlot;
 /* Shelf camera: several barcodes in one picture. Prices only from the chains' published files (free, on the phone). */
 async function shelfShow(codes){let el=$('slf');if(!el){el=document.createElement('div');el.id='slf';el.className='shs';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.onclick=e=>{if(e.target===el)el.classList.remove('on')};document.body.appendChild(el)}
  el.innerHTML='<div class="shp tall"><b>🛒 '+esc(tr('מוצרים מהמדף'))+'</b><p class="fine">'+esc(tr('מחפש מחירים ברשתות…'))+'</p></div>';el.classList.add('on');
@@ -3535,6 +3545,9 @@ html .wa{background:#0f7a3d!important;color:#fff!important}
 
 /* one-word search chooser */
 .spcl{display:grid;gap:8px;margin:10px 0}.spcl button{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;text-align:start;min-height:48px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--chip);color:inherit;font:inherit;font-weight:600}.spcl em{font-style:normal;font-weight:700;color:var(--brand);margin-inline-start:auto}
+
+/* native ad (off): labelled, separated, never in results */
+.adw{margin:18px 0;padding:10px;border:1px dashed var(--line);border-radius:14px}.adl{display:inline-block;font-size:.75em;font-weight:700;color:var(--mute);margin-bottom:6px}
 </style>
 </body>
 </html>

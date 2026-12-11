@@ -3,7 +3,7 @@
 # so nothing new reaches users before it has been checked and the owner has approved it.
 import json, re, sys, glob, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = ['index.html', 'admin.html', 'stores.html', 'sw.js', 'manifest.json', 'worker/worker.js'] + glob.glob(os.path.join(ROOT, 'data', '*.py')) + glob.glob(os.path.join(ROOT, 'i18n-*.js'))
+FILES = ['index.html', 'admin.html', 'stores.html', 'embed.html', 'sw.js', 'manifest.json', 'worker/worker.js'] + glob.glob(os.path.join(ROOT, 'data', '*.py')) + glob.glob(os.path.join(ROOT, 'i18n-*.js'))
 approved = json.load(open(os.path.join(ROOT, 'tests', 'approved_sources.json'), encoding='utf-8'))
 ok_hosts = set(approved['hosts'].keys())
 IGNORE = re.compile(r'^(localhost|127\.0\.0\.1|example\.(com|org)|.*\.example|store-site|cache\.chipi|cache\.live|chipi\.cache|osm-cache\.chipi|mechiron\..*)$')

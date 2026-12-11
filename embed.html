@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>צ׳יפי – השוואת מחיר</title>
+<!-- A small widget other sites can embed (iframe) to show one product's price across supermarket chains.
+     Data: the chains' price files under the price-transparency law, from Chipi's public data files. No cookies,
+     no tracking, no server call: the visitor's browser reads the static files. Usage:
+     <iframe src="https://live-prices.chipiapp1.workers.dev/embed.html?b=7290000066318" width="320" height="260" style="border:0" loading="lazy" title="השוואת מחיר מצ׳יפי"></iframe>
+     ?b=<barcode>  or  ?q=<product name>  ·  &lang=en|ru|ar  ·  &theme=dark -->
+<style>
+@font-face{font-family:'Rubik';font-weight:300 900;font-display:swap;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0590-05FF,U+20AA}
+@font-face{font-family:'Rubik';font-weight:300 900;font-display:swap;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F}
+:root{--bg:#f4fbf8;--ink:#0b3d36;--mute:#4f6f69;--line:#cfe6df;--brand:#0f7a6d;--tag:#ffcf3f}
+:root.dark{--bg:#0f1f1d;--ink:#e8f6f2;--mute:#a8c5be;--line:#25403b;--brand:#3fd8c3}
+*{box-sizing:border-box}body{margin:0;font-family:'Rubik',system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+.w{padding:12px 14px}h1{font-size:15px;margin:0 0 2px;line-height:1.3}small{color:var(--mute)}
+ol{list-style:none;margin:10px 0;padding:0;display:grid;gap:4px}li{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:10px}
+li:first-child{border-color:var(--brand);font-weight:700}li b{white-space:nowrap}
+a.go{display:block;text-align:center;padding:9px;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;text-decoration:none}
+.tag{display:inline-block;background:var(--tag);color:#0b3d36;border-radius:6px;padding:0 6px;font-weight:800;font-size:12px}
+</style>
+</head>
+<body>
+<div class="w" id="w" aria-live="polite"><small>טוען…</small></div>
+<script>
+(async()=>{
+ const P=new URLSearchParams(location.search),L=(P.get('lang')||'he').slice(0,2),T={
+  he:{none:'לא מצאנו את המוצר בקבצי הרשתות.',chains:'רשתות',src:'מחירים מהקבצים שהרשתות מפרסמות לפי חוק. בלי מבצעים ומועדון.',go:'השוו עוד מוצרים בצ׳יפי',from:'הכי זול'},
+  en:{none:'Product not found in the chains\' files.',chains:'chains',src:'Prices from the files chains publish by law. No promotions or clubs.',go:'Compare more in Chipi',from:'Cheapest'},
+  ru:{none:'Товар не найден в файлах сетей.',chains:'сетей',src:'Цены из файлов, публикуемых сетями по закону. Без акций и клубов.',go:'Сравнить больше в Чипи',from:'Дешевле всего'},
+  ar:{none:'لم نجد المنتج في ملفات السلاسل.',chains:'سلاسل',src:'الأسعار من ملفات تنشرها السلاسل بحسب القانون. بدون عروض ونوادٍ.',go:'قارن المزيد في تشيبي',from:'الأرخص'}}[L]||{};
+ if(P.get('theme')==='dark')document.documentElement.classList.add('dark');
+ if(L!=='he'){document.documentElement.lang=L;document.documentElement.dir=L==='ar'?'rtl':'ltr'}
+ const SP=['https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/','https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/'];
+ const get=async p=>{for(const b of SP){try{const r=await fetch(b+p);if(r.ok)return await r.json()}catch(e){}}return null};
+ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const nis=v=>(Math.round(v*10)/10).toLocaleString('he-IL')+' ₪',w=document.getElementById('w');
+ const b=(P.get('b')||'').replace(/\D/g,'').replace(/^0+/,''),q=(P.get('q')||'').trim().slice(0,60);
+ let code=b;
+ if(!code&&q){const t=q.toLowerCase().replace(/[ךםןףץ]/g,c=>'כמנפצ'['ךםןףץ'.indexOf(c)]).split(/\s+/).filter(x=>x.length>1);if(t.length){const ix=await get('i/'+t[0].slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');code=(ix&&ix[t[0]]||[])[0]||''}}
+ const meta=await get('meta.json')||{};const sh=code?await get(meta.p3?'p3/'+code.slice(-3).padStart(3,'_')+'.json':'p/'+code.slice(-2)+'.json'):null;const pr=sh&&sh[code];
+ const chains=await get('chains.json')||{};
+ const home='https://live-prices.chipiapp1.workers.dev/?src=embed&q='+encodeURIComponent(pr?pr.n:q);
+ if(!pr){w.innerHTML='<small>'+T.none+'</small><p><a class="go" target="_blank" rel="noopener" href="'+home+'">'+T.go+' ›</a></p>';return}
+ const rows=Object.entries(pr.c||{}).map(([k,v])=>[chains[k]||k,+(Array.isArray(v)?v[0]:v)]).filter(r=>r[1]>0).sort((a,b)=>a[1]-b[1]);
+ w.innerHTML='<h1><bdi>'+esc(pr.n)+'</bdi></h1><small>'+esc(pr.s||'')+' · '+rows.length+' '+T.chains+'</small><ol>'+rows.slice(0,5).map((r,i)=>'<li><span><bdi>'+esc(r[0])+'</bdi>'+(i?'':' <span class="tag">'+T.from+'</span>')+'</span><b>'+nis(r[1])+'</b></li>').join('')+'</ol><small>'+T.src+'</small><p><a class="go" target="_blank" rel="noopener" href="'+home+'">'+T.go+' ›</a></p>';
+})();
+</script>
+</body>
+</html>

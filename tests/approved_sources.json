@@ -518,6 +518,12 @@
       "note": "Wolt Market price files (public index); added 11.12.2026",
       "checked": "2026-12-11",
       "permission": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)"
+    },
+    "pagead2.googlesyndication.com": {
+      "kind": "service",
+      "status": "off",
+      "terms": "AdSense terms + programme policies: Google may withhold earnings for invalid activity; a ban covers AdSense and AdMob; non-personalised ads; sensitive categories blocked in the account. OFF until the owner approves (ADS.on=false, script not loaded)",
+      "checked": "2026-12-11"
     }
   }
 }

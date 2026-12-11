@@ -5,3 +5,9 @@
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), payment=()
+
+# The embeddable price widget may be shown inside other sites (iframe). Everything else stays unframeable.
+/embed.html
+  ! X-Frame-Options
+  ! Content-Security-Policy
+  Content-Security-Policy: frame-ancestors *
