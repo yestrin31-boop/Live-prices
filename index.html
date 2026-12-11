@@ -2499,7 +2499,7 @@ let GM=null;
 const gmDay=()=>Math.floor((Date.now()+2*36e5)/864e5);/* Israel day */
 function gmRand(seed){let x=seed%2147483647;if(x<=0)x+=2147483646;return ()=>(x=x*16807%2147483647)/2147483647}
 /* tools for the "which tool" question: [open, icon, title (as on its tile), what it does] */
-const GM_TOOLS=[["openBasket()",'🧺','סל לסופר','לבדוק באיזו רשת כל רשימת הקניות שלי הכי זולה'],["openTool('deal')",'🏷️','מחשבון מבצעים','להבין כמה באמת עולה מוצר ב־2+1 או "השני בחצי מחיר"'],["openTool('pay')",'💳','מחשבון תשלומים','לדעת כמה באמת עולה לקנות בתשלומים או בקרדיט'],["openTool('home8')",'🏠','הבית שלי','לזכור מה כבר יש בבית, ומתי נגמרת האחריות או ההחזרה'],["openTool('exch')",'💱','צ׳יינג׳ים לידי','למצוא איפה להחליף מט״ח לפני טיסה, עם שעות פתיחה'],["openTool('fuel')",'⛽','תחנות דלק קרובות','למצוא תחנת דלק קרובה או בדרך ליעד'],["openTool('when')",'🗓️','מתי הכי משתלם לקנות?','לדעת באיזה חודש מזגן או טלוויזיה בדרך כלל במבצע'],["openTool('budget')",'💸','מה אפשר עם התקציב שלי?','לכתוב סכום ולקבל רעיונות מה נכנס בו'],["openTool('multi')",'🧩','תקציב אחד, כמה מטרות','לחלק תקציב אחד בין קניות, דלק, מתנה ובילוי'],["openTool('worth')",'🤔','האם זה באמת משתלם?','לבדוק אם מנוי, מארז או חנות רחוקה באמת שווים את זה']];
+const GM_TOOLS=[["openBasket()",'🧺','סל לסופר','לבדוק באיזו רשת כל רשימת הקניות שלי הכי זולה'],["openTool('deal')",'🏷️','מחשבון מבצעים','להבין כמה באמת עולה מוצר ב־2+1 או "השני בחצי מחיר"'],["openTool('pay')",'💳','מחשבון תשלומים','לדעת כמה באמת עולה לקנות בתשלומים או בקרדיט'],["openTool('home8')",'🏠','הבית שלי','לזכור מה כבר יש בבית, ומתי נגמרת האחריות או ההחזרה'],["openTool('exch')",'💱','צ׳יינג׳ים לידי','למצוא איפה להחליף מט״ח לפני טיסה, עם שעות פתיחה'],["openTool('fuel')",'⛽','תחנות דלק קרובות','למצוא תחנת דלק קרובה או בדרך ליעד'],["openTool('when')",'🗓️','מתי הכי משתלם לקנות?','לדעת באיזה חודש מזגן או טלוויזיה בדרך כלל במבצע'],["openTool('budget')",'💸','מה אפשר עם התקציב שלי?','לכתוב סכום ולקבל רעיונות מה נכנס בו'],["openTool('multi')",'🧩','תקציב אחד, כמה מטרות','לחלק תקציב אחד בין קניות, דלק, מתנה ובילוי'],["openTool('worth')",'🤔','האם זה באמת משתלם?','לבדוק אם מנוי, מארז או חנות רחוקה באמת שווים את זה'],["openTool('dinner')",'🍽️','מה אוכלים הערב?','להחליט מה לבשל לפי מה שיש בבית ומה עומד לפוג'],["openTool('errands')",'🚶','לפני שיוצאים מהבית','לסדר כמה סידורים במסלול אחד, לפי מה שפתוח ומה קרוב'],["openTool('out')",'🚗','כמה יעלה לי לצאת?','לדעת כמה יעלה בילוי עם דלק, חניה, כניסה ואוכל ביחד']];
 const GM_LV=[[0,'מתחיל/ה'],[50,'חוסך/ת צעיר/ה'],[150,'צייד/ת מבצעים'],[350,'מומחה/ית סל'],[700,'מלך/ת החיסכון'],[1200,'אגדת צ׳יפי']];
 /* Chipi's outfits: earned by playing, shown in the challenge and in the home greeting. Never sold. */
 const GM_FIT=[['','בלי'],['🧢','כובע',3],['🕶️','משקפי שמש',7],['🎀','פפיון',14],['🎩','מגבעת',30],['👑','כתר',60]];
@@ -2509,7 +2509,7 @@ let GMR=0;
 async function gmLoad(){const d=gmDay(),R0=GMR;if(GM&&GM.d==d&&GM.R==R0)return GM;const r=gmRand(d*7919+R0*104729),chains=await spGet('chains.json')||{},meta=await spGet('meta.json')||{};
  const P=[];for(let t=0;t<30&&P.length<14;t++){const sh=String(Math.floor(r()*1000)).padStart(3,'0');const f=meta.p3?await spGet('p3/'+sh+'.json'):await spGet('p/'+sh.slice(-2)+'.json');
   const codes=Object.keys(f||{});if(!codes.length)continue;for(let k=0;k<6&&P.length<14;k++){const c=codes[Math.floor(r()*codes.length)],p=f[c];if(!p||!p.n||p.n.length>40||P.some(x=>x.code==c))continue;
-   const L=Object.entries(p.c||{}).map(([ch,v])=>[ch,+(Array.isArray(v)?v[0]:v)]).filter(x=>x[1]>0&&chains[x[0]]).sort((a,b)=>a[1]-b[1]);if(L.length<5)continue;
+   const L=Object.entries(p.c||{}).map(([ch,v])=>[ch,+(Array.isArray(v)?v[0]:v)]).filter(x=>x[1]>0&&chains[x[0]]).sort((a,b)=>a[1]-b[1]);if(L.length<(t<20?10:5))continue;/* familiar products first: sold in 10+ chains (round 11: "powdered mushroom sauce 30 g" was too obscure) */
    const med=gmMed(L);if(med<3||med>120)continue;P.push({code:c,n:p.n,s:p.s||'',med,L,min:L[0][1],minCh:chains[L[0][0]],nCh:L.length})}}
  const Q=[],used=new Set(),take=f=>{const x=P.find(y=>!used.has(y.code)&&f(y));if(x)used.add(x.code);return x};
  /* 1. higher or lower than a price clearly off the usual one */
@@ -2523,6 +2523,8 @@ async function gmLoad(){const d=gmDay(),R0=GMR;if(GM&&GM.d==d&&GM.R==R0)return G
  /* 4. which Chipi tool does it */
  {const k=Math.floor(r()*GM_TOOLS.length),T=GM_TOOLS[k],oth=GM_TOOLS.filter((_,i)=>i!=k).sort(()=>r()-0.5).slice(0,2),opts=[T,...oth].sort(()=>r()-0.5);Q.push({t:'tl',T,opts:opts.map(o=>o[1]+' '+o[2]),ans:opts.indexOf(T),q:'איזה כלי של צ׳יפי עוזר {w}?'.replace('{w}',T[3])})}
  cheap();
+ /* a different order every day (round 11: the same order every day was predictable) */
+ for(let i=Q.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[Q[i],Q[j]]=[Q[j],Q[i]]}
  GM={d,R:R0,items:Q};return GM}
 const gmChal=(()=>{try{const u=new URLSearchParams(location.search);const c=+u.get('gs'),d=+u.get('gd');return c>=0&&c<=5&&u.has('gs')?{c,d}:null}catch(e){return null}})();
 window.gameInit=async()=>{const o=$('gmOut');if(!o)return;GMR=0;busy(o,'🎯 מכין את האתגר של היום…');const g=await gmLoad();if(!document.body.contains(o))return;
@@ -3540,16 +3542,17 @@ function drawSaved(){const el=$('savedList');if(!saved.length){el.innerHTML='<di
 window.openSaved=i=>openRes(saved[i].data);window.unsave=i=>{if(!saved[i])return;saved.splice(i,1);LS.set('saved',saved);drawSaved();toast('הוסר מהשמורים')};window.setAlertI=i=>setAlert(i,!saved[i].alert);
 
 document.addEventListener('keydown',e=>{if(e.key!='Escape')return;for(const id of ['tls','lgs','rps','shs','bks','sss','bls','bud','mdt'])if($(id)&&$(id).classList.contains('on')){$(id).classList.remove('on');return}if($('rs').classList.contains('on'))closeRes()});
-const OB=[['📷','סורקים כל מוצר','מצלמה, ברקוד, כתיבה או קול. מה שנוח לך.'],['💸','רואים איפה זול יותר','בארץ ובחו״ל, כולל משלוח, יבואן ואחריות.'],['🛍️','קונים אצל המוכר וחוסכים','בלי הרשמה ובלי כרטיס אשראי. חינם.'],['👋','בוא נכיר','']];
+/* round 11: the screens say only what works today (no promise of shipping, importer and warranty abroad, which needs a paid search that is off) */
+const OB=[['▮▮▯','ברקוד, כתיבה או קול','הדרך הכי מדויקת: סורקים את הברקוד, ורואים את אותו מוצר בדיוק.'],['🛒','רואים איפה הסל זול יותר','מחירים מ־28 רשתות, מהקבצים שהן מפרסמות לפי חוק. רק מבצעים שבאמת זולים.'],['🏠','עוזר כל יום','מה אוכלים הערב, סידורים במסלול אחד, הבית שלי, חופשה וצ׳יינג׳ – והאתגר היומי.'],['🆓','חינם, בלי הרשמה','בלי כרטיס אשראי. צ׳יפי משווה ומפנה – לא מוכר ולא גובה.'],['👋','בוא נכיר','']];
 let obI=0,obLang='he',obSimple=false;
 function obDraw(){const o=OB[obI];$('obArt').innerHTML='<div class="ring">'+o[0]+'</div>';
  let t='<h2>'+o[1]+'</h2>'+(o[2]?'<p>'+o[2]+'</p>':'');
- if(obI==3)t+='<p class="lbl">באיזו שפה?</p><div class="opt">'+[['he','עברית'],['ar','العربية'],['ru','Русский'],['en','English']].map(l=>'<button aria-pressed="'+(obLang==l[0])+'" onclick="obL(\''+l[0]+'\')">'+l[1]+''+'</button>').join('')+'</div><p class="lbl">איך נוח לך לראות?</p><div class="opt"><button aria-pressed="'+!obSimple+'" onclick="obS(false)">רגיל<small>כל הפרטים</small></button><button aria-pressed="'+obSimple+'" onclick="obS(true)">פשוט ונגיש<small>כפתורים גדולים ותשובה בקול</small></button></div>';
- $('obTxt').innerHTML=t;$('obDots').innerHTML=OB.map((_,i)=>'<i class="'+(i==obI?'on':'')+'"></i>').join('');$('obGo').textContent=obI==3?'בוא נתחיל':'הבא';$('obSkip').style.visibility=obI==3?'hidden':'visible'}
-window.obL=l=>{obLang=l;if((S.lang||'he')!=l){setLang(l,3);obLang=l;obDraw()}};window.obS=v=>{obSimple=v;obDraw()};
+ if(obI==OB.length-1)t+='<p class="lbl">באיזו שפה?</p><div class="opt">'+[['he','עברית'],['ar','العربية'],['ru','Русский'],['en','English']].map(l=>'<button aria-pressed="'+(obLang==l[0])+'" onclick="obL(\''+l[0]+'\')">'+l[1]+''+'</button>').join('')+'</div><p class="lbl">איך נוח לך לראות?</p><div class="opt"><button aria-pressed="'+!obSimple+'" onclick="obS(false)">רגיל<small>כל הפרטים</small></button><button aria-pressed="'+obSimple+'" onclick="obS(true)">פשוט ונגיש<small>כפתורים גדולים ותשובה בקול</small></button></div>';
+ $('obTxt').innerHTML=t;$('obDots').innerHTML=OB.map((_,i)=>'<i class="'+(i==obI?'on':'')+'"></i>').join('');$('obGo').textContent=obI==OB.length-1?'בוא נתחיל':'הבא';$('obSkip').style.visibility=obI==OB.length-1?'hidden':'visible'}
+window.obL=l=>{obLang=l;if((S.lang||'he')!=l){setLang(l,OB.length-1);obLang=l;obDraw()}};window.obS=v=>{obSimple=v;obDraw()};
 function obOpen(){obI=0;try{const st=sessionStorage.getItem('mh_obstep');if(st){obI=+st;sessionStorage.removeItem('mh_obstep')}}catch(e){}obLang=S.lang||'he';obSimple=S.simple;$('ob').classList.add('on');obDraw()}
 function obClose(){LS.set('onb',1);S.simple=obSimple;LS.set('set',S);applySet();$('ob').classList.remove('on')}
-$('obGo').onclick=()=>{if(obI<3){obI++;obDraw()}else obClose()};$('obSkip').onclick=()=>{obI=3;obDraw()};$('obAgain').onclick=obOpen;window.firstRun=()=>{closeRes&&$('rs').classList.contains('on')&&closeRes();go('scan');obOpen();showSplash(true)};
+$('obGo').onclick=()=>{if(obI<OB.length-1){obI++;obDraw()}else obClose()};$('obSkip').onclick=()=>{obI=OB.length-1;obDraw()};$('obAgain').onclick=obOpen;window.firstRun=()=>{closeRes&&$('rs').classList.contains('on')&&closeRes();go('scan');obOpen();showSplash(true)};
 if(!LS.get('onb',0))obOpen();
 const FL=['📺 טלוויזיות','👟 נעליים','📱 טלפונים','🎧 אוזניות','❄️ מקררים','🧴 בשמים','🧸 צעצועים','🛋️ רהיטים','🍼 מוצרי תינוקות','🎮 קונסולות','💻 מחשבים','🚲 אופניים','☕ מכונות קפה','🧹 שואבי אבק','⌚ שעונים חכמים','🛒 מוצרי סופר',
  '✨ כל מוצר, בכל חנות','💚 חוסכים בממוצע מאות ₪','✈️ משווים גם מחו״ל','♻️ גם יד 2 ומחודש','🛡️ יבואן רשמי או מקביל','📍 Waze לחנות הקרובה','🌴 מחיר אילת בלי מע״מ','💳 הנחות של המועדון שלך','🏷️ צלם תווית מחיר מהמדף','🔊 או פשוט תגיד מה אתה מחפש'];

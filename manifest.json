@@ -1,89 +1,89 @@
 {
-  "name": "צ׳יפי – איפה זול יותר",
-  "short_name": "צ׳יפי",
-  "description": "מצלמים מוצר ורואים איפה הוא זול יותר: המחיר הנמוך ביותר שמצאנו בחנויות שבדקנו, מלאי וסניף קרוב.",
-  "id": "./",
-  "start_url": "./?src=app",
-  "scope": "./",
-  "display": "standalone",
-  "orientation": "portrait",
-  "dir": "rtl",
-  "lang": "he",
-  "background_color": "#eef7f5",
-  "theme_color": "#14a795",
-  "categories": [
-    "shopping",
-    "lifestyle",
-    "utilities"
-  ],
-  "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "סרוק מוצר",
-      "short_name": "סריקה",
-      "url": "./?a=scan",
-      "icons": [
-        {
-          "src": "icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "שאל את צ׳יפי",
-      "short_name": "שאל",
-      "url": "./?a=ask",
-      "icons": [
-        {
-          "src": "icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "ההתראה שלי",
-      "short_name": "התראה",
-      "url": "./?a=alert",
-      "icons": [
-        {
-          "src": "icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    }
-  ],
-  "share_target": {
-    "action": "./?a=share",
-    "method": "GET",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url"
-    }
+ "name": "צ׳יפי – איפה זול יותר",
+ "short_name": "צ׳יפי",
+ "description": "משווים מחירים ב־28 רשתות לפי הקבצים שהן מפרסמות בחוק: ברקוד, כתיבה או קול. מבצעים אמיתיים, רשימת קניות, מה אוכלים הערב וסידורים במסלול אחד.",
+ "id": "./",
+ "start_url": "./?src=app",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "dir": "rtl",
+ "lang": "he",
+ "background_color": "#eef7f5",
+ "theme_color": "#14a795",
+ "categories": [
+  "shopping",
+  "lifestyle",
+  "utilities"
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
   }
+ ],
+ "shortcuts": [
+  {
+   "name": "סרוק מוצר",
+   "short_name": "סריקה",
+   "url": "./?a=scan",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "שאל את צ׳יפי",
+   "short_name": "שאל",
+   "url": "./?a=ask",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "ההתראה שלי",
+   "short_name": "התראה",
+   "url": "./?a=alert",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ],
+ "share_target": {
+  "action": "./?a=share",
+  "method": "GET",
+  "params": {
+   "title": "title",
+   "text": "text",
+   "url": "url"
+  }
+ }
 }
