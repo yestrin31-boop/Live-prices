@@ -48,7 +48,7 @@ button,input{font:inherit;color:inherit}
 .top{padding:16px 18px 14px!important;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}.btop{display:flex;flex-direction:column;gap:6px;margin-top:8px}.btop .bact{text-align:start}.brow.flash{outline:3px solid var(--acc,#14a39a)}.buyl{list-style:none;padding:0;margin:6px 0}.buyl li{margin:0 0 6px}.buyl label{display:flex;align-items:center;gap:10px;background:var(--sheet);border-radius:12px;padding:8px 10px;min-height:48px;cursor:pointer;box-shadow:var(--sh)}.buyl input{width:22px;height:22px;flex:none}.bq{flex:none;min-width:70px;text-align:center;font-weight:800;font-size:16px;background:var(--chip);border-radius:10px;padding:6px 8px}.bn{flex:1;display:flex;flex-direction:column;font-size:16px}.bn small{color:var(--mute);font-size:12.5px}.buyl li.done .bn,.buyl li.done .bq{text-decoration:line-through;opacity:.5}.buyh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.tagl{margin-top:14px!important}
 .fch{display:flex;gap:8px;margin:8px 0;overflow-x:auto}.fch button{flex:none;border:1.5px solid var(--line);background:var(--sheet);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;min-height:42px}.fch button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--onb)}
 .crown{display:inline-block;margin:6px 4px -6px;background:linear-gradient(90deg,#ffe27a,#ffcf3f);color:#4a3600;font-weight:800;font-size:13px;padding:4px 12px;border-radius:10px 10px 0 0;position:relative;z-index:1}
-.trust{margin:6px 0 4px;font-size:13px;color:var(--mute)}.trust b{padding:2px 8px;border-radius:999px;margin-inline-end:4px;font-size:12px}.trust .est{background:#fff2cc;color:#6b4e00}.trust .ok{background:#d9f7ea;color:#0f6b3c}.trust .warn{color:#b45309}
+.trust{margin:6px 0 4px;font-size:13px;color:var(--mute)}.trust b{padding:2px 8px;border-radius:999px;margin-inline-end:4px;font-size:12px}.trust .est{background:#fff2cc;color:#6b4e00}.trust .ok{background:#d9f7ea;color:#0f6b3c}.trust .warn{color:#b45309}.svt{width:100%;border-collapse:collapse;margin:8px 0}.svt th,.svt td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line,#ccc3)}.svt th[scope=row]{text-align:start}
 .mood{display:flex;align-items:center;gap:12px;background:var(--sheet);border-radius:18px;padding:10px 14px;margin:8px 0;box-shadow:var(--sh)}.mood span{display:flex;flex-direction:column}.mood b{font-size:17px}.mood small{color:var(--mute);font-size:13px}
 .mood.wow{background:linear-gradient(90deg,#fff4c2,#ffe9a8);color:#4a3600}.mood.wow small{color:#6b5300}
 .chipi{flex:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.18))}.chipi.happy{animation:cbob 2.4s ease-in-out infinite}.chipi.think{animation:cthink 1.2s ease-in-out infinite}.chipi.wow{animation:cwow .9s cubic-bezier(.2,1.6,.4,1) 1}
@@ -883,7 +883,7 @@ function drawTools(){const el=$('toolsList');if(!el)return;
  const bk=(LS.get('basket','')||'').split(/\n+/).filter(x=>x.trim()).length;
  const bud=(()=>{try{return budCalc().tot}catch(e){return 0}})();
  const TOOL_HIDE=['t6','t7','t12','t18'];/* t18 'budget': its job (what fits in my budget for an occasion) is now in 'plan' with a budget field *//* t12 'deals near me' hidden until businesses join (it is empty and unclear); it still opens from search and from 'what else is worth it today' *//* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
- const C=[['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
+ const C=[['t33','🏠','הבית שלי','מה כבר יש לי, מה קניתי (אחריות, החזרה, תחזוקה), לפני שקונים, וכמה באמת חסכתי',"openTool('home8')",''],['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
   ['t2','🎉','חגים ואירועים','רשימות קניות מוכנות לכל חג, שמחה ועונה','openSeason()',occ?'<span>'+(occ.p>0?'בקרוב:':'עכשיו:')+'</span> <span>'+occ.t+'</span>':''],
   ['t3','📅','התאריכים שלי','ימי הולדת וימי נישואין. צ׳יפי יזכיר ויציע מתנה','openDates()',md?md.x.who+' · '+mdtWhen(md.n):''],
   ['t4','💰','מחשבון חיסכון','כמה אתה מוציא בחודש, ואיפה אפשר לחסוך','openBud()',bud?'<span>החודש:</span> '+nis(bud):''],
@@ -1136,7 +1136,7 @@ fuel:'<h1>⛽ תחנות דלק קרובות</h1><p class="upd">תחנות בס�
 const num=id=>{const v=parseFloat(String(($(id)||{}).value||'').replace(',','.'));return isFinite(v)&&v>0?v:0};
 window.fuelCity=()=>{const v=(($('fCity')||{}).value||'').trim();if(!v){toast('כתוב את שם העיר');return}LS.set('city',v);fuelFind()};
 window.openTool=k=>{const w=$('tlsW');w.innerHTML='<button type="button" class="x" aria-label="סגור" onclick="closeTool()">✕</button><button type="button" class="x xr" aria-label="הקראה" title="הקראה" onclick="toolRead()">🔊</button>'+TLS_HTML[k];$('tls').classList.add('on');$('tls').scrollTop=0;try{trNode(w)}catch(e){}
- if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}};
+ if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}if(k=='home8'){hmInit()}};
 window.closeTool=()=>{$('tls').classList.remove('on');try{if($('plOut'))planClear()}catch(e){}};
 /* unit price */
 let U=[{},{}];const UN={g:['גרם',100,'ל־100 גרם'],kg:['ק״ג',.1,'ל־100 גרם'],ml:['מ״ל',100,'ל־100 מ״ל'],l:['ליטר',.1,'ל־100 מ״ל'],u:['יחידות',1,'ליחידה']};
@@ -2197,6 +2197,119 @@ window.exOffer=i=>{const x=EXV[i];if(!x)return;const t=x.t||{},nm=t.name||t.bran
  closeTool();openTool('abroad');setTimeout(()=>{try{document.querySelector('.abtab [data-t="money"]').click()}catch(e){}setTimeout(()=>{const el=document.querySelector('[data-o="'+slot+'"][data-f="r"]');if(el){el.scrollIntoView({block:'center'});el.focus()}toast(tr('כתוב את השער או את העמלות ששמעת מ־{n}').replace('{n}',nm||tr('המקום')))},400)},500)}catch(e){}};
 window.exSay=()=>{const o=$('exOut2');if(!o)return;const rows=[...o.querySelectorAll('.fst')].slice(0,3);if(!rows.length){speak((o.textContent||'').trim().slice(0,300));return}
  speak(rows.map(r=>{const n=r.querySelector('.fnm b'),m=[...r.querySelectorAll('.fnm small')].slice(0,3).map(s=>s.textContent).join(', ');return [n&&n.textContent,m].filter(Boolean).join(', ').replace(/[📍🚗⏰↔️🗺️]/gu,' ')+'.'}).join(' ').replace(/ק״מ/g,'קילומטר').replace(/(\d) מ׳/g,'$1 מטר'))};
+
+/* ===== My home (round 8): what I have · what I bought · before buying · how much I really saved.
+   One tool with four tabs instead of four calculators. Everything stays on the phone (localStorage): nothing is sent.
+   Chipi is not a party to any purchase: it reminds, it does not handle returns, warranty or cancellations. ===== */
+const HM_CAT=[['food','🥫','מזון ומזווה'],['clean','🧴','ניקיון וטיפוח'],['cloth','👕','בגדים והנעלה'],['elec','🔌','אלקטרוניקה ומכשירי חשמל'],['tools','🔧','כלי עבודה'],['home','🛋️','ריהוט וכלי בית'],['kids','🧸','ילדים ותינוקות'],['other','📦','אחר']];
+const HM_TIP={food:'לפני קנייה לסופר: מה פג תוקף בקרוב? משתמשים בזה קודם.',clean:'הרבה מוצרי ניקיון מחליפים זה את זה. אחד רב־תכליתי מספיק לרוב.',cloth:'לפני שקונים בגד: יש בארון משהו שאפשר לשלב או לתקן?',elec:'כבל, מטען או אוזניות? בדוק במגירה. הרבה פעמים יש אחד שעובד.',tools:'כלי שצריך פעם בשנה – אפשר להשאיל משכן או מספריית כלים.',home:'רהיט שלא בשימוש אפשר למכור, למסור או להחליף.',kids:'בגדים וציוד לילדים עוברים מהר – כדאי לבדוק עם משפחה וחברים.',other:''};
+const hmCat=k=>HM_CAT.find(c=>c[0]==k)||HM_CAT[7];
+const hmId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const hmD=t=>{const d=new Date(t);return d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear()};
+const hmToks=s=>[...new Set(spNorm(s).split(/[^a-z0-9א-ת]+/).filter(w=>w.length>=2&&!/^\d+$/.test(w)))];
+/* things the user already has that look like q: shared words, same category gets a small bonus */
+function hmSimilar(q,cat){const T=hmToks(q);if(!T.length)return [];const L=[];
+ for(const x of LS.get('inv',[]))L.push({src:'inv',x,n:x.n,c:x.c});for(const x of LS.get('purch',[]))L.push({src:'buy',x,n:x.n,c:x.c});
+ return L.map(z=>{const W=hmToks(z.n);let s=0;for(const t of T)if(W.some(w=>w==t||(t.length>=4&&(w.startsWith(t)||t.startsWith(w)))))s++;if(s&&cat&&z.c==cat)s+=.5;return Object.assign({s},z)}).filter(z=>z.s>=1).sort((a,b)=>b.s-a.s).slice(0,5)}
+TLS_HTML.home8='<h1>🏠 הבית שלי</h1><p class="upd">מה כבר יש לך, מה קנית, ולפני שקונים – האם בכלל צריך. הכול נשמר רק בטלפון שלך.</p>'+
+ '<div class="abtab" role="tablist"><button type="button" role="tab" data-t="have" onclick="hmTab(\'have\')">📦 יש לי</button><button type="button" role="tab" data-t="buy" onclick="hmTab(\'buy\')">🧾 קניתי</button><button type="button" role="tab" data-t="before" onclick="hmTab(\'before\')">🤔 לפני שקונים</button><button type="button" role="tab" data-t="saved" onclick="hmTab(\'saved\')">💚 כמה חסכתי</button></div><div id="hmOut"></div>';
+let HMT='have';
+window.hmTab=t=>{HMT=t;LS.set('hmTab',t);document.querySelectorAll('#tlsW .abtab button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t==t)));
+ const o=$('hmOut');if(!o)return;o.innerHTML=({have:hmHaveH,buy:hmBuyH,before:hmBeforeH,saved:hmSavedH}[t]||hmHaveH)();try{trNode(o)}catch(e){}
+ if(t=='have')hmHaveDraw();if(t=='buy')hmBuyDraw();if(t=='saved')hmSavedDraw()};
+function hmInit(t){hmTab(t||LS.get('hmTab','have'))}
+const hmCatSel=(id,v)=>'<select id="'+id+'" aria-label="קטגוריה">'+HM_CAT.map(c=>'<option value="'+c[0]+'"'+(c[0]==v?' selected':'')+'>'+c[1]+' '+c[2]+'</option>').join('')+'</select>';
+/* ---- 📦 what I have ---- */
+const hmHaveH=()=>'<p class="fine">כותבים מה יש בבית – לא רק אוכל: ניקיון, בגדים, חשמל, כלים, רהיטים. לפני שקונים, צ׳יפי יזכיר שכבר יש.</p>'+
+ '<div class="row"><div><label for="hvN">מה יש?</label><input id="hvN" placeholder="למשל: מקדחה, נייר טואלט, מעיל חורף" onkeydown="if(event.key==\'Enter\')hmHaveAdd()"></div><div><label for="hvQ">כמה?</label><input id="hvQ" type="number" inputmode="numeric" min="0" value="1"></div></div>'+
+ '<div class="row"><div><label for="hvC">קטגוריה</label>'+hmCatSel('hvC','other')+'</div><div><label for="hvW">איפה? (לא חובה)</label><input id="hvW" placeholder="מחסן, מטבח, ארון…"></div></div>'+
+ '<button type="button" class="cta" onclick="hmHaveAdd()">➕ הוסף</button><div class="dbr" style="margin-top:8px"><input id="hvS" placeholder="חפש במה שיש לי" aria-label="חפש במה שיש לי" oninput="hmHaveDraw()"></div><div id="hvL" aria-live="polite"></div>';
+window.hmHaveAdd=()=>{const n=(($('hvN')||{}).value||'').trim();if(!n){toast(tr('כתוב מה יש'));return}
+ const L=LS.get('inv',[]),c=$('hvC').value,dup=L.find(x=>spNorm(x.n)==spNorm(n)&&x.c==c);
+ if(dup){dup.q=(+dup.q||0)+(+$('hvQ').value||1);dup.out=0}else L.unshift({id:hmId(),n,c,q:Math.max(0,+$('hvQ').value||1),w:(($('hvW')||{}).value||'').trim(),t:Date.now()});
+ LS.set('inv',L.slice(0,500));$('hvN').value='';$('hvW').value='';toast(tr(dup?'עודכנה הכמות':'נוסף'));hmHaveDraw()};
+window.hmQty=(id,d)=>{const L=LS.get('inv',[]),x=L.find(y=>y.id==id);if(!x)return;x.q=Math.max(0,(+x.q||0)+d);x.out=x.q==0?1:0;LS.set('inv',L);hmHaveDraw()};
+window.hmDel=(k,id)=>{const L=LS.get(k,[]).filter(y=>y.id!=id);LS.set(k,L);({inv:hmHaveDraw,purch:hmBuyDraw,wish:hmBeforeDraw}[k]||(()=>{}))()};
+/* finished items go to the shopping list the user already has (the supermarket basket), nothing else */
+window.hmToBasket=()=>{const out=LS.get('inv',[]).filter(x=>x.out);if(!out.length){toast(tr('אין פריטים שנגמרו'));return}
+ const cur=(LS.get('basket','')||'').split(/\n+/).map(s=>s.trim()).filter(Boolean),add=out.map(x=>x.n).filter(n=>!cur.some(c=>spNorm(c)==spNorm(n)));LS.set('basket',cur.concat(add).join('\n'));toast(tr('נוספו לרשימת הקניות:')+' '+add.length)};
+function hmHaveDraw(){const o=$('hvL');if(!o)return;const q=spNorm((($('hvS')||{}).value||'').trim()),L=LS.get('inv',[]).filter(x=>!q||spNorm(x.n+' '+(x.w||'')).includes(q));
+ if(!LS.get('inv',[]).length){o.innerHTML='<p class="why">'+tr('עוד לא הוספת כלום. מתחילים מהדברים שקונים הכי הרבה פעמים בטעות פעמיים: סוללות, כבלים, תבלינים, נורות, כלי עבודה.')+'</p>';try{trNode(o)}catch(e){}return}
+ const out=L.filter(x=>x.out);
+ o.innerHTML=(out.length?'<div class="cbx"><b>🛒 '+tr('נגמר')+' ('+out.length+')</b> <button type="button" class="sec" onclick="hmToBasket()">'+tr('הוסף לרשימת הקניות')+'</button></div>':'')+
+  HM_CAT.map(c=>{const G=L.filter(x=>x.c==c[0]);if(!G.length)return '';return '<h3>'+c[1]+' '+tr(c[2])+' <small>('+G.length+')</small></h3><ul class="mcl">'+G.map(x=>'<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.n)+'</b><small>'+(x.out?'<span class="tg q">'+tr('נגמר')+'</span>':tr('כמות:')+' '+x.q)+(x.w?' · 📍 <bdi data-noi18n>'+esc(x.w)+'</bdi>':'')+'</small></span><span class="fdf"><button type="button" class="sec" aria-label="'+tr('פחות')+'" onclick="hmQty(\''+x.id+'\',-1)">−</button><button type="button" class="sec" aria-label="'+tr('יותר')+'" onclick="hmQty(\''+x.id+'\',1)">+</button><button type="button" class="sec" aria-label="'+tr('מחק')+'" onclick="hmDel(\'inv\',\''+x.id+'\')">🗑️</button></span></li>').join('')+'</ul>'+(HM_TIP[c[0]]?'<p class="fine">💡 '+tr(HM_TIP[c[0]])+'</p>':'')}).join('');try{trNode(o)}catch(e){}}
+/* ---- 🧾 what I bought ---- */
+const hmBuyH=()=>'<p class="fine">שומרים פרטי קנייה, וצ׳יפי מזכיר מתי נגמרת האחריות, עד מתי אפשר להחזיר ומתי לעשות תחזוקה. צ׳יפי לא צד לעסקה: החזרה, אחריות וביטול – מול החנות.</p>'+
+ '<div class="row"><div><label for="byN">מה קנית?</label><input id="byN" placeholder="למשל: מזגן אלקטרה 1 כ״ס"></div><div><label for="byP">כמה שילמת? ₪</label><input id="byP" type="number" inputmode="decimal" min="0"></div></div>'+
+ '<div class="row"><div><label for="byS">איפה?</label><input id="byS" placeholder="שם החנות"></div><div><label for="byD">מתי?</label><input id="byD" type="date"></div></div>'+
+ '<div class="row"><div><label for="byW">אחריות (חודשים)</label><input id="byW" type="number" inputmode="numeric" min="0" placeholder="לפי תעודת האחריות"></div><div><label for="byR">אפשר להחזיר עד (ימים)</label><input id="byR" type="number" inputmode="numeric" min="0" placeholder="לפי מדיניות החנות"></div></div>'+
+ '<div class="row"><div><label for="byM">תחזוקה כל (חודשים, לא חובה)</label><input id="byM" type="number" inputmode="numeric" min="0" placeholder="למשל 6 – ניקוי פילטר"></div><div><label for="byC">קטגוריה</label>'+hmCatSel('byC','elec')+'</div></div>'+
+ '<label class="tl">קישור להוראות השימוש (לא חובה)<input id="byU" type="url" inputmode="url" placeholder="https://"></label>'+
+ '<label class="tl"><span><input type="checkbox" id="byI" checked> להוסיף גם ל"יש לי"</span></label>'+
+ '<button type="button" class="cta" onclick="hmBuyAdd()">💾 שמור</button>'+
+ '<p class="fine">ℹ️ בקנייה באינטרנט או בטלפון, חוק הגנת הצרכן מאפשר לרוב לבטל תוך 14 יום, בתנאים ובחריגים שבחוק. בחנות – לפי מדיניות ההחזרה שלה. לא בטוחים? שואלים את החנות.</p><div id="byL" aria-live="polite"></div>';
+window.hmBuyAdd=()=>{const n=(($('byN')||{}).value||'').trim();if(!n){toast(tr('כתוב מה קנית'));return}
+ const d=$('byD').value?Date.parse($('byD').value+'T12:00:00'):Date.now(),u=(($('byU')||{}).value||'').trim();
+ if(u&&!/^https:\/\/[^\s"'<>]+$/i.test(u)){toast(tr('הקישור צריך להתחיל ב־https://'));return}
+ const x={id:hmId(),n,p:+$('byP').value||0,st:($('byS').value||'').trim(),d,wm:+$('byW').value||0,rd:+$('byR').value||0,mm:+$('byM').value||0,c:$('byC').value,u,t:Date.now()};
+ LS.set('purch',[x].concat(LS.get('purch',[])).slice(0,300));
+ if($('byI').checked){const L=LS.get('inv',[]);L.unshift({id:hmId(),n,c:x.c,q:1,w:'',t:Date.now()});LS.set('inv',L.slice(0,500))}
+ ['byN','byP','byS','byD','byW','byR','byM','byU'].forEach(i=>{try{$(i).value=''}catch(e){}});toast(tr('נשמר'));hmBuyDraw()};
+const DAY=864e5,addM=(t,m)=>{const d=new Date(t);d.setMonth(d.getMonth()+m);return d.getTime()};
+/* what is due for one purchase: return deadline, warranty end, next maintenance (all from what the user typed) */
+function hmDue(x){const now=Date.now(),R=[];
+ if(x.rd){const e=x.d+x.rd*DAY,l=Math.ceil((e-now)/DAY);if(l>=0)R.push({k:'ret',e,l,txt:tr('החזרה עד {d}').replace('{d}',hmD(e))+' ('+(l?tr('עוד {n} ימים').replace('{n}',l):tr('היום'))+')'})}
+ if(x.wm){const e=addM(x.d,x.wm),l=Math.ceil((e-now)/DAY);R.push({k:'war',e,l,txt:l>=0?tr('אחריות עד {d}').replace('{d}',hmD(e))+(l<=60?' ('+tr('עוד {n} ימים').replace('{n}',l)+')':''):tr('האחריות הסתיימה ב־{d}').replace('{d}',hmD(e))})}
+ if(x.mm){let e=addM(x.d,x.mm);while(e<now-DAY)e=addM(e,x.mm);const l=Math.ceil((e-now)/DAY);R.push({k:'mnt',e,l,txt:tr('תחזוקה הבאה: {d}').replace('{d}',hmD(e))+(l<=14?' ('+tr('עוד {n} ימים').replace('{n}',Math.max(0,l))+')':'')})}
+ return R}
+/* reminders for the "what's worth it now" screen: only what the user saved, only what is close */
+window.hmSoon=()=>{const out=[];for(const x of LS.get('purch',[]))for(const r of hmDue(x))if((r.k=='ret'&&r.l<=7)||(r.k=='war'&&r.l>=0&&r.l<=30)||(r.k=='mnt'&&r.l<=7))out.push({x,r});return out.sort((a,b)=>a.r.l-b.r.l)};
+function hmBuyDraw(){const o=$('byL');if(!o)return;const L=LS.get('purch',[]);if(!L.length){o.innerHTML='';return}
+ o.innerHTML='<h3>'+tr('הקניות שלי')+' ('+L.length+')</h3><ul class="mcl">'+L.map(x=>{const D=hmDue(x),c=hmCat(x.c);
+  return '<li class="fst"><span class="fic" aria-hidden="true">'+c[1]+'</span><span class="fnm"><b data-noi18n>'+esc(x.n)+'</b><small>'+(x.p?nis(x.p)+' · ':'')+(x.st?'<bdi data-noi18n>'+esc(x.st)+'</bdi> · ':'')+hmD(x.d)+'</small>'+
+   D.map(r=>'<small>'+(r.k=='ret'?'↩️ ':r.k=='war'?'🛡️ ':'🔧 ')+(r.l>=0&&r.l<=(r.k=='war'?30:7)?'<b>'+r.txt+'</b>':r.txt)+'</small>').join('')+
+   '<span class="fdf"><button type="button" class="sec" onclick="hmPriceNow(\''+x.id+'\')">🔎 '+tr('כמה זה עולה היום?')+'</button>'+(x.u?'<a class="sec" target="_blank" rel="noopener nofollow" href="'+esc(x.u)+'">📖 '+tr('הוראות')+'</a>':'')+'<button type="button" class="sec" aria-label="'+tr('מחק')+'" onclick="hmDel(\'purch\',\''+x.id+'\')">🗑️</button></span></span></li>'}).join('')+'</ul>';try{trNode(o)}catch(e){}}
+/* future price comparison: search the same product now; if it is cheaper the user sees it, and asking the store is up to him */
+window.hmPriceNow=id=>{const x=LS.get('purch',[]).find(y=>y.id==id);if(!x)return;try{closeTool()}catch(e){}try{$('tls').classList.remove('on')}catch(e){}ask(x.n);if(x.p)setTimeout(()=>toast(tr('שילמת {p}. השווה למחיר שמופיע עכשיו.').replace('{p}',nis(x.p))),1500)};
+/* ---- 🤔 before buying ---- */
+const hmBeforeH=()=>'<p class="fine">רגע לפני שקונים: יש כבר משהו דומה? כמה זה עולה לכל שימוש? יש חלופה זולה, משומשת, להשאלה או להשכרה?</p>'+
+ '<div class="row"><div><label for="bfN">מה רוצים לקנות?</label><input id="bfN" placeholder="למשל: מקדחה, מעיל, אוזניות"></div><div><label for="bfP">מחיר ₪</label><input id="bfP" type="number" inputmode="decimal" min="0"></div></div>'+
+ '<div class="row"><div><label for="bfC">קטגוריה</label>'+hmCatSel('bfC','other')+'</div><div><label for="bfU">כמה פעמים תשתמש?</label><select id="bfU"><option value="365">כל יום</option><option value="52" selected>כל שבוע</option><option value="12">כל חודש</option><option value="4">כמה פעמים בשנה</option><option value="1">פעם בשנה או פחות</option></select></div></div>'+
+ '<label class="tl">כמה שנים זה יחזיק, לדעתך? (לא חובה)<input id="bfY" type="number" inputmode="decimal" min="0" step="0.5"></label>'+
+ '<button type="button" class="cta" onclick="hmBefore()">🤔 כדאי לי לקנות?</button><div id="bfOut" aria-live="polite"></div><div id="bfW"></div>';
+window.hmBefore=()=>{const o=$('bfOut');if(!o)return;const n=(($('bfN')||{}).value||'').trim(),p=+$('bfP').value||0,c=$('bfC').value,u=+$('bfU').value||52,y=+$('bfY').value||0;
+ if(!n){o.innerHTML='<p class="why">'+tr('כתוב מה רוצים לקנות.')+'</p>';try{trNode(o)}catch(e){}return}
+ const S=hmSimilar(n,c),uses=u*(y||1),per=p&&uses?p/uses:0;
+ const has=S.length?'<div class="cbx"><b>🏠 '+tr('אולי כבר יש לך:')+'</b><ul class="mcl">'+S.map(z=>'<li><bdi data-noi18n>'+esc(z.n)+'</bdi> <small>('+tr(z.src=='inv'?'ב"יש לי"':'קנית ב־{d}').replace('{d}',hmD(z.x.d||z.x.t))+')</small></li>').join('')+'</ul></div>':'<p class="fine">✓ '+tr('לא מצאתי משהו דומה במה ששמרת.')+(LS.get('inv',[]).length?'':' '+tr('(עוד לא שמרת מה יש לך – בלשונית "יש לי")'))+'</p>';
+ const cost=p?'<p>💡 '+(y?tr('בערך {x} לכל שימוש, לאורך {y} שנים.').replace('{y}',y):tr('בערך {x} לכל שימוש בשנה הראשונה.')).replace('{x}',nis(Math.round(per*100)/100))+'</p>':'';
+ const alt=[['🔎',tr('כמה זה עולה בחנויות?'),'hmAsk()'],['♻️',tr('משומש או מחודש'),"hmWorth('used')"],['🗓️',tr('לשכור או להשאיל'),"hmWorth('rent')"]].concat(c=='elec'?[['⚡',tr('כמה יעלה בחשמל'),"hmWorth('power')"]]:[]);
+ o.innerHTML=has+cost+'<div class="fdf">'+alt.map(a=>'<button type="button" class="sec" onclick="'+a[2]+'">'+a[0]+' '+a[1]+'</button>').join('')+'</div>'+
+  '<details class="cbx"><summary>'+tr('3 שאלות לפני שקונים')+'</summary><ol><li>'+tr('אם זה לא היה במבצע – הייתי קונה?')+'</li><li>'+tr('מה אני אשתמש בו בשבוע הבא?')+'</li><li>'+tr('יש לי איפה לשים את זה?')+'</li></ol></details>'+
+  '<div class="fdf"><button type="button" class="sec" onclick="hmWait()">⏳ '+tr('אחכה שבוע')+'</button><button type="button" class="sec" onclick="hmSkip()">🚫 '+tr('החלטתי לא לקנות')+'</button><button type="button" class="sec" onclick="hmBought()">✅ '+tr('קניתי – שמור')+'</button></div>';
+ try{trNode(o)}catch(e){}};
+window.hmAsk=()=>{const n=(($('bfN')||{}).value||'').trim();if(!n)return;try{closeTool()}catch(e){}try{$('tls').classList.remove('on')}catch(e){}ask(n)};
+window.hmWorth=m=>{const n=(($('bfN')||{}).value||'').trim(),p=($('bfP')||{}).value||'';try{closeTool()}catch(e){}openTool('worth');setTimeout(()=>{try{document.querySelector('#wmB button[data-w="'+m+'"]').click();setTimeout(()=>{if(m=='rent'&&$('wRb'))$('wRb').value=p;if(m=='used'&&$('wUn'))$('wUn').value=p},200)}catch(e){}},300)};
+window.hmWait=()=>{const n=(($('bfN')||{}).value||'').trim();if(!n)return;const W=LS.get('wish',[]);W.unshift({id:hmId(),n,p:+$('bfP').value||0,c:$('bfC').value,t:Date.now()});LS.set('wish',W.slice(0,100));toast(tr('נשמר. נשאל אותך שוב בעוד שבוע.'));hmBeforeDraw()};
+/* "I decided not to buy": the money not spent is recorded as such, separately from savings on price */
+window.hmSkip=(id)=>{let n,p;if(id){const W=LS.get('wish',[]),x=W.find(y=>y.id==id);if(!x)return;n=x.n;p=x.p;LS.set('wish',W.filter(y=>y.id!=id))}else{n=(($('bfN')||{}).value||'').trim();p=+$('bfP').value||0}
+ if(p>0){const lg=LS.get('svlog',[]);lg.push({t:Date.now(),s:p,id:'nb:'+hmId(),nb:1,n});LS.set('svlog',lg.slice(-1000));try{svSum()}catch(e){}}
+ toast(p>0?tr('כסף שלא הוצאת: {p} 💚').replace('{p}',nis(p)):tr('נרשם'));hmBeforeDraw()};
+window.hmBought=(id)=>{let n,p,c;if(id){const W=LS.get('wish',[]),x=W.find(y=>y.id==id);if(!x)return;n=x.n;p=x.p;c=x.c;LS.set('wish',W.filter(y=>y.id!=id))}else{n=(($('bfN')||{}).value||'').trim();p=$('bfP').value;c=$('bfC').value}
+ hmTab('buy');setTimeout(()=>{try{$('byN').value=n||'';$('byP').value=p||'';$('byC').value=c||'other';$('byD').value=new Date().toISOString().slice(0,10);$('byW').focus()}catch(e){}},50)};
+function hmBeforeDraw(){const o=$('bfW');if(!o)return;const W=LS.get('wish',[]);if(!W.length){o.innerHTML='';return}
+ o.innerHTML='<h3>⏳ '+tr('ברשימת ההמתנה')+'</h3><ul class="mcl">'+W.map(x=>{const days=Math.floor((Date.now()-x.t)/DAY);return '<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.n)+'</b><small>'+(x.p?nis(x.p)+' · ':'')+(days>=7?'<b>'+tr('עבר שבוע. עדיין רוצה?')+'</b>':tr('עוד {n} ימים להחלטה').replace('{n}',7-days))+'</small><span class="fdf"><button type="button" class="sec" onclick="hmBought(\''+x.id+'\')">✅ '+tr('קניתי')+'</button><button type="button" class="sec" onclick="hmSkip(\''+x.id+'\')">🚫 '+tr('לא צריך')+'</button></span></span></li>'}).join('')+'</ul>';try{trNode(o)}catch(e){}}
+/* ---- 💚 how much I really saved ---- */
+const hmSavedH=()=>'<p class="fine">שלושה מספרים נפרדים, אף פעם לא מעורבבים: מה שחסכת בפועל (אישרת שקנית בזול), כסף שלא הוצאת (החלטת לא לקנות), ומה שעוד אפשר לחסוך (לפי מחירים שמצאנו – עוד לא קרה).</p><div id="svOut"></div>'+
+ '<details class="cbx"><summary>➕ '+tr('הוסף חיסכון שעשיתי')+'</summary><div class="row"><div><label for="svA">שילמתי ₪</label><input id="svA" type="number" inputmode="decimal" min="0"></div><div><label for="svB">במקום ₪</label><input id="svB" type="number" inputmode="decimal" min="0"></div></div><label class="tl">על מה? (לא חובה)<input id="svN"></label><button type="button" class="cta" onclick="hmSvAdd()">💾 שמור</button></details>';
+window.hmSvAdd=()=>{const a=+$('svA').value||0,b=+$('svB').value||0;if(!(b>a)){toast(tr('"במקום" צריך להיות גבוה מ"שילמתי"'));return}const lg=LS.get('svlog',[]);lg.push({t:Date.now(),s:Math.round((b-a)*100)/100,id:'mn:'+hmId(),n:(($('svN')||{}).value||'').trim()});LS.set('svlog',lg.slice(-1000));toast(tr('נשמר'));hmSavedDraw()};
+function hmSavedDraw(){const o=$('svOut');if(!o)return;const lg=LS.get('svlog',[]),n=new Date(),w0=new Date(n.getFullYear(),n.getMonth(),n.getDate()-n.getDay()).getTime(),m0=new Date(n.getFullYear(),n.getMonth(),1).getTime(),y0=new Date(n.getFullYear(),0,1).getTime();
+ const sum=(t,f)=>Math.round(lg.filter(e=>e.t>=t&&f(e)).reduce((a,e)=>a+e.s,0)),act=e=>!e.nb,nb=e=>!!e.nb;
+ let pos=0;try{pos=Math.round(scans.filter(x=>x.t>=Date.now()-30*DAY).reduce((t,x)=>{const d=x.data||{},b=d.il||d.ab?bestOf(d):null;return t+(d.seen&&b&&d.seen>tot(b)?d.seen-tot(b):0)},0))}catch(e){}
+ const row=(ic,h,f)=>'<tr><th scope="row">'+ic+' '+tr(h)+'</th><td>'+nis(sum(w0,f))+'</td><td>'+nis(sum(m0,f))+'</td><td>'+nis(sum(y0,f))+'</td></tr>';
+ o.innerHTML='<table class="svt"><thead><tr><th></th><th>'+tr('השבוע')+'</th><th>'+tr('החודש')+'</th><th>'+tr('השנה')+'</th></tr></thead><tbody>'+row('✅','חסכתי בפועל',act)+row('🚫','כסף שלא הוצאתי',nb)+'</tbody></table>'+
+  '<p>💡 '+tr('עוד אפשר לחסוך (30 ימים, לא קרה):')+' <b>'+nis(pos)+'</b></p>'+
+  (lg.length?'<h3>'+tr('אחרונים')+'</h3><ul class="mcl">'+lg.slice(-8).reverse().map(e=>'<li>'+(e.nb?'🚫':'✅')+' '+nis(e.s)+' · '+hmD(e.t)+(e.n?' · <bdi data-noi18n>'+esc(e.n)+'</bdi>':'')+'</li>').join('')+'</ul>':'<p class="why">'+tr('עוד אין חיסכון רשום. כשתקנה בזול לפי צ׳יפי ותאשר – זה יופיע כאן.')+'</p>')+
+  '<p class="fine">'+tr('רק מה שאישרת נספר כחיסכון. צ׳יפי לא מנחש ולא מעגל למעלה.')+'</p>';try{trNode(o)}catch(e){}}
 /* ===== What's worth it around me now? One place for today: savings, deals, fuel, cheapest dinner, free places ===== */
 TLS_HTML.now='<h1>✨ מה משתלם לי עכשיו?</h1><p class="upd">כל מה שמשתלם היום במקום אחד, מנתונים אמיתיים.</p><div id="nwOut"></div>';
 async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מה משתלם עכשיו…');await fuelLoad();const me=await where().catch(()=>null);
@@ -2209,6 +2322,7 @@ async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מ
  const mine=[];try{const bd=LS.get('bkDrop',null),bl=LS.get('bkLast',null),cv=bl&&bl.cover<bl.n?' · '+bl.cover+'/'+bl.n+' '+tr('מוצרים'):'';if(bd&&Date.now()-bd.t<3*864e5)mine.push(card('🛒',tr('הסל הקבוע שלך הוזל ב־{n}').replace('{n}',nis(bd.from-bd.to)),nis(bd.from)+' → '+nis(bd.to)+' · '+esc(bd.name)+cv+' · '+tr('קובצי הרשתות'),'openBasket()',tr('לסל')));else if(bl)mine.push(card('🛒',tr('הסל הקבוע שלך:')+' '+nis(bl.total),tr('הזול ביותר שמצאנו ב־')+esc(bl.name)+cv+(bl.date?' · '+bl.date.split('-').reverse().join('.'):''),'openBasket()',tr('לסל')))}catch(e){}
  try{const W=wl();if(W.length)mine.push(card('🔔',W.length+' '+tr('מוצרים במעקב מחיר'),tr('נבדק פעם ביום. נודיע כשהמחיר יורד.'),"go('saved')",tr('פתח')))}catch(e){}
  try{const md=MDT.map(x=>({x,n:mdtNext(x)})).filter(z=>z.n<=14).sort((a,b)=>a.n-b.n)[0];if(md)mine.push(card(MDTY[md.x.ty][0],tr(MDTY[md.x.ty][2])+' '+esc(md.x.who),tr(mdtWhen(md.n))+' · '+tr('רעיונות למתנה לפי תקציב'),'openDates()',tr('פתח')))}catch(e){}
+ try{const H=hmSoon().slice(0,2);for(const z of H)mine.push(card(z.r.k=='ret'?'↩️':z.r.k=='war'?'🛡️':'🔧',esc(z.x.n),z.r.txt,"openTool('home8');setTimeout(()=>hmTab('buy'),100)",tr('פתח')))}catch(e){}
  try{const bt=budCalc().tot;if(bt)mine.push(card('💰',tr('ההוצאות הקבועות שלך:')+' '+nis(bt)+' '+tr('בחודש'),tr('איפה אפשר לחסוך'),'openBud()',tr('פתח')))}catch(e){}
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('החיסכון שלך היום:')+' '+nis(sv(day0.getTime()))+'</b><small>'+tr('ב־7 ימים:')+' '+nis(sv(now-7*864e5))+' · '+tr('סה״כ:')+' '+nis(sv(0))+'</small></span></div>'+
   (mine.length?'<h3>'+tr('שלך')+'</h3>'+mine.join('')+'<h3>'+tr('היום לידך')+'</h3>':'<p class="why">'+tr('💡 שמור סל קבוע, מוצר במעקב או תאריך חשוב, והם יופיעו כאן.')+'</p>')+
@@ -2454,6 +2568,16 @@ const HUNGRY=/(אני רעב|אני רעבה|רעב לי|מה לאכול|איפ�
 function ask(text){if(!text)return;
  if(/^\s*(בית מרקחת|בתי מרקחת|בית מרקחת תורן|פארם לידי|סופר.?פארם לידי|pharmacy|pharmacies|аптек\w*|صيدلي\w*)\s*$/i.test(text)){openTool('pharm');return}
  if(/השכר(ת|ה) רכב|לשכור רכב|רכב שכור|רכב שיתופי|רכב ליום|אוטותל|\bgoto\b|גו טו|car rental|rent a car|car shar|аренд\w* (авто|машин)|تأجير سيار|استئجار سيار/i.test(text)){openTool('ride');return}
+ /* one search box that understands the goal (round 8): sends the user to the right tool instead of making him look for it */
+ {const go=(t,tab)=>{openTool(t);if(tab)setTimeout(()=>{try{hmTab(tab)}catch(e){}},120)};
+  const I=[[/(יש לי כבר|מה יש לי בבית|מה יש בבית|אל תקנה פעמיים|what do i have at home|что у меня есть дома|ماذا يوجد عندي في البيت)/i,()=>go('home8','have')],
+   [/(אחריות|תעודת אחריות|להחזיר (את )?המוצר|מועד החזרה|warranty|гаранти|ضمان)/i,()=>go('home8','buy')],
+   [/(בכלל כדאי לי לקנות|לקנות או לא לקנות|אני באמת צריך|should i (even )?buy|нужно ли (мне )?покупать|هل أحتاج أن أشتري)/i,()=>go('home8','before')],
+   [/(כמה (באמת )?חסכתי|החיסכון שלי|how much (have i|did i) save|сколько я сэкономил|كم وفّ?رت)/i,()=>go('home8','saved')],
+   [/(צ['׳]?יי?נג['׳]?|להחליף (כסף|דולר|דולרים|יורו|אירו)|המרת מט|מט["״]ח|currency exchange|обмен валют|صراف)/i,()=>go('exch')],
+   [/(כמה עולה (ה)?חשמל|צריכת חשמל|כמה עולה להפעיל|electricity cost|сколько стоит электричеств|كم تكلف الكهرباء)/i,()=>{openTool('worth');setTimeout(()=>{try{document.querySelector('#wmB button[data-w="power"]').click()}catch(e){}},150)}],
+   [/(תקציב אחד|כמה מטרות|one budget)/i,()=>go('multi')]];
+  for(const [re,fn] of I)if(re.test(text)){fn();return}}
  {const W=/(האם|האם זה|זה|באמת|כדאי|שווה|משתלם)[^?]{0,40}(משתלם|כדאי|שווה)|is it (really )?worth|стоит ли|هل يستحق/i;if(W.test(text)&&!/מה משתלם|מה כדאי (לי )?עכשיו/.test(text)){const m=/תשלומ|installment|рассроч|تقسيط/i.test(text)?'pay':/מנוי|subscription|подписк|اشتراك/i.test(text)?'sub':/מארז|אריזה (גדולה|קטנה)|גדול או קטן|pack|упаков/i.test(text)?'pack':/לנסוע|רחוק|נסיעה|drive|ехать/i.test(text)?'trip':/להזמין|להכין|order|cook/i.test(text)?'food':/מבצע|1\+1|2\+1|הנחה|deal|акци|عرض/i.test(text)?'deal':'buy';openTool('worth');setTimeout(()=>{worthInit(m);if(m=='buy'&&$('wB'))$('wB').value=text.replace(/\?|האם|זה|באמת|משתלם|כדאי( לי)?|שווה|לקנות|עכשיו|או לחכות|לחכות/g,' ').replace(/\s+/g,' ').trim()},50);return}}
  if(/מה משתלם|משתלם (לי|סביבי)|מה כדאי (לי )?עכשיו|worth it (now|near)/i.test(text)){openTool('now');return}
  if(/המרת מטבע|שער (ה)?(דולר|יורו|אירו)|כמה (זה|יוצא) בשקלים|צ׳?'?יפי בחו|תקציב (ל|ה)חופשה|currency conver/i.test(text)){openTool('abroad');return}
