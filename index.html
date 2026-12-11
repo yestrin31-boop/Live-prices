@@ -24,7 +24,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!-- Rubik is served from this site (SIL OFL 1.1, fonts/OFL.txt): visitors' addresses are not sent to Google Fonts. -->
 <link rel="preload" href="fonts/rubik-hebrew-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<style>@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}</style>
+<style>@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}.gmfit{font-size:22px;margin-inline-start:-14px;margin-top:-22px;align-self:flex-start}.gmb{display:flex;flex-wrap:wrap;gap:8px}.gmb span{padding:6px 10px;border-radius:12px;background:var(--card2,rgba(127,127,127,.12))}.gmb span.off{opacity:.38;filter:grayscale(1)}.gmb small{display:block;font-size:12px}</style>
 <style>
 /* VOICE: quick, friendly shop-floor helper. IDEA: a yellow shelf price tag on a mint receipt. PICTURE: the full camera viewfinder.
    COLOUR: mint paper, deep green ink, one yellow tag. TYPE: Heebo. LAYOUT: one phone column, bottom nav, results as a sheet. */
@@ -883,7 +883,7 @@ function drawTools(){const el=$('toolsList');if(!el)return;
  const bk=(LS.get('basket','')||'').split(/\n+/).filter(x=>x.trim()).length;
  const bud=(()=>{try{return budCalc().tot}catch(e){return 0}})();
  const TOOL_HIDE=['t6','t7','t12','t18'];/* t18 'budget': its job (what fits in my budget for an occasion) is now in 'plan' with a budget field *//* t12 'deals near me' hidden until businesses join (it is empty and unclear); it still opens from search and from 'what else is worth it today' *//* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
- const C=[['t34','🎯','נחש את המחיר','משחק יומי: 5 מוצרים אמיתיים, מחירים אמיתיים. מנחשים, לומדים ומשתפים',"openTool('game')",''],['t35','🗓️','מתי הכי משתלם לקנות?','מזגנים, טלוויזיות, בגדים, טיסות ועוד: מתי בדרך כלל זול יותר',"openTool('when')",''],['t33','🏠','הבית שלי','מה כבר יש לי, מה קניתי (אחריות, החזרה, תחזוקה), לפני שקונים, וכמה באמת חסכתי',"openTool('home8')",''],['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
+ const C=[['t34','🎯','האתגר היומי של צ׳יפי','5 שאלות ביום: איפה הכי זול, מה יקר יותר, טריקים וכלים. נקודות, תגים ותלבושות לצ׳יפי',"openTool('game')",''],['t35','🗓️','מתי הכי משתלם לקנות?','מזגנים, טלוויזיות, בגדים, טיסות ועוד: מתי בדרך כלל זול יותר',"openTool('when')",''],['t33','🏠','הבית שלי','מה כבר יש לי, מה קניתי (אחריות, החזרה, תחזוקה), לפני שקונים, וכמה באמת חסכתי',"openTool('home8')",''],['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
   ['t2','🎉','חגים ואירועים','רשימות קניות מוכנות לכל חג, שמחה ועונה','openSeason()',occ?'<span>'+(occ.p>0?'בקרוב:':'עכשיו:')+'</span> <span>'+occ.t+'</span>':''],
   ['t3','📅','התאריכים שלי','ימי הולדת וימי נישואין. צ׳יפי יזכיר ויציע מתנה','openDates()',md?md.x.who+' · '+mdtWhen(md.n):''],
   ['t4','💰','מחשבון חיסכון','כמה אתה מוציא בחודש, ואיפה אפשר לחסוך','openBud()',bud?'<span>החודש:</span> '+nis(bud):''],
@@ -1055,7 +1055,7 @@ let LIVEOFF_T=0;try{LIVEOFF_T=+sessionStorage.getItem('mh_liveoff')||0}catch(e){
 function liveFetch(init){if(Date.now()<LIVEOFF_T)return Promise.resolve(new Response('{"error":"off","feature":"live"}',{status:503,headers:{'content-type':'application/json'}}));
  return fetch(API_URL.replace(/\/$/,'')+'/live',init).then(r=>{if(r.status==503)r.clone().json().then(j=>{if(j&&j.error=='off'){LIVEOFF_T=Date.now()+600000;try{sessionStorage.setItem('mh_liveoff',String(LIVEOFF_T))}catch(e){}}}).catch(()=>{});return r})}
 const WSMP=API_URL?{json:async(prompt,o)=>{if(Date.now()<AI_OFF_UNTIL)throw {code:'budget'};const body={prompt};if(o&&o.images&&o.images[0]){body.image=await b64(o.images[0]);body.mime=o.images[0].type||'image/jpeg'}
- body.device=devId();const r=await fetch(API_URL.replace(/\/$/,'')+'/identify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).catch(()=>{throw {code:'server'}});
+ body.device=devId();/* never wait for ever: past 30 s the photo falls back (owner saw "מזהה…" stuck, 11.12.2026) */const r=await fetch(API_URL.replace(/\/$/,'')+'/identify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout?AbortSignal.timeout(30000):undefined}).catch(e=>{throw {code:'server',slow:e&&(e.name=='TimeoutError'||e.name=='AbortError')}});
  if(!r.ok){const j=await r.json().catch(()=>null);if(j&&j.error=='off'){AI_OFF_UNTIL=Date.now()+600000;try{sessionStorage.setItem('mh_aioff',String(AI_OFF_UNTIL))}catch(e){}}if(j&&(j.error=='budget'||j.error=='off'||j.status==429))throw {code:'budget'};if(r.status==429&&j)throw {code:'rate_limited'};throw {code:'server'}}return await r.json()}}:null;
 async function realLive(st){const my=++tok,bar=vf.dataset.m=='bar';vfReset();stream=st;const v=document.createElement('video');v.playsInline=true;v.muted=true;v.autoplay=true;v.srcObject=st;v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:center';vf.prepend(v);
  /* zoom: real camera zoom when the phone supports it, otherwise digital (crop) */
@@ -1121,7 +1121,9 @@ async function photo(f,manual){const my=++tok;const url=URL.createObjectURL(f);l
   try{R0code=await readCode(im)}catch(e){}}catch(e){}
   /* a photo with a readable barcode: the barcode says exactly which product it is, so it is looked up as one (free), not sent to the photo AI */
   if(R0code&&/^\d{8,14}$/.test(R0code)){const c=R0code;R0code='';vfBusy(url);beep();ask2(c,my);return}
- await engine(my,PROMPT('Identify the product in this shopper photo taken in a store in Israel. If several items are visible, choose the one the shopper is holding, pointing at or that is most central and in focus. Also return "box":[x,y,w,h], where that product is in the photo as fractions 0-1 of the photo width and height (x,y = top-left corner). Also return "others":["short names of up to 3 other distinct products visible in the photo, most likely first"].'+(R0code?' Barcode: '+R0code+'.':'')),{images:[blob]},th);R0code=''}
+ /* watchdog: whatever hangs (slow network, a slow phone loading the on-device model), after 45 s the screen moves on to typing */
+ const wd=setTimeout(()=>{if(my!=tok||!vf.classList.contains('busy'))return;tok++;try{hideSkel()}catch(e){}vfReset();setMode('txt');$('mh').className='mh box';$('mh').textContent=tr('הזיהוי לוקח יותר מדי זמן (אולי החיבור חלש). כתוב בכמה מילים מה צילמת, או נסה לצלם שוב.');try{$('q').focus()}catch(e){}},45000);
+await engine(my,PROMPT('Identify the product in this shopper photo taken in a store in Israel. If several items are visible, choose the one the shopper is holding, pointing at or that is most central and in focus. Also return "box":[x,y,w,h], where that product is in the photo as fractions 0-1 of the photo width and height (x,y = top-left corner). Also return "others":["short names of up to 3 other distinct products visible in the photo, most likely first"].'+(R0code?' Barcode: '+R0code+'.':'')),{images:[blob]},th);clearTimeout(wd);R0code=''}
 /* ---- extra tools: unit price, payments, deals, fuel ---- */
 const TLS_HTML={
 home:'<h1>🍳 בבית או בחוץ?</h1><p class="upd">כמה עולה להכין את המנה בבית, לפי מחירי הסופר של היום. השווה למחיר ההזמנה.</p><label for="hmD">מנה</label><select id="hmD"><option>שקשוקה</option><option>פסטה ברוטב עגבניות</option><option>שניצל ופירה</option><option>המבורגר ביתי</option><option>פיצה ביתית</option><option>אורז ועוף</option><option>סלט טונה וחביתה</option><option>טוסט גבינה</option><option>מרק עדשים</option></select><div class="row"><div><label for="hmS">כמה סועדים</label><input id="hmS" type="number" inputmode="numeric" min="1" max="12" value="2"></div><div><label for="hmP">מחיר ההזמנה ₪ (לא חובה)</label><input id="hmP" type="number" inputmode="decimal" min="0"></div></div><button type="button" class="cta" onclick="homeDraw()">חשב</button><div id="hmOut"></div><p class="fine">הכמויות במתכון הן הערכה. מחירי המצרכים מהקבצים שהרשתות מפרסמות לפי חוק, בלי מבצעים ומועדון.</p>',
@@ -1801,7 +1803,9 @@ window.partsHtml=(...a)=>partsHtml(...a);window.locCheck=async()=>{const o=$('lo
  catch(e){say(e&&e.code==1?'❌ לא אושר. אפשר לאשר בהגדרות הדפדפן, או לכתוב עיר בכל כלי.':'⚠️ לא הצלחנו לקבל מיקום עכשיו. בדוק שהמיקום בטלפון פועל ונסה שוב.')}};
 /* the yellow note under the scan buttons: tap to close, closes by itself after 20 seconds or on the next action */
 (()=>{const m=$('mh');if(!m)return;let t=0;const clear=()=>{clearTimeout(t);if(m.classList.contains('box')){m.className='mh';m.textContent=''}};
- new MutationObserver(()=>{clearTimeout(t);if(m.classList.contains('box')){m.title=tr('לחץ כדי לסגור');t=setTimeout(clear,20000)}}).observe(m,{attributes:true,childList:true,characterData:true,subtree:true});
+ /* the title is set only when it differs, and the observer ignores the title itself: setting it inside the observer
+    used to fire the observer again, for ever, and froze the whole page on any message (owner's photo stuck on "מזהה…", 11.12.2026) */
+ new MutationObserver(()=>{clearTimeout(t);if(m.classList.contains('box')){const tt=tr('לחץ כדי לסגור');if(m.title!==tt)m.title=tt;t=setTimeout(clear,20000)}}).observe(m,{attributes:true,attributeFilter:['class'],childList:true,characterData:true,subtree:true});
  m.addEventListener('click',e=>{if(e.target.closest('a,button,input'))return;clear()});
  document.addEventListener('click',e=>{if(e.target.closest('.modes button,#vf,#ctr'))setTimeout(()=>{if(!/מקשיב/.test(m.textContent))clear()},0)},true)})();
 window.buyShare=async()=>{const t='🛒 '+tr('רשימת קניות')+'\n'+(window.__buyL||[]).map(x=>'▫️ '+x).join('\n')+'\n\n'+tr('מצ׳יפי')+' · '+tr('השוואת מחירים חינם')+'\n'+API_URL.replace(/\/$/,'')+'/?src=list';try{if(navigator.share){await navigator.share({text:t});return}}catch(e){if(e&&e.name=='AbortError')return}try{await navigator.clipboard.writeText(t);toast(tr('הרשימה הועתקה. אפשר להדביק בוואטסאפ'))}catch(e){window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener')}};
@@ -2382,37 +2386,89 @@ function gpHTML(){const B=(ic,t,s,js)=>'<button type="button" class="gpb" onclic
 /* ===== Guess the price (round 9): a daily game with real products and real prices from the chains' files.
    5 products a day, the same for everyone (seeded by the date), the common price = the median across chains.
    No money, no prizes, no betting: just points, a personal record and a result to share (no spoilers). ===== */
-TLS_HTML.game='<h1>🎯 נחש את המחיר</h1><p class="upd">5 מוצרים אמיתיים כל יום, אותם מוצרים לכולם. מנחשים כמה הם עולים בדרך כלל – ולומדים איפה הכי זול.</p><div id="gmOut" aria-live="polite"></div>';
+/* ===== Chipi's daily challenge (round 10, owner 21:15: "nobody knows exact prices – make it more interesting, tied to the app, with a non-money prize").
+   5 mixed questions a day, the same for everyone (seeded by the Israel date), all from today's real price files or the app itself:
+   higher/lower, where is it cheapest, which costs more, which tool does it, where is it cheapest. Easier than an exact price, and each answer teaches something.
+   Prizes are never money or goods: points, levels, badges and an outfit for Chipi, kept only on the phone. No purchase, no draw, no luck: not a lottery. ===== */
+TLS_HTML.game='<h1>🎯 האתגר היומי של צ׳יפי</h1><p class="upd">5 שאלות קצרות כל יום, אותן שאלות לכולם. מחירים אמיתיים מהיום, טריקים לחיסכון וכלים של צ׳יפי. אוספים נקודות, דרגות ותלבושות לצ׳יפי.</p><div id="gmOut" aria-live="polite"></div>';
 let GM=null;
 const gmDay=()=>Math.floor((Date.now()+2*36e5)/864e5);/* Israel day */
 function gmRand(seed){let x=seed%2147483647;if(x<=0)x+=2147483646;return ()=>(x=x*16807%2147483647)/2147483647}
+/* tools for the "which tool" question: [open, icon, title (as on its tile), what it does] */
+const GM_TOOLS=[["openBasket()",'🧺','סל לסופר','לבדוק באיזו רשת כל רשימת הקניות שלי הכי זולה'],["openTool('deal')",'🏷️','מחשבון מבצעים','להבין כמה באמת עולה מוצר ב־2+1 או "השני בחצי מחיר"'],["openTool('pay')",'💳','מחשבון תשלומים','לדעת כמה באמת עולה לקנות בתשלומים או בקרדיט'],["openTool('home8')",'🏠','הבית שלי','לזכור מה כבר יש בבית, ומתי נגמרת האחריות או ההחזרה'],["openTool('exch')",'💱','צ׳יינג׳ים לידי','למצוא איפה להחליף מט״ח לפני טיסה, עם שעות פתיחה'],["openTool('fuel')",'⛽','תחנות דלק קרובות','למצוא תחנת דלק קרובה או בדרך ליעד'],["openTool('when')",'🗓️','מתי הכי משתלם לקנות?','לדעת באיזה חודש מזגן או טלוויזיה בדרך כלל במבצע'],["openTool('budget')",'💸','מה אפשר עם התקציב שלי?','לכתוב סכום ולקבל רעיונות מה נכנס בו'],["openTool('multi')",'🧩','תקציב אחד, כמה מטרות','לחלק תקציב אחד בין קניות, דלק, מתנה ובילוי'],["openTool('worth')",'🤔','האם זה באמת משתלם?','לבדוק אם מנוי, מארז או חנות רחוקה באמת שווים את זה']];
+const GM_LV=[[0,'מתחיל/ה'],[50,'חוסך/ת צעיר/ה'],[150,'צייד/ת מבצעים'],[350,'מומחה/ית סל'],[700,'מלך/ת החיסכון'],[1200,'אגדת צ׳יפי']];
+/* Chipi's outfits: earned by playing, shown in the challenge and in the home greeting. Never sold. */
+const GM_FIT=[['','בלי'],['🧢','כובע',3],['🕶️','משקפי שמש',7],['🎀','פפיון',14],['🎩','מגבעת',30],['👑','כתר',60]];
+const gmMed=L=>L[Math.floor(L.length/2)][1];
 async function gmLoad(){const d=gmDay();if(GM&&GM.d==d)return GM;const r=gmRand(d*7919),chains=await spGet('chains.json')||{},meta=await spGet('meta.json')||{};
- const items=[];for(let t=0;t<14&&items.length<5;t++){const sh=String(Math.floor(r()*1000)).padStart(3,'0');const f=meta.p3?await spGet('p3/'+sh+'.json'):await spGet('p/'+sh.slice(-2)+'.json');
-  const codes=Object.keys(f||{});if(!codes.length)continue;for(let k=0;k<6&&items.length<5;k++){const c=codes[Math.floor(r()*codes.length)],p=f[c];if(!p||!p.n||p.n.length>40)continue;
-   const L=Object.entries(p.c||{}).map(([ch,v])=>[ch,+(Array.isArray(v)?v[0]:v)]).filter(x=>x[1]>0).sort((a,b)=>a[1]-b[1]);if(L.length<5)continue;
-   const med=L[Math.floor(L.length/2)][1];if(med<3||med>80||items.some(x=>x.code==c))continue;
-   const lo=Math.round(med*(0.55+r()*0.2)*10)/10,hi=Math.round(med*(1.3+r()*0.35)*10)/10,opts=[med,lo,hi].sort(()=>r()-0.5);
-   items.push({code:c,n:p.n,s:p.s||'',med,opts,min:L[0][1],minCh:chains[L[0][0]]||L[0][0],nCh:L.length})}}
- GM={d,items};return GM}
-window.gameInit=async()=>{const o=$('gmOut');if(!o)return;busy(o,'🎯 מכין את המשחק של היום…');const g=await gmLoad();if(!document.body.contains(o))return;
- if(g.items.length<5){o.innerHTML='<p class="why">'+tr('לא הצלחתי לטעון את מוצרי היום. בדוק חיבור ונסה שוב.')+'</p>';try{trNode(o)}catch(e){}return}gmDraw()};
-function gmState(){const s=LS.get('game',{});if(s.d!=gmDay()){s.d=gmDay();s.a=[]}return s}
-function gmDraw(){const o=$('gmOut');if(!o)return;const g=GM,s=gmState(),i=s.a.length;
+ const P=[];for(let t=0;t<30&&P.length<14;t++){const sh=String(Math.floor(r()*1000)).padStart(3,'0');const f=meta.p3?await spGet('p3/'+sh+'.json'):await spGet('p/'+sh.slice(-2)+'.json');
+  const codes=Object.keys(f||{});if(!codes.length)continue;for(let k=0;k<6&&P.length<14;k++){const c=codes[Math.floor(r()*codes.length)],p=f[c];if(!p||!p.n||p.n.length>40||P.some(x=>x.code==c))continue;
+   const L=Object.entries(p.c||{}).map(([ch,v])=>[ch,+(Array.isArray(v)?v[0]:v)]).filter(x=>x[1]>0&&chains[x[0]]).sort((a,b)=>a[1]-b[1]);if(L.length<5)continue;
+   const med=gmMed(L);if(med<3||med>120)continue;P.push({code:c,n:p.n,s:p.s||'',med,L,min:L[0][1],minCh:chains[L[0][0]],nCh:L.length})}}
+ const Q=[],used=new Set(),take=f=>{const x=P.find(y=>!used.has(y.code)&&f(y));if(x)used.add(x.code);return x};
+ /* 1. higher or lower than a price clearly off the usual one */
+ {const x=take(()=>1);if(x){const up=r()<0.5,ref=Math.round(x.med*(up?0.65:1.45)*10)/10;Q.push({t:'hl',x,ref,ans:up?0:1,opts:['יותר','פחות'],q:'זה עולה בדרך כלל יותר או פחות מ־{p}?'.replace('{p}',nis(ref))})}}
+ /* 2. where is it cheapest today: the cheapest chain against two chains at least 10% dearer */
+ const cheap=()=>{/* several chains may share the lowest price (Shufersal's sub-chains): one of them is offered, the others are never options */const x=take(y=>y.L.length>=3&&y.L.filter(e=>e[1]>=y.min*1.1).length>=2);if(!x)return;const o=x.L.filter(e=>e[1]>=x.min*1.1);const two=[o[Math.floor(r()*o.length)]];const rest=o.filter(e=>e!==two[0]);two.push(rest[Math.floor(r()*rest.length)]||o[0]);
+  const opts=[x.L[0],...two].map(e=>[chains[e[0]],e[1]]).sort(()=>r()-0.5);Q.push({t:'ch',x,opts:opts.map(e=>e[0]),pr:opts.map(e=>e[1]),ans:opts.findIndex(e=>e[1]==x.min&&e[0]==x.minCh),q:'באיזו רשת זה הכי זול היום?'})};
+ cheap();
+ /* 3. which costs more: two products whose usual prices differ by half or more */
+ {const a=take(()=>1),b=a&&take(y=>Math.max(y.med,a.med)>=Math.min(y.med,a.med)*1.5);if(a&&b){Q.push({t:'pr',x:a,y:b,opts:[a.n,b.n],ans:a.med>b.med?0:1,q:'מה יקר יותר בדרך כלל?'})}}
+ /* 4. which Chipi tool does it */
+ {const k=Math.floor(r()*GM_TOOLS.length),T=GM_TOOLS[k],oth=GM_TOOLS.filter((_,i)=>i!=k).sort(()=>r()-0.5).slice(0,2),opts=[T,...oth].sort(()=>r()-0.5);Q.push({t:'tl',T,opts:opts.map(o=>o[1]+' '+o[2]),ans:opts.indexOf(T),q:'איזה כלי של צ׳יפי עוזר {w}?'.replace('{w}',T[3])})}
+ cheap();
+ GM={d,items:Q};return GM}
+const gmChal=(()=>{try{const u=new URLSearchParams(location.search);const c=+u.get('gs'),d=+u.get('gd');return c>=0&&c<=5&&u.has('gs')?{c,d}:null}catch(e){return null}})();
+window.gameInit=async()=>{const o=$('gmOut');if(!o)return;busy(o,'🎯 מכין את האתגר של היום…');const g=await gmLoad();if(!document.body.contains(o))return;
+ if(g.items.length<5){o.innerHTML='<p class="why">'+tr('לא הצלחתי לטעון את שאלות היום. בדוק חיבור ונסה שוב.')+'</p>';try{trNode(o)}catch(e){}return}gmDraw()};
+function gmState(){const s=LS.get('game',{});if(s.d!=gmDay()){s.d=gmDay();s.a=[];s.h=0}return s}
+const gmXP=()=>LS.get('gameXP',0),gmLv=xp=>{let i=0;GM_LV.forEach((l,j)=>{if(xp>=l[0])i=j});return i};
+function gmStreak(){const days=LS.get('gameDays',[]);let n=0;for(let d=gmDay();days.includes(d);d--)n++;return n}
+const gmFit=()=>LS.get('chipiFit','');window.gmFit=gmFit;
+function gmBadges(){const B=LS.get('gameBadges',[]),st=gmStreak(),R=[['perfect','⭐','5 מתוך 5'],['s3','🔥','3 ימים ברצף'],['s7','🔥','שבוע ברצף'],['s30','🏆','חודש ברצף'],['tools','🧰','מכיר/ה את הכלים'],['chains','🗺️','מכיר/ה את הרשתות']];return R.map(b=>[...b,B.includes(b[0])])}
+function gmEarn(id){const B=LS.get('gameBadges',[]);if(B.includes(id))return false;B.push(id);LS.set('gameBadges',B);return true}
+function gmQHTML(x){const tag=x.t=='hl'?'📈':x.t=='ch'?'🏪':x.t=='pr'?'⚖️':'🧰';
+ if(x.t=='tl')return '<div class="cbx"><p class="fine">'+tag+' '+tr('שאלת כלים')+'</p><h2>'+tr(x.q)+'</h2>';
+ if(x.t=='pr')return '<div class="cbx"><p class="fine">'+tag+' '+tr('השוואה')+'</p><h2>'+tr(x.q)+'</h2>';
+ return '<div class="cbx"><p class="fine">'+tag+' '+tr(x.t=='hl'?'יותר או פחות?':'איפה הכי זול?')+'</p><h2 data-noi18n>'+esc(x.x.n)+'</h2>'+(x.x.s?'<p class="fine" data-noi18n>'+esc(x.x.s)+'</p>':'')+'<p>'+tr(x.t=='hl'?'זה עולה בדרך כלל יותר או פחות מ־{p}?':x.q).replace('{p}',nis(x.ref))+'</p>'}
+function gmDraw(){const o=$('gmOut');if(!o)return;const g=GM,s=gmState(),i=s.a.length;if(i>=g.items.length){const dd=LS.get('gameDays',[]);if(!dd.includes(g.d)){dd.push(g.d);LS.set('gameDays',dd.slice(-400))}}const xp=gmXP(),lv=gmLv(xp),fit=gmFit();
+ const head='<div class="mood">'+chipi(lv>=2?'happy':'wink',46)+(fit?'<span class="gmfit" aria-hidden="true">'+fit+'</span>':'')+'<span><b>'+tr(GM_LV[lv][1])+' · '+xp+' '+tr('נקודות')+'</b><small>'+(GM_LV[lv+1]?tr('עוד {n} לדרגה הבאה').replace('{n}',GM_LV[lv+1][0]-xp):tr('הדרגה הכי גבוהה!'))+' · 🔥 '+gmStreak()+'</small></span></div>';
  if(i>=g.items.length){const ok=s.a.filter(Boolean).length,best=Math.max(LS.get('gameBest',0),ok);LS.set('gameBest',best);
-  const days=LS.get('gameDays',[]);if(!days.includes(g.d)){days.push(g.d);LS.set('gameDays',days.slice(-400))}let streak=0;for(let d=g.d;days.includes(d);d--)streak++;
-  o.innerHTML='<div class="mood fwink">'+chipi(ok>=4?'happy':'wink',52)+'<span><b>'+tr('{n} מתוך 5!').replace('{n}',ok)+'</b><small>'+tr('השיא שלך: {b} · ימים ברצף: {s}').replace('{b}',best).replace('{s}',streak)+'</small></span></div>'+
+  const days=LS.get('gameDays',[]);if(!days.includes(g.d)){days.push(g.d);LS.set('gameDays',days.slice(-400))}const st=gmStreak();
+  const nb=[];if(ok==5&&gmEarn('perfect'))nb.push('⭐');if(st>=3&&gmEarn('s3'))nb.push('🔥');if(st>=7&&gmEarn('s7'))nb.push('🔥');if(st>=30&&gmEarn('s30'))nb.push('🏆');
+  const tq=g.items.findIndex(x=>x.t=='tl');if(tq>=0&&s.a[tq]){const n=LS.get('gameToolOk',0)+(s.tc?0:1);if(!s.tc){s.tc=1;LS.set('gameToolOk',n);LS.set('game',s)}if(n>=5&&gmEarn('tools'))nb.push('🧰')}
+  const cq=g.items.filter((x,j)=>x.t=='ch'&&s.a[j]).length;if(cq&&!s.cc){s.cc=1;const n=LS.get('gameChainOk',0)+cq;LS.set('gameChainOk',n);LS.set('game',s);if(n>=10&&gmEarn('chains'))nb.push('🗺️')}
+  const fits=GM_FIT.filter(f=>!f[2]||days.length>=f[2]);
+  o.innerHTML=head+'<div class="mood fwink"><span><b>'+tr('{n} מתוך 5!').replace('{n}',ok)+'</b><small>'+tr('השיא שלך: {b} · ימים ברצף: {s}').replace('{b}',best).replace('{s}',st)+'</small></span></div>'+
+   (gmChal&&gmChal.d==g.d?'<p class="why">'+(ok>gmChal.c?'🏆 '+tr('ניצחת את החבר/ה! ({a} מול {b})'):ok==gmChal.c?'🤝 '+tr('תיקו! ({a} מול {b})'):'💪 '+tr('החבר/ה ניצח/ה הפעם ({b} מול {a}). מחר שאלות חדשות!')).replace('{a}',ok).replace('{b}',gmChal.c)+'</p>':'')+
+   (nb.length?'<p class="why">🎉 '+tr('תג חדש:')+' '+nb.join(' ')+'</p>':'')+
    '<p class="gmsq" aria-label="'+ok+'/5">'+s.a.map(x=>x?'🟩':'🟥').join('')+'</p>'+
-   '<ul class="mcl">'+g.items.map((x,j)=>'<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.n)+'</b><small>'+tr('בדרך כלל {p} · הכי זול: {m} ב־{c}').replace('{p}',nis(x.med)).replace('{m}',nis(x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.minCh)+'</bdi>')+'</small></span><button type="button" class="fgo2" onclick="closeTool();ask('+JSON.stringify(x.n).replace(/"/g,'&quot;')+')">'+tr('חפש')+'</button></li>').join('')+'</ul>'+
-   '<button type="button" class="cta" onclick="gmShare()">📤 '+tr('שתף את התוצאה')+'</button><p class="fine">'+tr('מחר יש 5 מוצרים חדשים. המחירים מהקבצים שהרשתות מפרסמות לפי חוק, נכון להיום. אין כסף, אין פרסים – רק כיף ולמידה.')+'</p>';try{trNode(o)}catch(e){}return}
+   '<button type="button" class="cta" onclick="gmShare()">📤 '+tr('אתגר/י חבר/ה')+'</button>'+
+   '<details class="dmore"><summary>🏅 '+tr('התגים שלי')+'</summary><p class="gmb">'+gmBadges().map(b=>'<span class="'+(b[3]?'on':'off')+'" title="'+tr(b[2])+'">'+b[1]+' <small>'+tr(b[2])+'</small></span>').join('')+'</p></details>'+
+   '<details class="dmore"><summary>👕 '+tr('התלבושת של צ׳יפי')+'</summary><p class="fine">'+tr('נפתחות לפי מספר הימים ששיחקת. רואים אותן כאן ובמסך הבית.')+'</p><div class="gmo">'+GM_FIT.map(f=>{const okF=!f[2]||days.length>=f[2];return '<button type="button" class="cta sec" '+(okF?'onclick="gmWear(\''+f[0]+'\')"':'disabled')+' aria-pressed="'+(fit==f[0])+'">'+(f[0]||'🚫')+' '+tr(f[1])+(okF?'':' · '+tr('עוד {n} ימים').replace('{n}',f[2]-days.length))+'</button>'}).join('')+'</div></details>'+
+   '<p class="fine">'+tr('מה למדנו היום:')+'</p><ul class="mcl">'+g.items.map(x=>x.t=='tl'?'<li class="fst"><span class="fnm"><b>'+x.T[1]+' '+tr(x.T[2])+'</b><small>'+tr(x.T[3])+'</small></span><button type="button" class="fgo2" onclick="closeTool();'+x.T[0].replace(/"/g,'&quot;')+'">'+tr('פתח')+'</button></li>':x.t=='pr'?'<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.x.n)+' · '+nis(x.x.med)+'</b><small data-noi18n>'+esc(x.y.n)+' · '+nis(x.y.med)+'</small></span></li>':'<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.x.n)+'</b><small>'+tr('בדרך כלל {p} · הכי זול: {m} ב־{c}').replace('{p}',nis(x.x.med)).replace('{m}',nis(x.x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.x.minCh)+'</bdi>')+'</small></span><button type="button" class="fgo2" onclick="closeTool();ask('+JSON.stringify(x.x.n).replace(/"/g,'&quot;')+')">'+tr('חפש')+'</button></li>').join('')+'</ul>'+
+   '<p class="fine">'+tr('מחר 5 שאלות חדשות. המחירים מהקבצים שהרשתות מפרסמות לפי חוק, נכון להיום. הפרסים הם נקודות, תגים ותלבושות לצ׳יפי בלבד – בלי כסף, בלי מוצרים ובלי הגרלות. הכול נשמר רק בטלפון שלך.')+'</p>';try{trNode(o)}catch(e){}return}
  const x=g.items[i];
- o.innerHTML='<p class="fine">'+tr('מוצר {i} מתוך 5').replace('{i}',i+1)+' · '+s.a.map(a=>a?'🟩':'🟥').join('')+'</p><div class="cbx"><h2 data-noi18n>'+esc(x.n)+'</h2>'+(x.s?'<p class="fine" data-noi18n>'+esc(x.s)+'</p>':'')+'<p>'+tr('כמה זה עולה בדרך כלל?')+'</p><div class="gmo">'+x.opts.map(v=>'<button type="button" class="cta sec" onclick="gmAns('+v+')">'+nis(v)+'</button>').join('')+'</div></div><div id="gmFb" aria-live="assertive"></div>';try{trNode(o)}catch(e){}}
-window.gmAns=v=>{const s=gmState(),x=GM.items[s.a.length];if(!x)return;const ok=Math.abs(v-x.med)<0.001;s.a.push(ok);LS.set('game',s);
+ o.innerHTML=head+'<p class="fine">'+tr('שאלה {i} מתוך 5').replace('{i}',i+1)+' · '+s.a.map(a=>a?'🟩':'🟥').join('')+'</p>'+gmQHTML(x)+
+  '<div class="gmo">'+x.opts.map((v,j)=>'<button type="button" class="cta sec" onclick="gmAns('+j+')"'+(x.t=='pr'||x.t=='ch'?' data-noi18n':'')+'>'+(x.t=='hl'?(j?'⬇️ ':'⬆️ ')+tr(v):esc(v))+'</button>').join('')+'</div>'+
+  (x.t!='hl'&&!s.h?'<button type="button" class="lnk" onclick="gmHint()">💡 '+tr('רמז (פעם ביום, חצי נקודות)')+'</button>':'')+'</div><div id="gmFb" aria-live="assertive"></div>';try{trNode(o)}catch(e){}}
+window.gmHint=()=>{const s=gmState(),x=GM.items[s.a.length];if(!x||s.h)return;s.h=1;s.hq=s.a.length;LS.set('game',s);let w=-1;for(let j=0;j<x.opts.length;j++)if(j!=x.ans){w=j;break}
+ const bt=document.querySelectorAll('.gmo button');if(bt[w]){bt[w].disabled=true;bt[w].style.opacity=.35}const h=document.querySelector('#gmOut .lnk');if(h)h.remove();toast(tr('הורדנו תשובה אחת לא נכונה'))};
+window.gmAns=j=>{const s=gmState(),x=GM.items[s.a.length];if(!x)return;const ok=j===x.ans;const half=s.h&&s.hq==s.a.length;s.a.push(ok);LS.set('game',s);
+ if(ok){const st=gmStreak();LS.set('gameXP',gmXP()+(half?5:10)+(st>=3?2:0))}
  const f=$('gmFb');document.querySelectorAll('.gmo button').forEach(b=>b.disabled=true);
- if(f){f.innerHTML='<p class="why">'+(ok?'✅ '+tr('נכון!'):'❌ '+tr('המחיר הנפוץ: {p}').replace('{p}',nis(x.med)))+' · '+tr('הכי זול: {m} ב־{c} ({n} רשתות)').replace('{m}',nis(x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.minCh)+'</bdi>').replace('{n}',x.nCh)+'</p><button type="button" class="cta" onclick="gmDraw()">'+tr('הבא')+' ›</button>';try{trNode(f)}catch(e){}}
- try{if(S.read||S.simple)speak(ok?tr('נכון!'):tr('המחיר הנפוץ: {p}').replace('{p}',nis(x.med)))}catch(e){}};
-window.gmDraw=gmDraw;
-window.gmShare=()=>{const s=gmState(),ok=s.a.filter(Boolean).length,dt=new Date().toLocaleDateString('he-IL'),t='🎯 '+tr('צ׳יפי – נחש את המחיר')+' '+dt+'\n'+s.a.map(x=>x?'🟩':'🟥').join('')+' '+ok+'/5\n'+API_URL.replace(/\/$/,'')+'/?src=game';
+ let why='';if(x.t=='hl')why=tr('בדרך כלל {p} ({n} רשתות). הכי זול: {m} ב־{c}').replace('{p}',nis(x.x.med)).replace('{n}',x.x.nCh).replace('{m}',nis(x.x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.x.minCh)+'</bdi>');
+ else if(x.t=='ch')why=x.opts.map((c,k)=>'<bdi data-noi18n>'+esc(c)+'</bdi> '+nis(x.pr[k])).join(' · ')+' — '+tr('הפרש של {d} על מוצר אחד').replace('{d}',nis(Math.round((Math.max(...x.pr)-x.x.min)*10)/10));
+ else if(x.t=='pr')why='<bdi data-noi18n>'+esc(x.x.n)+'</bdi> '+nis(x.x.med)+' · <bdi data-noi18n>'+esc(x.y.n)+'</bdi> '+nis(x.y.med);
+ else why=x.T[1]+' '+tr(x.T[2])+' – <button type="button" class="lnk" onclick="closeTool();'+x.T[0].replace(/"/g,'&quot;')+'">'+tr('פתח עכשיו')+'</button>';
+ if(f){f.innerHTML='<p class="why">'+(ok?'✅ '+tr('נכון!')+' +'+(half?5:10):'❌ '+tr('לא הפעם'))+'<br>'+why+'</p><button type="button" class="cta" onclick="gmDraw()">'+tr('הבא')+' ›</button>';try{trNode(f)}catch(e){}}
+ try{if(S.read||S.simple)speak((ok?tr('נכון!'):tr('לא הפעם'))+'. '+(f?f.querySelector('.why').innerText:''))}catch(e){}};
+window.gmWear=v=>{LS.set('chipiFit',v);gmDraw();try{drawHome()}catch(e){}};
+window.gmDraw=gmDraw;window.gmLoad=gmLoad;
+window.gmShare=()=>{const s=gmState(),ok=s.a.filter(Boolean).length,t='🎯 '+tr('האתגר היומי של צ׳יפי')+'\n'+s.a.map(x=>x?'🟩':'🟥').join('')+' '+ok+'/5 · '+tr(GM_LV[gmLv(gmXP())][1])+'\n'+tr('תצליח/י יותר? אותן שאלות לכולם היום:')+'\n'+API_URL.replace(/\/$/,'')+'/?src=game&gs='+ok+'&gd='+gmDay();
  if(navigator.share)navigator.share({text:t}).catch(()=>{});else{try{navigator.clipboard.writeText(t);toast(tr('הועתק – אפשר להדביק בוואטסאפ'))}catch(e){location.href='https://wa.me/?text='+encodeURIComponent(t)}}};
+/* a friend's challenge link opens the challenge straight away */
+if(gmChal)setTimeout(()=>{try{openTool('game')}catch(e){}},1800);
 
 /* ===== When is it usually worth buying? (round 9). General seasonal patterns in Israel, written by Chipi.
    Not Chipi's price history and not a forecast: said on screen. Real price history exists only for supermarket items. ===== */
@@ -2767,7 +2823,7 @@ async function barcodeName(code){
  window.__bcSrc='';for(const [i,t] of tries.entries()){try{const n=await Promise.race([t(),new Promise(r=>setTimeout(()=>r(''),5000))]);if(n&&n.trim()){window.__bcSrc=['Open Food Facts','Open Beauty Facts','UPCitemdb'][i];return n.trim().slice(0,80)}}catch(e){}}
  return ''}
 async function photoFallback(my,opts,th,why){
-   if(opts&&opts.images&&opts.images[0]){try{const g=await guessPhoto(opts.images[0]);if(my!=tok)return;
+   if(opts&&opts.images&&opts.images[0]){try{const g=await Promise.race([guessPhoto(opts.images[0]),new Promise(r=>setTimeout(()=>r(null),20000))]);if(my!=tok)return;
      if(g&&(g.p<.75||why)){pendTh=th;vfReset();setMode('txt');const ex=document.querySelector('.exs');ex.innerHTML=g.all.slice(0,3).map(o=>'<button type="button">'+esc(o.he)+'?</button>').join('');ex.querySelectorAll('button').forEach(x=>x.onclick=()=>ask(x.textContent.replace('?','')));$('mh').className='mh box';$('mh').textContent=(why?why+' ':'')+'🤔 '+tr('ניחוש לא בטוח: בחר אחת מההצעות למעלה, או כתוב את שם המוצר. אם יש על המוצר כיתוב, כמו שם מותג או דגם, כתוב אותו.');try{$('q').focus()}catch(e){}return}
      if(g){const v=localFind(g.he);v.th=th||'';v.name=g.he;v.model='זוהה אוטומטית ('+Math.round(g.p*100)+'% ביטחון). לא מדויק? כתוב שם';v.guess=1;vfDone();setTimeout(()=>{if(my==tok)openRes(v)},650);return}}catch(e){}}
    pendTh=th;vfReset();setMode('txt');$('mh').className='mh box';$('mh').textContent=(why?why+' ':'')+tr('כתוב בכמה מילים מה אתה מחפש, למשל "כיסוי למושב רכב", ונמצא איפה זול יותר.');try{$('q').focus()}catch(e){}}
@@ -2784,7 +2840,7 @@ async function engine(my,prompt,opts,th,text){
   if(!v||!v.name){if(text){const w=localFind(text);vfDone();setTimeout(()=>{if(my==tok)openRes(w)},650);return}if(opts&&opts.images&&opts.images[0]){hideSkel();return photoFallback(my,opts,th,'🤔 '+tr('לא מצאתי בתמונה מוצר אחד ברור לקנייה.'))}fail('לא זיהיתי מוצר. נסה לצלם קרוב יותר, עם התווית או הברקוד.');return}
   {const FX=/ebay|amazon|aliexpress|temu|shein|iherb|walmart|banggood/i;v.il=(v.il||[]).filter(x=>{if(x&&FX.test(x.store||'')){(v.ab=v.ab||[]).push(x);return false}return true});const L=localFind(text||[v.brand,v.model,v.name].filter(Boolean).join(' '));const noIl=!(v.il||[]).filter(x=>x&&+x.price>0).length,noAb=!(v.ab||[]).filter(x=>x&&+x.price>0).length;if(noIl&&noAb){v.nop=1;v.links=L.links;v.tip=v.tip||L.tip}}
   v.th=th;if(opts&&opts.images)v._lk=lastShot;vfDone();setTimeout(()=>{if(my==tok)openRes(v)},650)}
- catch(e){if(my!=tok)return;if(e&&(e.code=='budget'||e.code=='server')&&opts&&opts.images&&opts.images[0]&&!text){hideSkel();return photoFallback(my,opts,th,e.code=='budget'?'📸 הזיהוי החכם של תמונות נח להיום.':'')}if(text&&!(e&&e.code=='rate_limited')){const w=localFind(text);vfDone();setTimeout(()=>{if(my==tok)openRes(w)},650);return}fail(e&&e.code=='not_granted'?'צריך לאשר את הזיהוי של Claude כדי להמשיך.':e&&e.code=='rate_limited'?'יותר מדי חיפושים ברצף. נסה שוב בעוד רגע.':'משהו השתבש. נסה שוב.')}}
+ catch(e){if(my!=tok)return;if(e&&(e.code=='budget'||e.code=='server')&&opts&&opts.images&&opts.images[0]&&!text){hideSkel();return photoFallback(my,opts,th,e.code=='budget'?'📸 הזיהוי החכם של תמונות נח להיום.':e.slow?'⏱️ '+tr('הזיהוי החכם לא ענה בזמן.'):'')}if(text&&!(e&&e.code=='rate_limited')){const w=localFind(text);vfDone();setTimeout(()=>{if(my==tok)openRes(w)},650);return}fail(e&&e.code=='not_granted'?'צריך לאשר את הזיהוי של Claude כדי להמשיך.':e&&e.code=='rate_limited'?'יותר מדי חיפושים ברצף. נסה שוב בעוד רגע.':'משהו השתבש. נסה שוב.')}}
 function fail(t){hideSkel();vfReset();$('mh').className='mh box';$('mh').textContent=t}
 
 /* ---- mic ---- */
@@ -3116,7 +3172,7 @@ function dailyHTML(){const all=dailyList(),top=[];DL=[];
  {const ti=DL.findIndex(x=>x.k=='tip');if(ti>=0){const [t]=DL.splice(ti,1);DL.splice(DL.findIndex(x=>x.k=='ddeal')+1,0,t)}}
  const row=(x,i)=>'<button type="button" class="drow'+(i==0?' dtop':'')+'" onclick="dGo('+i+')"><b>'+x.ic+' <span>'+x.t+'</span>'+(x.who?' <bdi data-noi18n>'+esc(x.who)+'</bdi>':'')+(x.w?' · <span>'+x.w+'</span>':'')+'</b>'+(x.nm?'<bdi class="dnm" dir="auto" data-noi18n>'+esc(x.nm)+'</bdi>':'')+'<small><span>'+x.s+'</span>'+(x.acc?' <span>'+x.acc+'</span>? <span>בדוק מחיר ›</span>':'')+'</small></button>';
  const NV=DL.some(x=>x.k=='ddeal')?3:2,more=DL.slice(NV);
- return '<div class="dbub" role="region" aria-label="היום בשבילך"><div class="dhd">'+chipi('happy',34)+'<b>היום בשבילך</b></div>'+
+ return '<div class="dbub" role="region" aria-label="היום בשבילך"><div class="dhd">'+chipi('happy',34)+(LS.get('chipiFit','')?'<span class="gmfit" aria-hidden="true">'+LS.get('chipiFit','')+'</span>':'')+'<b>היום בשבילך</b></div>'+
   DL.slice(0,NV).map(row).join('')+
   (more.length||LS.get('dOff',[]).length?'<details class="dmore"><summary><span>'+tr('עוד בשבילך')+'</span> ('+more.length+')</summary>'+more.map((x,i)=>'<div class="drw">'+row(x,i+NV)+'<button type="button" class="dno" aria-label="'+tr('לא מעניין')+'" title="'+tr('לא מעניין')+'" onclick="dOff(\''+x.k+'\')">✕</button></div>').join('')+(LS.get('dOff',[]).length?'<button type="button" class="lnk dres" onclick="dOffReset()">'+tr('הצג שוב את כל מה שהסתרתי')+'</button>':'')+'</details>':'')+
   '<button type="button" class="drow dnow" onclick="um(\'today:now\');openTool(\'now\')"><b>✨ <span>מה עוד משתלם היום</span></b><small><span>דלק, ארוחה זולה, מקום חינם ומבצעים לידך ›</span></small></button></div>'+worldsHTML()}
