@@ -3243,12 +3243,19 @@ window.addShare=addShare;
    One ad at most per screen, never inside search results or between price rows, marked "מודעה", not personalised
    (requestNonPersonalizedAds), no pop-ups, video, full screen or countdowns, and the Google script is not even loaded
    while ADS.on is false. Gambling and the other sensitive categories are blocked in the ad account itself. */
-const ADS={on:false,client:'',slot:''};
-function adSlot(where){if(!ADS.on||!/^ca-pub-\d{10,20}$/.test(ADS.client)||!/^\d{6,12}$/.test(ADS.slot))return '';if(document.querySelector('.adw'))return '';
+/* where: only these screens, bottom of the screen. Never: search results, price rows, admin, terms, privacy, the business portal.
+   perDay: at most this many ads a day on one phone (counted on the phone only). age: Google's "tag for age treatment"
+   on every request ('1' = child treatment: no personalised or remarketing ads; the owner may choose otherwise with the
+   ad account's settings, knowing it lowers income). Ads load only when the slot scrolls into view. */
+const ADS={on:false,client:'',slot:'',where:['now','plan','budget','abroad','home'],perDay:6,age:'1'};
+function adSlot(where){if(!ADS.on||!/^ca-pub-\d{10,20}$/.test(ADS.client)||!/^\d{6,12}$/.test(ADS.slot))return '';if(!ADS.where.includes(where))return '';if(document.querySelector('.adw'))return '';
+ if(S&&S.simple)return '';/* the simple big-button mode stays ad-free */
+ const day=new Date().toISOString().slice(0,10),c=LS.get('adc',{});if(c.d!==day){c.d=day;c.n=0}if(c.n>=ADS.perDay)return '';c.n++;LS.set('adc',c);
  if(!window.__adsJs){window.__adsJs=1;window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.requestNonPersonalizedAds=1;const sc=document.createElement('script');sc.async=true;sc.crossOrigin='anonymous';sc.src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client='+ADS.client;document.head.appendChild(sc)}
- setTimeout(()=>{try{(window.adsbygoogle=window.adsbygoogle||[]).push({})}catch(e){}},50);
- return '<aside class="adw" aria-label="'+esc(tr('מודעה'))+'"><span class="adl">'+tr('מודעה')+'</span><ins class="adsbygoogle" style="display:block" data-ad-client="'+ADS.client+'" data-ad-slot="'+ADS.slot+'" data-ad-format="fluid" data-ad-layout="in-article"></ins></aside>'}
-window.adSlot=adSlot;
+ /* fill only when it scrolls into view: no ad request for a slot nobody sees */
+ setTimeout(()=>{const el=document.querySelector('.adw ins');if(!el)return;const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){io.disconnect();try{(window.adsbygoogle=window.adsbygoogle||[]).push({})}catch(e){}}});io.observe(el)},50);
+ return '<aside class="adw" aria-label="'+esc(tr('מודעה'))+'"><span class="adl">'+tr('מודעה')+'</span><ins class="adsbygoogle" style="display:block" data-ad-client="'+ADS.client+'" data-ad-slot="'+ADS.slot+'" data-ad-format="fluid" data-ad-layout="in-article" data-tag-for-age-treatment="'+ADS.age+'"></ins></aside>'}
+window.adSlot=adSlot;window.ADS=ADS;
 /* Shelf camera: several barcodes in one picture. Prices only from the chains' published files (free, on the phone). */
 async function shelfShow(codes){let el=$('slf');if(!el){el=document.createElement('div');el.id='slf';el.className='shs';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.onclick=e=>{if(e.target===el)el.classList.remove('on')};document.body.appendChild(el)}
  el.innerHTML='<div class="shp tall"><b>🛒 '+esc(tr('מוצרים מהמדף'))+'</b><p class="fine">'+esc(tr('מחפש מחירים ברשתות…'))+'</p></div>';el.classList.add('on');
