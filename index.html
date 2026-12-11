@@ -1310,7 +1310,7 @@ async function carMake(){const v=(($('caMf')||{}).value||'').trim(),ix=await car
 const carOpts=a=>a.map(x=>'<option value="'+esc(x)+'">').join('');
 window.carPickInit=async()=>{const ix=await carIdx();const dl=$('caMkL');if(!dl)return;if(ix&&ix.makes&&ix.makes.length){dl.innerHTML=carOpts(ix.makes.map(m=>m[0]));const s=$('caSrc');if(s){s.innerHTML=tr('רשימת היצרנים והדגמים:')+' <a href="'+esc(ix.url)+'" target="_blank" rel="noopener"><bdi data-noi18n>'+esc(ix.src)+'</bdi></a> · '+tr('עודכן')+' <bdi>'+esc(ix.upd||'')+'</bdi>';try{trNode(s)}catch(e){}}}if(($('caMf')||{}).value)carPickMake()};
 window.carPickMake=async()=>{const d=await carMake(),l=$('caMdL');if(l)l.innerHTML=d?carOpts(Object.keys(d)):'';carPickModel()};
-window.carPickModel=async()=>{const d=await carMake(),md=d&&d[(($('caMd')||{}).value||'').trim()],l=$('caYL');if(l)l.innerHTML=md?carOpts(Object.keys(md)):'';carPickYear()};
+window.carPickModel=async()=>{const d=await carMake(),md=d&&d[(($('caMd')||{}).value||'').trim()],l=$('caYL');if(l)l.innerHTML=md?carOpts(Object.keys(md).reverse()):'';carPickYear()};
 window.carPickYear=async()=>{const d=await carMake(),md=d&&d[(($('caMd')||{}).value||'').trim()],vs=md&&md[(($('caY')||{}).value||'').trim()],l=$('caVL');if(l)l.innerHTML=vs?carOpts(vs):''};
 const carFuel=c=>{const v=String(c&&c.ver||'');return /חשמל/.test(v)?'ev':/דיזל/.test(v)?'diesel':/היבריד|הכלאיים/.test(v)?'hybrid':v?'petrol':''};
 window.carDel=id=>{if(!confirmTwice('carDel'+id,tr('לחץ שוב כדי למחוק את הרכב')))return;carsPut(carsAll().filter(c=>c.id!=id));carsDraw()};
