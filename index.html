@@ -2021,6 +2021,36 @@ function tripLinks(t){const D=t.dest,to=addD(t.from,+t.nights||1),q=x=>encodeURI
   L.push(['last','⚡','דילים ברגע האחרון',[[tr('חבילות נופש'),g('חבילת נופש '+(D||'')+' דיל ברגע האחרון')],['Google Flights · '+tr('לאן זול לטוס'),'https://www.google.com/travel/explore?q='+q('flights from Tel Aviv')]]])}
  else L.push(['last','⚡','דילים ברגע האחרון',[[tr('צימרים פנויים הלילה'),g('צימר פנוי הלילה '+(D||''))],[tr('נופש בארץ'),g('דיל נופש '+(D||'בארץ')+' '+nw)]]]);
  return {L,pax}}
+
+/* "Where can we go on this budget, on these dates?" (owner, 11.12 20:23): no licensed free source of live flight or hotel prices exists,
+   so Chipi does not invent prices. It opens the exact searches (dates and travellers already filled in): "everywhere" searches that show a price
+   per country, and per destination the route search and the hotel search. The user records what he found → the comparison sums it against the budget. */
+const TRIP_DEST=[['ATH','Athens','אתונה','🇬🇷','city beach'],['RHO','Rhodes','רודוס','🇬🇷','beach'],['LCA','Larnaca','לרנקה','🇨🇾','beach'],['PFO','Paphos','פאפוס','🇨🇾','beach'],['ROM','Rome','רומא','🇮🇹','city'],['MIL','Milan','מילאנו','🇮🇹','city'],['BCN','Barcelona','ברצלונה','🇪🇸','city beach'],['PRG','Prague','פראג','🇨🇿','city'],['BUD','Budapest','בודפשט','🇭🇺','city'],['VIE','Vienna','וינה','🇦🇹','city'],['BER','Berlin','ברלין','🇩🇪','city'],['PAR','Paris','פריז','🇫🇷','city'],['LON','London','לונדון','🇬🇧','city'],['AMS','Amsterdam','אמסטרדם','🇳🇱','city'],['TBS','Tbilisi','טביליסי','🇬🇪','city nature'],['BUS','Batumi','בטומי','🇬🇪','beach nature'],['SOF','Sofia','סופיה','🇧🇬','city ski nature'],['BEG','Belgrade','בלגרד','🇷🇸','city'],['KRK','Krakow','קרקוב','🇵🇱','city'],['IST','Istanbul','איסטנבול','🇹🇷','city'],['DXB','Dubai','דובאי','🇦🇪','city beach'],['BKK','Bangkok','בנגקוק','🇹🇭','city beach'],['NYC','New York','ניו יורק','🇺🇸','city'],['GVA','Geneva','ז׳נבה','🇨🇭','ski nature'],['SZG','Salzburg','זלצבורג','🇦🇹','ski nature']];
+const TRIP_STYLE=[['beach','🏖️','חוף'],['city','🏙️','עיר'],['nature','🌲','טבע'],['ski','⛷️','סקי']];
+const yymmdd=d=>d?d.slice(2,4)+d.slice(5,7)+d.slice(8,10):'';
+function tripExplore(t){if(t.where!='abroad')return '';const back=addD(t.from,+t.nights||1),pax=(+t.ad||1)+(+t.ch||0),q=encodeURIComponent,n=+t.nights||1;
+ const sty=(t.style||[]),D=TRIP_DEST.filter(d=>!sty.length||sty.some(x=>d[4].includes(x)));
+ const kw=en=>'https://www.kiwi.com/en/search/results/tel-aviv-israel/'+encodeURIComponent(en.toLowerCase().replace(/ /g,'-'))+(t.from?'/'+t.from+'/'+back:'')+'?adults='+(+t.ad||1)+(+t.ch?'&children='+t.ch:'');
+ const gf=en=>'https://www.google.com/travel/flights?q='+q('flights from Tel Aviv to '+en+(t.from?' on '+t.from+' returning '+back:'')+' '+pax+' passengers');
+ const bk=en=>'https://www.booking.com/searchresults.html?ss='+q(en)+(t.from?'&checkin='+t.from+'&checkout='+back:'')+'&group_adults='+(+t.ad||1)+'&group_children='+(+t.ch||0)+'&no_rooms=1';
+ /* Skyscanner deep links wait for the owner's approval of the address (tests/approved_sources.json) */
+ const ev=[['Google Flights · '+tr('מפת מחירים'),'https://www.google.com/travel/explore?q='+q('flights from Tel Aviv'+(t.from?' on '+t.from+' returning '+back:''))],['Kiwi.com · '+tr('לכל מקום'),'https://www.kiwi.com/en/search/results/tel-aviv-israel/anywhere'+(t.from?'/'+t.from+'/'+back:'')+'?adults='+(+t.ad||1)+(+t.ch?'&children='+t.ch:'')]];
+ const A=(nm,u)=>'<a class="sec" target="_blank" rel="noopener" href="'+esc(affWrap(u,nm))+'">'+esc(nm)+' ↗</a>';
+ const per=t.bud?Math.round(t.bud/pax):0,pn=t.bud?Math.round(t.bud/pax/n):0;
+ return '<div class="cbx"><h3>🌍 '+tr('לאן אפשר בתקציב ובתאריכים שלכם?')+'</h3>'+
+  (t.bud?'<p>'+tr('תקציב {b} ל־{p} נוסעים, {n} לילות: בערך {a} לאדם, {c} לאדם ללילה (הכול כלול – טיסה, לינה ואוכל).').replace('{b}',nis(t.bud)).replace('{p}',pax).replace('{n}',n).replace('{a}',nis(per)).replace('{c}',nis(pn))+'</p>':'<p class="why">'+tr('כתבו תקציב למעלה כדי לראות כמה יוצא לאדם וללילה.')+'</p>')+
+  (!t.from?'<p class="why">⚠️ '+tr('בחרו תאריך יציאה – בלי תאריך הקישורים לא יכולים להראות מחיר אמיתי.')+'</p>':'')+
+  '<p><b>1️⃣ '+tr('איפה זול לטוס בתאריכים האלה?')+'</b> '+tr('נפתח עם התאריכים והנוסעים שלכם, ומראה מחיר לכל מדינה:')+'</p><div class="fdf">'+ev.map(x=>A(x[0],x[1])).join('')+'</div>'+
+  '<p><b>2️⃣ '+tr('יעדים לבדיקה')+'</b></p><div class="fdf" role="group" aria-label="'+tr('סגנון')+'">'+TRIP_STYLE.map(([id,i,nm])=>'<button type="button" aria-pressed="'+sty.includes(id)+'" onclick="tripStyle(\''+id+'\')">'+i+' '+tr(nm)+'</button>').join('')+'</div>'+
+  '<ul class="mcl">'+D.map(d=>'<li class="fst"><span class="fic" aria-hidden="true">'+d[3]+'</span><span class="fnm"><b>'+tr(d[2])+'</b><span class="fdf">'+A('✈️ Google Flights',gf(d[1]))+A('🏨 Booking',bk(d[1]))+'<button type="button" class="sec" onclick="tripRec(\''+d[0]+'\')">📝 '+tr('רשום מחיר')+'</button></span></span></li>').join('')+'</ul>'+
+  '<p><b>3️⃣ '+tr('רושמים מה מצאתם')+'</b> '+tr('– צ׳יפי מחשב את הסכום לכולם ומסמן מה נכנס בתקציב.')+'</p>'+
+  '<p class="fine">ℹ️ '+tr('לצ׳יפי אין מחירי טיסות ומלונות חיים: אין לזה מקור חינמי ומורשה. הקישורים פותחים את החיפוש המדויק אצל הספק, עם התאריכים והנוסעים שלכם. המחיר הסופי – אצל הספק. ילדים: בחלק מהאתרים צריך לבחור גיל ילד בעצמכם.')+'</p></div>'}
+window.tripStyle=id=>{const t=tripGet(),a=new Set(t.style||[]);a.has(id)?a.delete(id):a.add(id);t.style=[...a];tripPut(t);tripDraw()};
+/* "record price": put the destination in a free comparison slot, open the comparison and focus the flight field */
+window.tripRec=c=>{const d=TRIP_DEST.find(x=>x[0]==c);if(!d)return;const t=tripGet();t.cmp=(t.cmp||[{},{},{}]).slice(0,3);while(t.cmp.length<3)t.cmp.push({});
+ let i=t.cmp.findIndex(x=>x.nm==tr(d[2]));if(i<0)i=t.cmp.findIndex(x=>!x.nm&&!x.fl&&!x.ns);if(i<0)i=2;t.cmp[i]=Object.assign(t.cmp[i]||{},{nm:tr(d[2])});tripPut(t);
+ const w=$('trCmp');if(w){w.dataset.ok='';tripCmpDraw();const det=w.closest('details');if(det)det.open=true;setTimeout(()=>{const el=w.querySelector('[data-tc="'+i+'"][data-f="fl"]');if(el){el.scrollIntoView({block:'center'});el.focus()}},100)}
+ toast(tr('כתבו את מחיר הטיסה והלינה שמצאתם ל־{d}').replace('{d}',tr(d[2])))};
 function tripDraw(){const o=$('trOut');if(!o)return;const t=tripGet(),{L,pax}=tripLinks(t);
  /* each link says honestly what it carries: a provider search with the destination, dates and travellers filled in, or only a general web search */
  const full=u=>/booking\.com\/searchresults/.test(u)&&/checkin=/.test(u)||/google\.com\/travel\/flights/.test(u)&&/ on \d{4}/.test(decodeURIComponent(u)),gen=u=>/google\.com\/search\?/.test(u);
@@ -2029,7 +2059,7 @@ function tripDraw(){const o=$('trOut');if(!o)return;const t=tripGet(),{L,pax}=tr
   (!t.dest||!t.from?'<p class="fine">⚠️ '+(!t.dest?tr('לא כתבת יעד, ולכן הקישורים מראים חיפוש כללי ולא יעד מסוים.')+' ':'')+(!t.from?tr('לא בחרת תאריך, ולכן אין מחיר ללילה או לטיסה מסוימת.'):'')+'</p>':'')+
   '<p class="fine">✅ '+tr('= הספק מקבל את היעד, התאריכים והנוסעים')+' · 🌐 '+tr('= חיפוש כללי ברשת, צריך לבחור שם')+'</p></div>';
  const a=(n,u)=>u[0]=='#'?'<button type="button" class="sec" onclick="openTool(\''+u.slice(1)+'\')">'+esc(n)+' ›</button>':'<a class="sec" target="_blank" rel="noopener" href="'+esc(affWrap(u,n))+'">'+(full(u)?'✅ ':gen(u)?'🌐 ':'')+esc(n)+' ↗</a>';
- o.innerHTML=head+(!t.dest?'<p class="fine">💡 '+tr('עוד לא בחרתם יעד? "לאן זול לטוס" מראה יעדים לפי מחיר, ואז חוזרים לכאן עם היעד.')+'</p>':'')+
+ o.innerHTML=head+(!t.dest?tripExplore(t):'')+
   L.map(([id,i,n,ls])=>'<div class="trc"><b>'+i+' '+tr(n)+'</b><div class="fdf">'+ls.map(x=>a(x[0],x[1])).join('')+'</div></div>').join('')+
   '<p class="fine">'+tr('צ׳יפי לא מזמינה, לא גובה כסף ולא מטפלת בביטולים או בהחזרים. ההזמנה והתשלום רק אצל הספק. המחיר הסופי, כולל מסים ותשלומי חובה, מופיע אצל הספק לפני התשלום.')+' '+tr('ייתכן שנקבל עמלה מהספק, וזה לא משנה את המחיר שלך.')+'</p>';
  try{trNode(o)}catch(e){}tripBudDraw()}
@@ -2055,9 +2085,9 @@ function tripCmpDraw(){const o=$('trCmp');if(!o)return;const t=tripGet(),C=(t.cm
  if(!o.dataset.ok){o.dataset.ok=1;o.innerHTML='<div class="tcg">'+C.map((c,i)=>'<fieldset class="abopt"><legend>'+tr('יעד')+' '+(i+1)+'</legend>'+TC_F.map(f=>'<label class="tl">'+f[1]+' '+tr(f[2])+'<input '+(f[3]=='n'?'type="number" min="0" inputmode="numeric"':'maxlength="30"')+' data-tc="'+i+'" data-f="'+f[0]+'" value="'+esc(c[f[0]]||'')+'" oninput="tripCmpSet(this)"></label>').join('')+'</fieldset>').join('')+'</div><div id="trCmpR" aria-live="polite"></div>';try{trNode(o)}catch(e){}}
  const r=$('trCmpR');if(!r)return;const n=+t.nights||1,pax=Math.max(1,(+t.ad||1)+(+t.ch||0));
  const L=C.map((c,i)=>({i,nm:c.nm||tr('יעד')+' '+(i+1),fl:+c.fl||0,ns:+c.ns||0,dd:+c.dd||0})).filter(x=>x.fl||x.ns||x.dd).map(x=>Object.assign(x,{tot:Math.round(x.fl+x.ns*n+x.dd*(n+1)*pax)}));
- if(L.length<2){r.innerHTML='<p class="fine">'+tr('ממלאים לפחות שני יעדים.')+'</p>';try{trNode(r)}catch(e){}return}
+ if(L.length<1){r.innerHTML='<p class="fine">'+tr('כותבים מחיר לפחות ליעד אחד.')+'</p>';try{trNode(r)}catch(e){}return}
  const mx=Math.max(...L.map(x=>x.tot)),mn=Math.min(...L.map(x=>x.tot));L.sort((a,b)=>a.tot-b.tot);
- r.innerHTML='<p class="fine">'+tr('{n} לילות · {p} נוסעים').replace('{n}',n).replace('{p}',pax)+'</p>'+L.map(x=>'<div class="tcr'+(x.tot==mn?' win':'')+'"><b><bdi>'+esc(x.nm)+'</bdi>'+(x.tot==mn?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><span class="tcb" style="width:'+Math.max(8,Math.round(x.tot/mx*100))+'%"></span><small>'+nis(x.tot)+' · '+nis(Math.round(x.tot/pax))+' '+tr('לאדם')+'</small></div>').join('')+'<p class="fine">ℹ️ '+tr('השער היציג של בנק ישראל הוא נקודת ייחוס. בית עסק קובע שער משלו ועמלה משלו, ולכן הסכום בפועל שונה. החישוב משתמש רק במה שכתבת.')+'</p>'+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(mx-mn))+'</p>':'')+'<p class="fine">'+tr('הסכומים הם מה שכתבת. המחיר הקובע הוא אצל הספק.')+'</p>';addShare(r,'trip');try{trNode(r)}catch(e){}}
+ r.innerHTML='<p class="fine">'+tr('{n} לילות · {p} נוסעים').replace('{n}',n).replace('{p}',pax)+'</p>'+L.map(x=>'<div class="tcr'+(x.tot==mn?' win':'')+'"><b><bdi>'+esc(x.nm)+'</bdi>'+(x.tot==mn?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><span class="tcb" style="width:'+Math.max(8,Math.round(x.tot/mx*100))+'%"></span><small>'+nis(x.tot)+' · '+nis(Math.round(x.tot/pax))+' '+tr('לאדם')+(t.bud?' · '+(x.tot<=t.bud?'✅ '+tr('נכנס בתקציב, נשארים {l}').replace('{l}',nis(t.bud-x.tot)):'❌ '+tr('חורג מהתקציב ב־{l}').replace('{l}',nis(x.tot-t.bud))):'')+'</small></div>').join('')+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(mx-mn))+'</p>':'')+'<p class="fine">'+tr('הסכומים הם מה שכתבת. המחיר הקובע הוא אצל הספק.')+'</p>';addShare(r,'trip');try{trNode(r)}catch(e){}}
 window.tripCmpSet=el=>{const t=tripGet();t.cmp=(t.cmp||[{},{},{}]).slice(0,3);while(t.cmp.length<3)t.cmp.push({});const v=el.dataset.f=='nm'?el.value.trim().slice(0,30):Math.max(0,+el.value||0);t.cmp[+el.dataset.tc][el.dataset.f]=v;tripPut(t);clearTimeout(tripCmpSet.t);tripCmpSet.t=setTimeout(tripCmpDraw,250)};
 function tripInit(){try{TRIP_GO=0;tripForm();tripCkDraw();tripBudDraw();tripCmpDraw();abTab(LS.get('abTab','plan'))}catch(e){}}
 
@@ -2144,6 +2174,12 @@ window.multiCalc=async()=>{const o=$('mtOut'),b=$('mtGo');if(!o||MTRUN)return;MT
    Private bureaus, Israel Post branches and banks from the open map. Near me / by city / on the way.
    No rates are shown: there is no open rate file. Each place gets "what to ask" and a button that records its offer
    in the comparison (abroad → money), which turns it into the final amount you get after fees. ===== */
+
+/* today's hours in plain words from an OSM opening_hours value ("Su-Th 09:00-19:00; Fr 09:00-13:00" → "09:00–19:00"); null when it cannot be read safely */
+function ohToday(h,now){h=String(h||'').trim();if(!h)return null;if(h=='24/7')return '24/7';now=now||new Date();const D=['Su','Mo','Tu','We','Th','Fr','Sa'],d=now.getDay();
+ const inDay=spec=>spec.split(',').some(p=>{p=p.trim();const m=p.match(/^(Su|Mo|Tu|We|Th|Fr|Sa)(?:-(Su|Mo|Tu|We|Th|Fr|Sa))?$/);if(!m)return false;const a=D.indexOf(m[1]),b=m[2]?D.indexOf(m[2]):a;return a<=b?d>=a&&d<=b:d>=a||d<=b});
+ let res=null;for(const part of h.split(';')){const m=part.trim().match(/^((?:Su|Mo|Tu|We|Th|Fr|Sa)(?:-(?:Su|Mo|Tu|We|Th|Fr|Sa))?(?:,(?:Su|Mo|Tu|We|Th|Fr|Sa)(?:-(?:Su|Mo|Tu|We|Th|Fr|Sa))?)*)\s+(.+)$/);if(!m)continue;if(inDay(m[1]))res=/^off$|^closed$/i.test(m[2].trim())?'off':m[2].replace(/-/g,'–').replace(/,/g,', ')}
+ return res}
 TLS_HTML.exch='<h1>💱 צ׳יינג׳ים לידי</h1><p class="upd">מקומות שמחליפים מטבע: צ׳יינג׳ים, סניפי דואר ובנקים. מהקרוב לרחוק, עם שעות, טלפון וניווט. אחרי שמתקשרים ושומעים הצעה, לוחצים "רשום הצעה" – וצ׳יפי מראה כמה תקבל בפועל אחרי כל העמלות.</p>'+
  '<div class="fdf"><button type="button" class="cta sec" onclick="exGo(0)">📍 לפי המיקום שלי</button><button type="button" class="fsay" onclick="exSay()">🔊 הקרא לי</button></div>'+
  '<div class="dbr"><input id="exCity2" list="exCities2" autocomplete="off" placeholder="או כתוב עיר" aria-label="עיר" onfocus="carCities(\'exCities2\')" onkeydown="if(event.key==\'Enter\')exGo(1)"><button type="button" onclick="exGo(1)">חפש</button></div><datalist id="exCities2"></datalist>'+
@@ -2187,7 +2223,8 @@ function exDraw(){const o=$('exOut2');if(!o)return;
  o.innerHTML=head+(EXR?'<p class="fine">'+tr('לפי סדר הדרך. ליד כל מקום: כמה רחוק מתחילת הדרך וכמה סטייה מהמסלול.')+'</p>':'')+'<ul class="mcl">'+L.slice(0,45).map((x,i)=>{const t=x.t||{},kk=EXK[x.k],nm=t['name:'+LNG()]||t.name||t.brand||t.operator||tr(kk[1]),addr=[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' '),ph=String(t.phone||t['contact:phone']||'').replace(/[^\d+]/g,'');
   return '<li class="fst"><span class="fic" aria-hidden="true">'+kk[0]+'</span><span class="fnm"><b data-noi18n>'+esc(nm)+'</b><small><span class="tg r">'+tr(kk[1])+'</span>'+(x.k=='bank'?' '+tr('לרוב רק ללקוחות הבנק'):'')+'</small>'+
    (addr?'<small>📍 <bdi data-noi18n>'+esc(addr)+'</bdi></small>':'')+'<small>'+(EXR?'🗺️ '+rtLabel(x.at,x.off):'↔️ '+dd(x.d)+' '+(EXBYCITY?tr('ממרכז {c}, בקו אווירי').replace('{c}',esc(EXWHO)):tr('ממך, בקו אווירי')))+'</small>'+
-   (t.opening_hours?'<small>⏰ <bdi dir="ltr" data-noi18n>'+esc(t.opening_hours)+'</bdi> '+(x.st?(x.st.open?'<span class="tg r">'+tr('פתוח עכשיו')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+' '+tr('(לפי המפה)')+'</small>':'<small>⏰ '+tr('שעות לא ידועות – כדאי להתקשר')+'</small>')+
+   (t.opening_hours?(()=>{const td=ohToday(t.opening_hours);return '<small title="'+esc(t.opening_hours)+'">⏰ '+(td=='off'?tr('סגור היום'):td?tr('היום:')+' <bdi dir="ltr" data-noi18n>'+esc(td)+'</bdi>':'<bdi dir="ltr" data-noi18n>'+esc(t.opening_hours)+'</bdi>')+' '+(x.st?(x.st.open?'<span class="tg r">'+tr('פתוח עכשיו')+(x.st.until?' '+tr('עד')+' '+esc(x.st.until):'')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+' '+tr('(לפי המפה)')+'</small>'})():'<small>⏰ '+tr('שעות לא ידועות – כדאי להתקשר')+'</small>')+
+   '<small>💸 '+tr(x.k=='post'?'עמלות: לפי פרסומי הדואר, קנייה במזומן בלי עמלת המרה – לוודא בסניף':x.k=='bank'?'עמלות: לפי תעריפון הבנק, לרוב עמלה ושער פחות טובים ללא חשבון':'עמלות: כל צ׳יינג׳ קובע. לשאול "כמה שקלים בדיוק, כולל הכול?"')+'</small>'+
    (t.wheelchair=='yes'?'<small>♿ '+tr('נגיש (לפי המפה)')+'</small>':'')+
    '<span class="fdf">'+(ph.length>=7?'<a class="sec" href="tel:'+esc(ph)+'">📞 '+tr('חיוג')+'</a>':'')+'<a class="sec" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+x.la.toFixed(5)+','+x.lo.toFixed(5)+'&navigate=yes">🚗 '+tr('ניווט ב־Waze')+'</a><button type="button" class="sec" onclick="exOffer('+i+')">✍️ '+tr('רשום הצעה')+'</button></span></span></li>'}).join('')+'</ul>';
  EXV=L;try{trNode(o)}catch(e){}}
@@ -2310,11 +2347,28 @@ function hmSavedDraw(){const o=$('svOut');if(!o)return;const lg=LS.get('svlog',[
   '<p>💡 '+tr('עוד אפשר לחסוך (30 ימים, לא קרה):')+' <b>'+nis(pos)+'</b></p>'+
   (lg.length?'<h3>'+tr('אחרונים')+'</h3><ul class="mcl">'+lg.slice(-8).reverse().map(e=>'<li>'+(e.nb?'🚫':'✅')+' '+nis(e.s)+' · '+hmD(e.t)+(e.n?' · <bdi data-noi18n>'+esc(e.n)+'</bdi>':'')+'</li>').join('')+'</ul>':'<p class="why">'+tr('עוד אין חיסכון רשום. כשתקנה בזול לפי צ׳יפי ותאשר – זה יופיע כאן.')+'</p>')+
   '<p class="fine">'+tr('רק מה שאישרת נספר כחיסכון. צ׳יפי לא מנחש ולא מעגל למעלה.')+'</p>';try{trNode(o)}catch(e){}}
+
+/* ===== Today's deals (owner, 11.12 20:23): 2–3 real deals a day, from the promotion files the chains publish by law.
+   A different 1% of products every day (one promo shard per day), the biggest real discount against the same chain's regular price.
+   No club-only deals, no ended deals, nothing invented; the user checks in the chain. ===== */
+let DDEALS=LS.get('ddeals',null),DDRUN=0;
+const todayISO=()=>locISO(new Date()).slice(0,10);
+async function dealsToday(){const day=todayISO();if(DDEALS&&DDEALS.day==day)return DDEALS.items;if(DDRUN)return [];DDRUN=1;
+ try{const n=Math.floor(Date.now()/864e5),pr=await spGet('promo/'+String(n%100).padStart(2,'0')+'.json')||{},chains=await spGet('chains.json')||{};
+  const codes=Object.keys(pr);let seed=n;const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+  for(let i=codes.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[codes[i],codes[j]]=[codes[j],codes[i]]}
+  const C=[];for(const code of codes.slice(0,60)){let best=null;for(const [ch,L] of Object.entries(pr[code]||{}))for(const d of L||[]){const [desc,q,P,end,club]=d;if(club||!(q>=1&&q<=10&&P>0)||(end&&end<day))continue;const u=P/q;if(!best||u<best.u)best={ch,q,P,u,end}}
+   if(best)C.push({code,...best})}
+  const out=[];for(const c of C){if(out.length>=6)break;const p=await spCode(c.code);if(!p||!p.n||!p.c||!p.c[c.ch])continue;const r=+(Array.isArray(p.c[c.ch])?p.c[c.ch][0]:p.c[c.ch]);if(!(r>0))continue;const pct=1-c.u/r;if(pct<0.15||pct>0.75)continue;
+   out.push({code:c.code,n:p.n,ch:chains[c.ch]||c.ch,q:c.q,P:c.P,r,pct:Math.round(pct*100),end:c.end||''})}
+  out.sort((a,b)=>b.pct-a.pct);const pick=[],first=new Set();for(const x of out){const w=spNorm(x.n).split(' ')[0];if(first.has(w))continue;first.add(w);pick.push(x);if(pick.length>=3)break}
+  DDEALS={day,items:pick};LS.set('ddeals',DDEALS);return pick}catch(e){return []}finally{DDRUN=0}}
+const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
 /* ===== What's worth it around me now? One place for today: savings, deals, fuel, cheapest dinner, free places ===== */
 TLS_HTML.now='<h1>✨ מה משתלם לי עכשיו?</h1><p class="upd">כל מה שמשתלם היום במקום אחד, מנתונים אמיתיים.</p><div id="nwOut"></div>';
 async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מה משתלם עכשיו…');await fuelLoad();const me=await where().catch(()=>null);
  const lg=LS.get('svlog',[]),now=Date.now(),day0=new Date();day0.setHours(0,0,0,0);const sv=(t)=>r10(lg.filter(e=>e.t>=t).reduce((a,e)=>a+e.s,0));
- const [lent,pasta]=await Promise.all([homeCost('מרק עדשים',1),homeCost('פסטה ברוטב עגבניות',1)]);const pl=me?await funNear(me,me,FREEISH):null;if(!document.body.contains(o))return;
+ const [lent,pasta,dd]=await Promise.all([homeCost('מרק עדשים',1),homeCost('פסטה ברוטב עגבניות',1),dealsToday().catch(()=>[])]);const pl=me?await funNear(me,me,FREEISH):null;if(!document.body.contains(o))return;
  const dl=(DEALS||[]).map(x=>{const ll=x.city?cityLL(x.city):null;return Object.assign({},x,{d:me&&ll?km(me[0],me[1],ll[0],ll[1]):null})}).filter(x=>x.online||x.d==null||x.d<15);
  const cheap=[lent,pasta].filter(r=>r&&r.parts.length).sort((a,b)=>a.total-b.total)[0];
  const card=(ic,h,s,go,lbl)=>'<div class="fst"><span class="fic" aria-hidden="true">'+ic+'</span><span class="fnm"><b>'+h+'</b><small>'+s+'</small></span>'+(go?'<button type="button" class="fgo2" onclick="'+go+'">'+(lbl||tr('פתח'))+'</button>':'')+'</div>';
@@ -2327,6 +2381,7 @@ async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מ
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('החיסכון שלך היום:')+' '+nis(sv(day0.getTime()))+'</b><small>'+tr('ב־7 ימים:')+' '+nis(sv(now-7*864e5))+' · '+tr('סה״כ:')+' '+nis(sv(0))+'</small></span></div>'+
   (mine.length?'<h3>'+tr('שלך')+'</h3>'+mine.join('')+'<h3>'+tr('היום לידך')+'</h3>':'<p class="why">'+tr('💡 שמור סל קבוע, מוצר במעקב או תאריך חשוב, והם יופיעו כאן.')+'</p>')+
   /* an empty "no deals yet" card gave nothing (11.12.2026): it shows only when there are deals */
+  (dd.length?'<h3>🔥 '+tr('מבצעי היום')+'</h3>'+dd.map(x=>card('🏷️','<bdi data-noi18n>'+esc(x.n)+'</bdi>',ddLine(x),'closeTool();ask('+JSON.stringify(x.n).replace(/"/g,'&quot;')+')',tr('חפש'))).join('')+'<p class="fine">'+tr('מקבצי המבצעים שהרשתות מפרסמות לפי חוק. ייתכן שהמבצע רק בחלק מהסניפים – כדאי לבדוק ברשת.')+'</p>':'')+
   (dl.length?card('🔥',dl.length+' '+tr('מבצעים פעילים לידך'),esc(dl[0].title)+' · '+esc(dl[0].store||''),"openTool('deals')"):'')+
   (DFUEL?card('⛽',tr('בנזין 95:')+' '+nis(DFUEL.price)+' '+tr('לליטר'),tr('מחיר מרבי רשמי, משרד האנרגיה')+(DFUEL.from?' · '+tr('מ־')+DFUEL.from.split('-').reverse().slice(0,2).join('.'):''),"openTool('fuel')",tr('תחנות')):'')+
   (cheap?card('🍳',tr('ארוחת הערב הזולה היום:')+' ≈ '+nis(cheap===lent?lent.total:pasta.total)+' '+tr('לאדם'),tr(cheap===lent?'מרק עדשים':'פסטה ברוטב עגבניות')+' · '+tr('לפי מחירי הסופר של היום, הערכה'),"openTool('home')"):'')+
@@ -2969,6 +3024,7 @@ window.dHide=()=>{LS.set('dDis',dKey(new Date()));drawHome()};
 function dailyHTML(){const all=dailyList(),top=[];DL=[];
  try{wl().forEach(w=>{const st=watchState(w);if(st.drop)top.push({k:'wdrop',ic:'📉',t:'ירד במחיר',nm:w.name||w.q,s:tr('ירד ל־{s}').replace('{s}',nis(w.best))+' · '+tr('היה {s}').replace('{s}',nis(w.base))+' ›',a:['js',"go('saved')"]});else if(st.back)top.push({k:'wback',ic:'✅',t:'חזר למלאי',nm:w.name||w.q,s:nis(w.best)+' ›',a:['js',"go('saved')"]})})}catch(e){}
  try{const bd=LS.get('bkDrop',null);if(bd&&Date.now()-bd.t<3*864e5)top.push({k:'bkdrop',ic:'🛒',t:tr('הסל הקבוע שלך הוזל ב־{n}').replace('{n}',nis(bd.from-bd.to)),w:'',s:nis(bd.from)+' → '+nis(bd.to)+' · '+bd.name+' ›',a:['basket','']})}catch(e){}
+ try{const dd=DDEALS&&DDEALS.day==todayISO()&&DDEALS.items;if(dd&&dd.length){const x=dd[(new Date().getHours())%dd.length];top.push({k:'ddeal',ic:'🔥',t:'מבצע היום',nm:x.n,s:ddLine(x)+' ›',a:['ask',x.n]})}else if(!DDRUN)dealsToday().then(L=>{if(L&&L.length)try{drawHome()}catch(e){}})}catch(e){}
  DL=top.concat(all.filter(x=>!['re','acc','fri'].includes(x.k)).slice(0,2));
  const sc=(typeof scans!='undefined'?scans:[]).filter(x=>x&&x.name&&!(x.data&&(x.data.demo||x.data.local))).sort((a,b)=>(b.t||0)-(a.t||0));
  const ra=all.find(x=>['re','acc','fri'].includes(x.k));if(ra)DL.push(ra);
