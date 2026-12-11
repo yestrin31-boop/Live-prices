@@ -404,6 +404,8 @@ async function cleanup(env) {
   try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
+  // Vehicle lookups are kept one day only (the answer is not used after a day either).
+  await env.DB.prepare("DELETE FROM memory WHERE k LIKE 'car:%' AND t < ?").bind(Date.now() - 86400_000).run();
 }
 // The same product written a little differently gets the same key: "Dell WM126 Wireless Mouse" = "wireless mouse dell wm126".
 // The shared-memory key: the same product written differently ("אייפון 16 128 גיגה", "iPhone 16 128GB",
@@ -2127,7 +2129,6 @@ async function chipiFeedback(env, request, origin) {
 // keeps the answer for a day, so the next person in the same area gets it at once.
 const OSM_SERVERS = [
   'https://overpass-api.de/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ];
@@ -2165,7 +2166,7 @@ async function osmProxy(request, origin, ctx) {
 // so we send one clear app name, keep answers for later, and can switch it off (env.ROUTE_OFF = "1")
 // if either service asks us to, without an app update. Both services are free and must stay free in Chipi.
 const ROUTE_PER_DAY = 40;
-const GEO_UA = 'ChipiPriceApp/1.0 (+https://yestrin31-boop.github.io/Live-prices/)';
+const GEO_UA = 'ChipiPriceApp/1.0 (+https://live-prices.chipiapp1.workers.dev/)';
 let PLACES = null, PLACES_T = 0;
 async function placeOf(to) {
   try {

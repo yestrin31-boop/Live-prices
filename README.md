@@ -5,7 +5,7 @@
 
 ## איפה מה
 
-- `index.html` – האפליקציה צ׳יפי (האתר: https://yestrin31-boop.github.io/Live-prices/)
+- `index.html` – האפליקציה צ׳יפי (האתר: https://live-prices.chipiapp1.workers.dev/ — הכתובת הישנה ב־GitHub Pages מעבירה לשם)
 - `worker/worker.js` – השרת ב־Cloudflare. צ׳יפי משתמשת בכתובת `/identify`
 - `old/` – הגרסה הישנה ("מחירון חי"), נשמרה בנפרד ולא בשימוש
 
