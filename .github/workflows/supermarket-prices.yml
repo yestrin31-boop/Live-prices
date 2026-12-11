@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['data/build.py', 'data/promos.py', 'data/geo.py', 'data/stores.py', 'data/sitemaps.py', 'data/store_candidates.txt', '.github/workflows/supermarket-prices.yml']
+    paths: ['data/build.py', 'data/promos.py', 'data/geo.py', 'data/cars.py', 'data/stores.py', 'data/sitemaps.py', 'data/store_candidates.txt', '.github/workflows/supermarket-prices.yml']
 permissions:
   contents: write
 concurrency:
@@ -31,6 +31,9 @@ jobs:
         continue-on-error: true
       - name: Map data for all of Israel from the OpenStreetMap extract (ATMs, fuel, chain branches, towns)
         run: python data/geo.py out
+        continue-on-error: true
+      - name: Car makes, models, years and versions (Ministry of Transport model catalogue, no plates)
+        run: python data/cars.py out
         continue-on-error: true
       - name: Stores with an open product search (checked daily)
         run: python data/stores.py out
