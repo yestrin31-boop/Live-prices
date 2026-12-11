@@ -482,6 +482,7 @@ body.split .vf{flex:none;height:calc(36vh - 56px);min-height:150px}body.split.no
   <div class="set"><div>אזור לחיפוש בארץ</div><select aria-label="אזור"><option>כל הארץ</option><option>ליד הבית</option><option>העיר שלי</option></select></div>
   
   <div class="set"><div>סריקה לדוגמה<small>לראות איך נראית תוצאה, בלי מצלמה</small></div><button class="bell" id="demoBtn">הצג</button></div>
+  <div class="set"><div>מראה<small>בהיר, כהה, או לפי הגדרות הטלפון</small></div><select id="thSel" aria-label="מראה" onchange="setTheme(this.value)" style="width:auto;min-height:40px;border-radius:10px;padding:6px 10px;border:1.5px solid var(--line);background:var(--sheet);color:var(--ink);font:inherit"><option value="">אוטומטי</option><option value="light">בהיר</option><option value="dark">כהה</option></select></div>
   <div class="set"><div>הדרכת פתיחה</div><button class="bell" id="obAgain">צפה שוב</button></div>
   <div class="set"><div>מזהה המכשיר<small>קוד אקראי בלי שם או טלפון. מוצגות רק 6 האותיות הראשונות – אם תפנה אלינו בנושא פרטיות</small></div><b id="devShort" dir="ltr" data-noi18n></b></div>
   <div class="set"><div>הדרכה צעד אחר צעד<small>מראה על המסך איך משתמשים, עם הקראה בקול</small></div><button class="bell" id="tourBtn">התחל</button></div>
@@ -682,7 +683,7 @@ body.split .tagl{display:none}
 @media (prefers-reduced-motion:reduce){#tour .tholx{transition:none}}
 @media (max-width:360px),(max-height:700px){#tour .tc{padding:12px 14px}#tour .tc h2{font-size:17px}#tour .tc h2 i{font-size:22px}#tour .tc p{font-size:15.5px;margin-bottom:8px}#tour .tb button{min-height:44px}#tour .tdots{margin-top:6px}}
 </style>
-<nav aria-label="ניווט"><div><button data-v="scan" aria-current="page"><b>📷</b>סריקה</button><button data-v="tools"><b>🧰</b>כלים</button><button data-v="saved"><b>♥</b>שמורים</button><button data-v="me"><b>👤</b>פרופיל</button></div></nav>
+<nav aria-label="ניווט"><div><button data-v="scan" aria-current="page"><b>🏠</b>בית</button><button data-v="tools"><b>🧰</b>כלים</button><button data-v="saved"><b>♥</b>שמורים</button><button data-v="me"><b>👤</b>פרופיל</button></div></nav>
 </div>
 
 <script>
@@ -1138,7 +1139,7 @@ deal:'<h1>🏷️ מחשבון מבצעים</h1><p class="upd">כמה עולה �
 fuel:'<h1>⛽ תחנות דלק קרובות</h1><p class="upd">תחנות בסביבה שלך, מהקרובה לרחוקה, עם ניווט בלחיצה.</p><div class="frw"><select id="fB" aria-label="חברת דלק"><option value="">כל החברות</option></select><button type="button" id="fSay" class="fsay" onclick="fuelSay()">🔊 הקרא לי</button></div><div class="dbr" style="margin-top:8px"><input id="fTo" type="search" name="chipi_fuel_to" autocomplete="off" enterkeyhint="search" placeholder="לאן נוסעים? כתובת או עיר" aria-label="לאן נוסעים? כתובת או עיר" onkeydown="if(event.key==\'Enter\'){event.preventDefault();fuelRoute()}"><button type="button" onclick="fuelRoute()">🗺️ בדרך</button></div><button type="button" id="fAtm" class="fatm" aria-pressed="false" onclick="fuelAtmOnly()">🏧 רק תחנות עם כספומט</button><div id="fOut" role="status"><p class="why">📍 מחפש תחנות…</p></div><p class="upd" style="margin-top:12px">⛽ מחיר הבנזין בישראל בפיקוח ומתעדכן פעם בחודש. בשירות עצמי הוא זול יותר מבשירות מלא, ומועדוני הלקוחות של חברות הדלק נותנים הנחה. מחיר נפרד לכל תחנה עדיין לא זמין.</p><p class="osm">נתוני מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (Geofabrik, ODbL) · כתובות: <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></p>'};
 const num=id=>{const v=parseFloat(String(($(id)||{}).value||'').replace(',','.'));return isFinite(v)&&v>0?v:0};
 window.fuelCity=()=>{const v=(($('fCity')||{}).value||'').trim();if(!v){toast('כתוב את שם העיר');return}LS.set('city',v);fuelFind()};
-window.openTool=k=>{const w=$('tlsW');w.innerHTML='<button type="button" class="x" aria-label="סגור" onclick="closeTool()">✕</button><button type="button" class="x xr" aria-label="הקראה" title="הקראה" onclick="toolRead()">🔊</button>'+TLS_HTML[k];$('tls').classList.add('on');$('tls').scrollTop=0;try{trNode(w)}catch(e){}
+window.openTool=k=>{const w=$('tlsW');w.innerHTML='<div class="tbar"><button type="button" class="x" aria-label="סגור" onclick="closeTool()">✕</button><button type="button" class="x xr" aria-label="הקראה" title="הקראה" onclick="toolRead()">🔊</button></div>'+TLS_HTML[k];$('tls').classList.add('on');$('tls').scrollTop=0;try{trNode(w)}catch(e){}
  if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}if(k=='home8'){hmInit()}if(k=='game'){gameInit()}if(k=='when'){whenDraw()}if(k=='errands'){const d=LS.get('outPref',null);if(d){document.querySelectorAll('.outk').forEach(x=>x.checked=d.K.includes(x.value));$('outM').value=d.walk?'walk':'car';$('outT').value=d.lag||0}}if(k=='dinner'){const d=LS.get('dinner',null);if(d){$('dnS').value=d.serv;$('dnB').value=d.bud;$('dnH').checked=d.useH!==false}}};
 window.closeTool=()=>{$('tls').classList.remove('on');try{if($('plOut'))planClear()}catch(e){}};
 /* unit price */
@@ -1600,6 +1601,11 @@ const FOOD_CUIS={'סטייק':['steak_house','steak','grill','barbecue','meat'],
 const FOOD_KIND={restaurant:'מסעדה',fast_food:'אוכל מהיר',cafe:'בית קפה',ice_cream:'גלידה',food_court:'מתחם אוכל',bakery:'מאפייה'};
 const FOOD_CUIS_HE={steak_house:'סטייקים',grill:'גריל',barbecue:'על האש',burger:'המבורגר',pizza:'פיצה',sushi:'סושי',japanese:'יפני',asian:'אסייתי',chinese:'סיני',thai:'תאילנדי',indian:'הודי',italian:'איטלקי',mexican:'מקסיקני',shawarma:'שווארמה',kebab:'שיפודים',falafel:'פלאפל',hummus:'חומוס',middle_eastern:'מזרחי',seafood:'דגים',fish:'דגים',chicken:'עוף',salad:'סלטים',coffee_shop:'קפה',ice_cream:'גלידה',bakery:'מאפים',sandwich:'כריכים',bagel:'בייגל',vegan:'טבעוני',vegetarian:'צמחוני',dairy:'חלבי',breakfast:'ארוחת בוקר',noodle:'נודלס',ramen:'ראמן',dessert:'קינוחים'};
 let FOOD=[],FOODF={};
+/* the icon follows the kitchen when the map knows it (round 13: a pizzeria showed a hamburger because every fast-food place got 🍔) */
+const FOOD_IC=[[/pizza/,'🍕'],[/burger/,'🍔'],[/sushi|japanese/,'🍣'],[/shawarma|kebab|doner|gyros/,'🥙'],[/falafel/,'🧆'],[/hummus/,'🫓'],[/chicken|wings/,'🍗'],[/asian|chinese|thai|vietnamese|noodle|ramen/,'🥡'],[/fish|seafood/,'🐟'],[/steak|grill|bbq|meat/,'🥩'],[/ice_cream|frozen_yogurt|dessert/,'🍦'],[/coffee|cafe/,'☕'],[/bakery|pastry|bagel/,'🥐'],[/sandwich|toast/,'🥪'],[/salad|vegan|vegetarian/,'🥗'],[/breakfast/,'🍳'],[/italian|pasta/,'🍝'],[/mexican|burrito|taco/,'🌮']];
+/* no kitchen on the map: the name says it ("דומינוס פיצה", "Rainbow Burger", "סושי בזל") */
+const FOOD_NM={pizza:/פיצ|pizz/i,burger:/בורגר|המבורגר|burger/i,sushi:/סושי|sushi/i,shawarma:/שווארמ|שוארמ|shawarma|סביח|kebab|קבב/i,falafel:/פלאפל|falafel/i,hummus:/חומוס|hummus/i,coffee:/קפה|cafe|coffee/i,ice_cream:/גלידה|gelato|ice cream/i,bakery:/מאפ|bakery|בייגל|ג.חנון/i,asian:/נודלס|wok|ווק|asian|thai|תאי/i};
+function foodIc(x){let c=(x.cu||[]).join(' ');if(!c){for(const k in FOOD_NM)if(FOOD_NM[k].test(x.name)){c=k;break}}for(const [r,i] of FOOD_IC)if(r.test(c))return i;return x.kind=='cafe'?'☕':x.kind=='ice_cream'?'🍦':x.kind=='bakery'?'🥐':x.kind=='fast_food'?'🍴':'🍽️'}
 function foodItem(e,me){const t=e.t||{};const yes=v=>/^(yes|only)$/.test(String(v||''));const nm=t['name:'+(LNG()=='he'?'he':LNG())]||t.name||t['name:he']||t['name:en']||t.brand||'';if(!nm)return null;
  const cu=String(t.cuisine||'').toLowerCase().split(/[;,]\s*/).filter(Boolean);
  return {name:nm,la:e.la,lo:e.lo,d:km(me[0],me[1],e.la,e.lo),kind:t.amenity||t.shop||'',cu,kosher:yes(t['diet:kosher'])||yes(t.kosher)||/kosher|כשר/i.test(nm),vegan:yes(t['diet:vegan']),veg:yes(t['diet:vegetarian']),hours:t.opening_hours||'',take:t.takeaway=='yes'||t.takeaway=='only',deliv:t.delivery=='yes',web:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',addr:[t['addr:street'],t['addr:housenumber'],t['addr:city']].filter(Boolean).join(' ')}}
@@ -1626,7 +1632,7 @@ function foodDraw(){const o=$('fdOut');if(!o)return;const q=(($('fdQ')||{}).valu
   L.map(x=>{const st=ohNow(x.hours),tags=[x.kosher?'✡️ '+tr('כשר לפי המפה'):'',x.vegan?'🌱 '+tr('טבעוני'):x.veg?'🥦 '+tr('צמחוני'):'',x.deliv?'🛵 '+tr('משלוח'):'',x.take?'🥡 '+tr('איסוף'):''].filter(Boolean);
    const cu=x.cu.map(c=>FOOD_CUIS_HE[c]).filter(Boolean).slice(0,2).map(tr).join(', ');
    const menu=x.web&&/^https?:\/\//.test(x.web)?x.web:'https://www.google.com/search?q='+encodeURIComponent(x.name+' '+tr('תפריט'));
-   return '<div class="fst"><span class="fic" aria-hidden="true">'+(x.kind=='cafe'?'☕':x.kind=='fast_food'?'🍔':x.kind=='ice_cream'?'🍦':x.kind=='bakery'?'🥐':'🍽️')+'</span><span class="fnm"><b data-noi18n>'+esc(x.name)+'</b><small>📍 '+dist(x.d)+' · '+esc(tr(FOOD_KIND[x.kind]||''))+(cu?' · '+esc(cu):'')+'</small><small>'+(st?(st.open?'<span class="tg r">'+tr('פתוח עכשיו')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+(tags.length?' '+tags.map(t=>'<span class="tg q">'+esc(t)+'</span>').join(' '):'')+'</small><small><a target="_blank" rel="noopener" href="'+esc(menu)+'">'+tr('תפריט')+' ›</a>'+(x.phone?' · <a href="tel:'+esc(x.phone.replace(/[^0-9+]/g,''))+'">📞 '+tr('התקשר')+'</a>':'')+'</small></span><a class="fgo2" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+x.la.toFixed(5)+','+x.lo.toFixed(5)+'&navigate=yes">🚗 Waze</a></div>'}).join('');
+   return '<div class="fst"><span class="fic" aria-hidden="true">'+foodIc(x)+'</span><span class="fnm"><b data-noi18n>'+esc(x.name)+'</b><small>📍 '+dist(x.d)+' · '+esc(tr(FOOD_KIND[x.kind]||''))+(cu?' · '+esc(cu):'')+'</small><small>'+(st?(st.open?'<span class="tg r">'+tr('פתוח עכשיו')+'</span>':'<span class="tg q">'+tr('סגור עכשיו')+'</span>'):'')+(tags.length?' '+tags.map(t=>'<span class="tg q">'+esc(t)+'</span>').join(' '):'')+'</small><small><a target="_blank" rel="noopener" href="'+esc(menu)+'">'+tr('תפריט')+' ›</a>'+(x.phone?' · <a href="tel:'+esc(x.phone.replace(/[^0-9+]/g,''))+'">📞 '+tr('התקשר')+'</a>':'')+'</small></span><a class="fgo2" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+x.la.toFixed(5)+','+x.lo.toFixed(5)+'&navigate=yes">🚗 Waze</a></div>'}).join('');
  try{trNode(o)}catch(e){}}
 window.foodDraw=foodDraw;
 
@@ -2442,7 +2448,7 @@ window.gpHelp=()=>{const t=tr('אפשר לעזור לי עם צ׳יפי, האפ�
    supermarket is chosen by price + fuel together, and the screen says when the far, cheaper one is (or is not) worth the drive. ===== */
 const OUT_K=[['super','🛒','סופר (לפי רשימת הקניות)'],['pharm','💊','בית מרקחת'],['fuel','⛽','תחנת דלק'],['atm','🏧','כספומט'],['post','📮','סניף דואר'],['bank','🏦','בנק'],['chg','💱','צ׳יינג׳']];
 TLS_HTML.errands='<h1>🚶 לפני שיוצאים מהבית</h1><p class="upd">מסמנים מה צריך לסדר, וצ׳יפי בונה מסלול אחד: מה הכי קרוב, מה יהיה פתוח כשתגיע, כמה ק״מ, כמה זמן וכמה דלק. עם רשימת קניות – גם באיזה סופר הכי משתלם כולל הנסיעה.</p>'+
- '<fieldset class="abopt"><legend>מה צריך לסדר?</legend>'+OUT_K.map(k=>'<label class="tl"><input type="checkbox" class="outk" value="'+k[0]+'"> '+k[1]+' '+k[2]+'</label>').join('')+'</fieldset>'+
+ '<fieldset class="ogrid"><legend>מה צריך לסדר?</legend>'+OUT_K.map(k=>'<label class="tl"><input type="checkbox" class="outk" value="'+k[0]+'"> '+k[1]+' '+k[2]+'</label>').join('')+'</fieldset>'+
  '<div class="row"><div><label for="outM">איך נוסעים?</label><select id="outM"><option value="car">🚗 ברכב</option><option value="walk">🚶 ברגל</option></select></div><div><label for="outT">מתי יוצאים?</label><select id="outT"><option value="0">עכשיו</option><option value="30">בעוד חצי שעה</option><option value="60">בעוד שעה</option><option value="120">בעוד שעתיים</option></select></div></div>'+
  '<div class="fdf"><button type="button" class="cta" onclick="outGo(0)">📍 בנה מסלול מהמיקום שלי</button></div><div class="dbr"><input id="outC" list="outCities" autocomplete="off" placeholder="או כתוב מאיזו עיר יוצאים" aria-label="עיר" onfocus="carCities(\'outCities\')" onkeydown="if(event.key==\'Enter\')outGo(1)"><button type="button" onclick="outGo(1)">בנה</button></div><datalist id="outCities"></datalist><div id="outOut" aria-live="polite"></div>';
 /* is a place open at a given time? true / false / null (hours unknown) */
@@ -3918,6 +3924,9 @@ async function syncWatch(){wl();if(!API_URL||!WATCH.length)return;let j;try{j=aw
   toast(msg);try{if('Notification' in window&&Notification.permission=='granted')new Notification('צ׳יפי',{body:msg,icon:'icon-192.png'})}catch(e){}});
  LS.set('wseen',seen);try{if($('savedList')&&$('savedList').offsetParent)drawSaved()}catch(e){}}
 window.syncWatch=syncWatch;setTimeout(syncWatch,2500);document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible')syncWatch()});
+/* round 13: appearance – automatic (device), light or dark; kept on the phone */
+window.setTheme=v=>{try{if(typeof S!=='undefined'&&S){S.theme=v||'';LS.set('set',S)}else{const S0=LS.get('set',{});S0.theme=v||'';LS.set('set',S0)}}catch(e){}if(v)document.documentElement.dataset.theme=v;else delete document.documentElement.dataset.theme;try{$('thSel').value=v||''}catch(e){}};
+(function(){try{const v=(LS.get('set',{})||{}).theme;if(v)document.documentElement.dataset.theme=v;setTimeout(()=>{const e=document.getElementById('thSel');if(e)e.value=v||''},0)}catch(e){}})();
 function devId(){let v=LS.get('dev','');if(!/^[a-z0-9]{16}$/.test(v)){v=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');LS.set('dev',v)}return v}
 function moreLine(d){return d&&d._bo?'<br><small>'+tr(d._ss?'כרגע אין אפשרות לבדיקה חיה, ולכן מוצגים מחירים ממקורות חינמיים. הבדיקה לא נספרה ונשמרה לך.':'הבדיקות החדשות של החודש נגמרו, ולכן מוצגים רק מחירים ממקורות חינמיים. מחירים מדף המוצר עצמו, עם השעה.')+'</small>':d&&d._re?'<br><small>'+tr('נבדק עכשיו מחדש בחנויות שבהן מצאנו את המוצר קודם, בלי לספור בדיקה.')+' <button type="button" class="lnk" style="all:unset;cursor:pointer;text-decoration:underline;font-weight:800" onclick="moreStores2()">'+tr('לחפש גם בחנויות נוספות')+'</button></small>':''}
 window.moreStores2=()=>{if(!R)return;R._full=true;R._lv=null;LVF.delete(R);liveCheck(R);render()};
@@ -4150,6 +4159,28 @@ html .wa{background:#0f7a3d!important;color:#fff!important}
 
 /* destination compare */
 .tcg{display:grid;gap:8px}.tcr{position:relative;padding:8px 10px;border:1px solid var(--line);border-radius:12px;margin:6px 0;overflow:hidden}.tcr.win{border-color:var(--brand)}.tcr b,.tcr small{position:relative;display:block}.tcb{position:absolute;inset-block:0;inset-inline-start:0;background:var(--chip);opacity:.8}
+
+/* ===== round 13: one design system for every tool (owner's audit, section 2) =====
+   – close/read live in a top bar with its own background: scrolled content goes under it, never under floating buttons
+   – checkboxes and radios are tidy rows (box + text side by side), not big grey squares on their own line
+   – selection lists look like the text fields, with one arrow on the reading side
+   – the floating Chipi button hides while a tool or a result is open, so it never covers content */
+#tls .tbar{position:sticky;top:0;z-index:5;display:flex;gap:8px;justify-content:flex-end;padding:8px 0;margin:-6px 0 2px;background:var(--bg)}
+#tls .tbar .x{position:static;float:none;margin:0;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+#tls .abtab,#tls .ptabs{top:64px}#tls .abtab{background:var(--bg)}
+#tls input[type=checkbox],#tls input[type=radio],.tl input[type=checkbox],.tl input[type=radio]{-webkit-appearance:auto;appearance:auto;display:inline-block;width:22px!important;height:22px!important;min-height:0!important;margin:0!important;padding:0!important;flex:none;accent-color:var(--brand);border:0;background:none;vertical-align:middle}
+#tls label:has(> input[type=checkbox]),#tls label:has(> input[type=radio]){display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;line-height:1.3;padding:10px 12px;margin:6px 0;border:1.5px solid var(--line);border-radius:12px;background:var(--sheet);cursor:pointer;min-height:48px;box-sizing:border-box}
+#tls label:has(> input:checked){border-color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--sheet))}
+#tls .ogrid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px;border:0;padding:0;margin:8px 0}
+#tls .ogrid legend{font-weight:700;font-size:14px;margin-bottom:2px;padding:0}
+#tls select{-webkit-appearance:none;appearance:none;width:100%;min-height:46px;font:inherit;font-size:16px;padding:10px 12px;padding-inline-end:36px;border-radius:12px;border:1.5px solid var(--line);background:var(--sheet) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2378908f' stroke-width='2'/%3E%3C/svg%3E") no-repeat left 12px center;color:var(--ink);box-sizing:border-box}
+[dir=ltr] #tls select{background-position:right 12px center}
+#tls .row>div>label{display:block;font-weight:700;font-size:14px;margin:8px 0 4px}
+body:has(#tls.on) .cbub,body:has(#rs.on) .cbub{display:none}
+
+/* round 13: two-option toggles wrap instead of running off a 320 px screen; every page ends above the bottom bar and Chipi's button */
+#tls [role=group]{flex-wrap:wrap}#tls [role=group]>button{flex:1 1 130px;white-space:normal;min-width:0}
+.view.on{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 </style>
 </body>
 </html>
