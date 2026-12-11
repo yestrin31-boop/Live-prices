@@ -3111,12 +3111,14 @@ function dailyHTML(){const all=dailyList(),top=[];DL=[];
   if(y>0)DL.push({k:'svp',ic:'📊',t:'חסכת בפועל',w:'',s:tr('היום')+' '+nis(sv(d0.getTime()))+' · '+tr('שבוע')+' '+nis(sv(now-7*864e5))+' · '+tr('חודש')+' '+nis(sv(now-30*864e5))+' · '+tr('שנה')+' '+nis(y)+' ›',a:['js',"go('me')"]})}catch(e){}
  {let ti=LS.get('tipI',-1),n;do{n=Math.floor(Math.random()*TIPS.length)}while(TIPS.length>1&&n===ti);if(!window.__tipN){window.__tipN=1;LS.set('tipI',n);window.__tip=n}DL.push({k:'tip',ic:'💡',t:'טיפ חיסכון',w:'',s:TIPS[window.__tip!=null?window.__tip:n]+' ›',a:['tip']})}
  {const wk=Math.floor((Date.now()/864e5+3)/7),done=LS.get('chDone',-1)===wk;DL.push({k:'ch',ic:done?'✅':'🎯',t:'אתגר השבוע',w:'',s:CHAL[wk%CHAL.length]+(done?' · בוצע! ✓':' ›'),a:['ch']})}
- {const off=LS.get('dOff',[]);DL=DL.filter(x=>!off.includes(x.k))}
+ {const off=LS.get('dOff',[]);DL=DL.filter(x=>x.k=='tip'||!off.includes(x.k))}
+ /* the savings tip is fixed: always right under today's deal (or first when there is no deal), never hidden in "more" (owner, 11.12.2026) */
+ {const ti=DL.findIndex(x=>x.k=='tip');if(ti>=0){const [t]=DL.splice(ti,1);DL.splice(DL.findIndex(x=>x.k=='ddeal')+1,0,t)}}
  const row=(x,i)=>'<button type="button" class="drow'+(i==0?' dtop':'')+'" onclick="dGo('+i+')"><b>'+x.ic+' <span>'+x.t+'</span>'+(x.who?' <bdi data-noi18n>'+esc(x.who)+'</bdi>':'')+(x.w?' · <span>'+x.w+'</span>':'')+'</b>'+(x.nm?'<bdi class="dnm" dir="auto" data-noi18n>'+esc(x.nm)+'</bdi>':'')+'<small><span>'+x.s+'</span>'+(x.acc?' <span>'+x.acc+'</span>? <span>בדוק מחיר ›</span>':'')+'</small></button>';
- const more=DL.slice(2);
+ const NV=DL.some(x=>x.k=='ddeal')?3:2,more=DL.slice(NV);
  return '<div class="dbub" role="region" aria-label="היום בשבילך"><div class="dhd">'+chipi('happy',34)+'<b>היום בשבילך</b></div>'+
-  DL.slice(0,2).map(row).join('')+
-  (more.length||LS.get('dOff',[]).length?'<details class="dmore"><summary><span>'+tr('עוד בשבילך')+'</span> ('+more.length+')</summary>'+more.map((x,i)=>'<div class="drw">'+row(x,i+2)+'<button type="button" class="dno" aria-label="'+tr('לא מעניין')+'" title="'+tr('לא מעניין')+'" onclick="dOff(\''+x.k+'\')">✕</button></div>').join('')+(LS.get('dOff',[]).length?'<button type="button" class="lnk dres" onclick="dOffReset()">'+tr('הצג שוב את כל מה שהסתרתי')+'</button>':'')+'</details>':'')+
+  DL.slice(0,NV).map(row).join('')+
+  (more.length||LS.get('dOff',[]).length?'<details class="dmore"><summary><span>'+tr('עוד בשבילך')+'</span> ('+more.length+')</summary>'+more.map((x,i)=>'<div class="drw">'+row(x,i+NV)+'<button type="button" class="dno" aria-label="'+tr('לא מעניין')+'" title="'+tr('לא מעניין')+'" onclick="dOff(\''+x.k+'\')">✕</button></div>').join('')+(LS.get('dOff',[]).length?'<button type="button" class="lnk dres" onclick="dOffReset()">'+tr('הצג שוב את כל מה שהסתרתי')+'</button>':'')+'</details>':'')+
   '<button type="button" class="drow dnow" onclick="um(\'today:now\');openTool(\'now\')"><b>✨ <span>מה עוד משתלם היום</span></b><small><span>דלק, ארוחה זולה, מקום חינם ומבצעים לידך ›</span></small></button></div>'+worldsHTML()}
 /* Four worlds: every tool lives in one of them, so the home screen stays small and any tool is two taps away. */
 const WORLDS=[['super','🛒','הסל והסופר','סל קניות, אירועים ומה להכין'],['buy','🤔','לפני שקונים','משתלם? מרכיבים ותקציב'],['money','💰','כסף וחיסכון','הוצאות החודש ותאריכים חשובים'],['road','🚘','רכב ותחבורה','הרכב שלי, דלק, חניה והשכרה'],['near','📍','מקומות קרובים אליי','אוכל, בית מרקחת, כספומט ומה עושים היום'],['trip','✈️','חופשה וחו״ל','מטבע, צ׳יינג׳ ותקציב חופשה']];
