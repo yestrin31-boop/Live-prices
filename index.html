@@ -24,7 +24,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!-- Rubik is served from this site (SIL OFL 1.1, fonts/OFL.txt): visitors' addresses are not sent to Google Fonts. -->
 <link rel="preload" href="fonts/rubik-hebrew-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<style>@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}.gmfit{font-size:22px;margin-inline-start:-14px;margin-top:-22px;align-self:flex-start}.gmb{display:flex;flex-wrap:wrap;gap:8px}.gmb span{padding:6px 10px;border-radius:12px;background:var(--card2,rgba(127,127,127,.12))}.gmb span.off{opacity:.38;filter:grayscale(1)}.gmb small{display:block;font-size:12px}</style>
+<style>@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:'Rubik';font-style:normal;font-display:swap;font-weight:300 900;src:url(fonts/rubik-cyrillic-wght-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}.gmfit{font-size:22px;margin-inline-start:-14px;margin-top:-22px;align-self:flex-start}.gmb{display:flex;flex-wrap:wrap;gap:8px}.gmb span{padding:6px 10px;border-radius:12px;background:var(--card2,rgba(127,127,127,.12))}.gmb span.off{opacity:.38;filter:grayscale(1)}.gmb small{display:block;font-size:12px}.gpw summary{min-height:48px;display:flex;align-items:center;font-size:17px;cursor:pointer}html.simple .gp{padding-bottom:88px}</style>
 <style>
 /* VOICE: quick, friendly shop-floor helper. IDEA: a yellow shelf price tag on a mint receipt. PICTURE: the full camera viewfinder.
    COLOUR: mint paper, deep green ink, one yellow tag. TYPE: Heebo. LAYOUT: one phone column, bottom nav, results as a sheet. */
@@ -2359,7 +2359,7 @@ function hmSavedDraw(){const o=$('svOut');if(!o)return;const lg=LS.get('svlog',[
 /* ===== Today's deals (owner, 11.12 20:23): 2–3 real deals a day, from the promotion files the chains publish by law.
    A different 1% of products every day (one promo shard per day), the biggest real discount against the same chain's regular price.
    No club-only deals, no ended deals, nothing invented; the user checks in the chain. ===== */
-let DDEALS=LS.get('ddeals',null),DDRUN=0;
+let DDEALS=(d=>d&&d.v==2?d:null)(LS.get('ddeals',null)),DDRUN=0;/* v2: with the check against other chains */
 const todayISO=()=>locISO(new Date()).slice(0,10);
 async function dealsToday(){const day=todayISO();if(DDEALS&&DDEALS.day==day)return DDEALS.items;if(DDRUN)return [];DDRUN=1;
  try{const n=Math.floor(Date.now()/864e5),pr=await spGet('promo/'+String(n%100).padStart(2,'0')+'.json')||{},chains=await spGet('chains.json')||{};
@@ -2368,10 +2368,14 @@ async function dealsToday(){const day=todayISO();if(DDEALS&&DDEALS.day==day)retu
   const C=[];for(const code of codes.slice(0,60)){let best=null;for(const [ch,L] of Object.entries(pr[code]||{}))for(const d of L||[]){const [desc,q,P,end,club]=d;if(club||!(q>=1&&q<=10&&P>0)||(end&&end<day))continue;const u=P/q;if(!best||u<best.u)best={ch,q,P,u,end}}
    if(best)C.push({code,...best})}
   const out=[];for(const c of C){if(out.length>=6)break;const p=await spCode(c.code);if(!p||!p.n||!p.c||!p.c[c.ch])continue;const r=+(Array.isArray(p.c[c.ch])?p.c[c.ch][0]:p.c[c.ch]);if(!(r>0))continue;const pct=1-c.u/r;if(pct<0.15||pct>0.75)continue;
-   out.push({code:c.code,n:p.n,ch:chains[c.ch]||c.ch,q:c.q,P:c.P,r,pct:Math.round(pct*100),end:c.end||''})}
+   /* a real deal (round 10): the deal's unit price must beat the regular price at every other chain that sells it, not only the chain's own
+      "before" price (a chain can raise the regular price before a sale). Prices far below the others (a different product under one code) are ignored. */
+   const oth=Object.entries(p.c).filter(([k])=>k!=c.ch).map(([,v])=>+(Array.isArray(v)?v[0]:v)).filter(v=>v>0).sort((a,b)=>a-b),md=oth.length?oth[Math.floor(oth.length/2)]:0,o=oth.find(v=>v>=md*0.4)||0;
+   if(o&&c.u>=o)continue;
+   out.push({code:c.code,n:p.n,ch:chains[c.ch]||c.ch,q:c.q,P:c.P,r,pct:Math.round(pct*100),end:c.end||'',o,no:oth.length})}
   out.sort((a,b)=>b.pct-a.pct);const pick=[],first=new Set();for(const x of out){const w=spNorm(x.n).split(' ')[0];if(first.has(w))continue;first.add(w);pick.push(x);if(pick.length>=3)break}
-  DDEALS={day,items:pick};LS.set('ddeals',DDEALS);return pick}catch(e){return []}finally{DDRUN=0}}
-const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
+  DDEALS={day,v:2,items:pick};LS.set('ddeals',DDEALS);return pick}catch(e){return []}finally{DDRUN=0}}
+const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.o?' · ✅ '+tr('זול גם מהמחיר הרגיל ב־{n} רשתות אחרות (הכי זול שם: {o})').replace('{n}',x.no).replace('{o}',nis(x.o)):x.no===0?' · '+tr('נמכר רק ברשת הזאת'):'')(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
 
 /* ===== Grandparents mode (round 9): in the simple mode the home starts with four big actions, a scam-warning card and official
    benefit links. No ads in this mode (adSlot already refuses). Nothing new is collected. ===== */
@@ -2381,6 +2385,8 @@ function gpHTML(){const B=(ic,t,s,js)=>'<button type="button" class="gpb" onclic
   B('📷','צלם מוצר','ונראה איפה זול',"go('scan');setMode('cam')")+
   B('🔥','מבצעי היום','מבצעים אמיתיים מהרשתות',"openTool('now')")+
   B('🛒','רשימת קניות','איפה הכי זול לקנות','openBasket()')+'</div>'+
+  /* round 10: help for people who are not at home with technology – one tap to hear what each button does, one tap to ask family */
+  '<div class="gpg gph">'+B('🔊','צ׳יפי מסביר','מה עושה כל כפתור, בקול',"gpExplain()")+B('👨‍👩‍👧','בקשת עזרה','שולחים הודעה לבן משפחה',"gpHelp()")+'</div>'+
   '<details class="cbx gpw"><summary>⚠️ '+tr('5 סימנים להונאה – לפני שמשלמים')+'</summary><ol>'+
   ['מחיר נמוך בהרבה מכל המקומות האחרים.','לוחצים עליך: "רק היום", "נשארו 2".','מבקשים תשלום בהעברה, בביט לאדם פרטי או בכרטיסי מתנה.','קישור בהודעה (SMS או וואטסאפ) על חבילה, קנס או זכייה.','מבקשים קוד שהגיע אליך בהודעה. אף חברה אמיתית לא מבקשת אותו.'].map(x=>'<li>'+tr(x)+'</li>').join('')+
   '</ol><p class="fine">'+tr('בספק – לא משלמים, ושואלים בן משפחה. צ׳יפי לא מבקש ממך אף פעם קוד או פרטי אשראי.')+'</p></details>'+
@@ -2424,6 +2430,9 @@ window.dinnerGo=async()=>{const o=$('dnOut');if(!o)return;const serv=Math.max(1,
    (r.have.length?'<p class="fine">✅ '+tr('יש בבית:')+' <bdi data-noi18n>'+r.have.map(esc).join(', ')+'</bdi></p>':'')+
    (r.need.length?'<p class="fine">🛒 '+tr('חסר:')+' '+r.cost.parts.map(pt=>'<bdi data-noi18n>'+esc(pt[0])+'</bdi> ('+pt[3]+')').join(', ')+'</p><p><b>'+tr('להשלים ב־≈ {p} בקופה').replace('{p}',nis(r.cost.buy))+'</b>'+(ch?' · '+tr('הכי זול יחד: {c} {p}').replace('{c}','<bdi data-noi18n>'+esc(CN[ch[0]]||ch[0])+'</bdi>').replace('{p}',nis(Math.round(ch[1]*10)/10)):'')+'</p><button type="button" class="sec" onclick="toBasket('+JSON.stringify(r.need.map(x=>x[0])).replace(/"/g,'&quot;')+')">🧺 '+tr('הוסף את החסר לרשימה')+'</button>':'<p class="why">🎉 '+tr('יש הכול בבית – בלי לקנות כלום')+'</p>')+'</div>'}).join('')+
   '<p class="fine">'+tr('הערכה: כמויות מתכון משוערות, מחירי הסופר של היום; "בקופה" = אריזות שלמות במחיר האמצעי. שמן, מלח ותבלינים לא נספרו. "יש בבית" לפי מה שכתבת ב"הבית שלי" – כדאי לבדוק שבאמת נשאר מספיק.')+'</p>';try{trNode(o)}catch(e){}};
+
+window.gpExplain=()=>{const t=[tr('שלום! אני צ׳יפי, ואני עוזר לחסוך.'),tr('הכפתור עם המיקרופון: לוחצים, ואומרים בקול מה מחפשים. למשל: חלב, או מקרר.'),tr('הכפתור עם המצלמה: מצלמים מוצר, ואני אומר איפה הוא זול.'),tr('מבצעי היום: מבצעים אמיתיים מהרשתות.'),tr('רשימת קניות: כותבים או אומרים מה צריך, ואני אומר באיזה סופר זה הכי זול.'),tr('אני אף פעם לא מבקש קוד או פרטי אשראי.')].join(' ');try{speak(t)}catch(e){toast(t)}};
+window.gpHelp=()=>{const t=tr('אפשר לעזור לי עם צ׳יפי, האפליקציה להשוואת מחירים? הנה הקישור:')+' '+API_URL.replace(/\/$/,'')+'/?src=help';if(navigator.share)navigator.share({text:t}).catch(()=>{});else location.href='https://wa.me/?text='+encodeURIComponent(t)};
 
 /* ===== Chipi's daily challenge (round 10, owner 21:15: "nobody knows exact prices – make it more interesting, tied to the app, with a non-money prize").
    5 mixed questions a day, the same for everyone (seeded by the Israel date), all from today's real price files or the app itself:
@@ -4013,7 +4022,9 @@ body.split .cbub,body.camon .cbub{display:none}
 .unv a{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--chip);color:var(--ink);text-decoration:none;margin-top:6px;font-size:14px}
 .unv small{color:var(--mute)}
 /* simple mode: a different screen, not just bigger text */
-html.simple #about,html.simple #homeX,html.simple .slog,html.simple #tagl{display:none!important}
+html.simple #about,html.simple .slog,html.simple #tagl{display:none!important}
+/* round 10: the home area stays in simple mode but shows only the grandparents panel (it was hidden whole, panel included) */
+html.simple #homeX>:not(.gp){display:none!important}
 #smpH{display:none}html.simple #smpH{display:block;margin:14px 0}
 #smpH .sb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:14px;width:100%;min-height:84px;margin-top:12px;padding:14px 18px;border-radius:22px;background:var(--sheet);box-shadow:var(--sh);font-size:21px;font-weight:800}
 #smpH .sb i{font-style:normal;font-size:36px}#smpH .sb:focus-visible{box-shadow:0 0 0 3px var(--brand)}
