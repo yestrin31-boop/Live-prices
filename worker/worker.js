@@ -3730,7 +3730,12 @@ async function ipCode(env, ip) {
     IPK = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-ip|' + m + '|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     IPK_M = m;
   }
-  return 'h' + [...new Uint8Array(await crypto.subtle.sign('HMAC', IPK, new TextEncoder().encode(ip)))].slice(0, 10).map(x => x.toString(16).padStart(2, '0')).join('');
+  const hx = async (s, n) => [...new Uint8Array(await crypto.subtle.sign('HMAC', IPK, new TextEncoder().encode(s)))].slice(0, n).map(x => x.toString(16).padStart(2, '0')).join('');
+  // Shaped like an IPv4 address so the existing per-network limits keep working: the first three parts are a code of
+  // the network (the first three parts of an IPv4 address, or of an IPv6 address), the last part a code of the address.
+  const net = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.');
+  const n = await hx('net|' + net, 6);
+  return 'n' + n.slice(0, 4) + '.' + n.slice(4, 8) + '.' + n.slice(8, 12) + '.h' + await hx('ip|' + ip, 5);
 }
 export default {
   async fetch(request, env, ctx) {
