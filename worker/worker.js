@@ -3445,7 +3445,8 @@ async function admitadStatus(env, url) {
   out.applied = await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null);
   // ?step=1 runs one sync step now, at most 40 times an hour (each step is one small API page)
   if (url.searchParams.get('redo') && out.keys) { const s0 = (await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null)) || {}; if (s0.phase === 'idle') await memPut(env, 'adm:state', Object.assign(s0, { phase: 'all', off: 0 })); }
-  if (url.searchParams.get('step') && out.keys) {
+  if (url.searchParams.get('step') && out.keys && await isOff(env, 'src_admitad')) out.step = 'off: Admitad sync is switched off';
+  else if (url.searchParams.get('step') && out.keys) {
     await ensureUsage(env.DB); const hk = new Date().toISOString().slice(0, 13);
     await env.DB.prepare('INSERT OR IGNORE INTO usage (day, who, n) VALUES (?, ?, 0)').bind(hk, 'admstep').run();
     out.step = (await env.DB.prepare('UPDATE usage SET n = n + 1 WHERE day = ? AND who = ? AND n + 1 <= 40 RETURNING n').bind(hk, 'admstep').first()) ? await admitadStep(env).catch(e => 'error ' + String(e && e.message || e).slice(0, 80)) : 'hourly limit';
@@ -3834,7 +3835,7 @@ export default {
       h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
       h.set('X-Frame-Options', 'DENY');
       h.set('Content-Security-Policy', "frame-ancestors 'none'");
-      h.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=(self)');
+      h.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self), payment=()');
       if (/admin/.test(new URL(request.url).pathname)) { h.set('Cache-Control', 'no-store'); h.set('X-Robots-Tag', 'noindex, nofollow'); }
       return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
     }
