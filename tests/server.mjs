@@ -460,14 +460,15 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   await DB.prepare("INSERT INTO adm_feeds (prog, name, xml, probe, t) VALUES (9, 'bad', 'https://x', '{\"ok\":false}', 1)").run();
   const r = await call('/admin', { action: 'feed_set', prog: 9, name: 'bad', use_ok: true }, '42.0.0.2', H);
   ok('Feed watcher: a feed that failed the check cannot be switched on', /לא עבר/.test(r[1].note || '') && (await DB.prepare('SELECT use_ok FROM adm_feeds').first()).use_ok === 0, r[1].note); }
-// 36. My car: plate lookup in the Ministry of Transport's open registry, cached for a day, plate never stored, limited per phone
+// 36. My car: plate lookup in the Ministry of Transport's open registry, nothing kept on the server, no colour or ownership, limited per phone
 { reset(); globalThis.CAR_GETS = 0; const DB = mk(); const env = { DB }; const call = mkCall(env);
   const a = await call('/car', { plate: '12-345-67', device: 'dev00car01' }, '43.0.0.1'), b = await call('/car', { plate: '1234567', device: 'dev00car01' }, '43.0.0.1');
   const none = await call('/car', { plate: '7654321', device: 'dev00car01' }, '43.0.0.1'), bad = await call('/car', { plate: 'abc', device: 'dev00car01' }, '43.0.0.1');
   let last; for (let i = 0; i < 21; i++) last = await call('/car', { plate: String(1000000 + i), device: 'dev00car02' }, '43.0.0.2');
 const stored = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM memory').all()}catch{return []}})());
-  ok('My car: official registry answer, cached (one source call for the same plate), unknown plate, bad input refused, 20 a day per phone, plate not stored',
-    a[0] === 200 && a[1].found && a[1].model === 'COROLLA' && a[1].tyre_front === '205/55R16' && a[1].licence_until === '2027-03-01' && b[1].found && none[1].found === false && bad[0] === 400 && last[0] === 429 && !/1234567/.test(stored) && globalThis.CAR_GETS === 22,
+const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM usage').all()}catch{return []}})());
+  ok('My car (and IP privacy: no raw IP in counters): official registry answer, nothing cached or stored on the server, no colour or ownership returned, unknown plate, bad input refused, 20 a day per phone',
+    a[0] === 200 && a[1].found && a[1].model === 'COROLLA' && a[1].tyre_front === '205/55R16' && a[1].licence_until === '2027-03-01' && b[1].found && none[1].found === false && bad[0] === 400 && last[0] === 429 && !/1234567/.test(stored) && !/car:/.test(stored) && !('color' in a[1]) && !('ownership' in a[1]) && !/43\.0\.0\./.test(usageRows) && globalThis.CAR_GETS === 23,
     `a ${JSON.stringify(a[1])} last ${last[0]} gets ${globalThis.CAR_GETS}`); }
 // 37. Owner's rule: sources without documented permission start off; the owner switches one on; a terms change switches it off again
 { reset(); globalThis.CHIPI_SOURCES_ON = false; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, SERPER_KEY: 's', ANTHROPIC_API_KEY: 'x', TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };

@@ -777,13 +777,7 @@ async function carLookup(env, request, origin) {
   const d = today(); await ensureUsage(env.DB);
   if (await usageN(env, d, 'car:' + device) >= 20) return json({ error: 'too many' }, 429, origin);
   if (await usageN(env, d, 'car:all') >= 3000) return json({ error: 'busy' }, 429, origin);
-  // A plain hash of a 7-8 digit plate can be reversed by trying every number, so the one-day cache key is an HMAC
-  // with a server secret: without the secret, the stored key does not reveal which plate was checked.
-  const secret = env.PLATE_KEY || env.ADMIN_KEY || env.ANTHROPIC_API_KEY || 'chipi-car';
-  const hk = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-car|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const key = 'car:' + [...new Uint8Array(await crypto.subtle.sign('HMAC', hk, new TextEncoder().encode(plate)))].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
-  const hit = await memGet(env, key, 864e5).catch(() => null);
-  if (hit) return json(hit, 200, origin);
+  // Nothing about the lookup is kept on the server: no plate, no code derived from it, no answer cache.
   await bump(env, d, 'car:' + device, 1); await bump(env, d, 'car:all', 1);
   let rec = null;
   try {
@@ -793,10 +787,9 @@ async function carLookup(env, request, origin) {
     rec = ((j.result && j.result.records) || [])[0] || null;
   } catch { return json({ error: 'source' }, 502, origin); }
   const f = (k) => rec && rec[k] != null ? String(rec[k]).trim() : '';
-  const out = rec ? { found: true, make: f('tozeret_nm'), model: f('kinuy_mishari') || f('degem_nm'), year: f('shnat_yitzur'), fuel: f('sug_delek_nm'), color: f('tzeva_rechev'), trim: f('ramat_gimur'),
-    tyre_front: f('zmig_kidmi'), tyre_rear: f('zmig_ahori') || f('zmig_achori'), test_last: f('mivchan_acharon_dt').slice(0, 10), licence_until: f('tokef_dt').slice(0, 10), ownership: f('baalut'),
+  const out = rec ? { found: true, make: f('tozeret_nm'), model: f('kinuy_mishari') || f('degem_nm'), year: f('shnat_yitzur'), fuel: f('sug_delek_nm'), trim: f('ramat_gimur'),
+    tyre_front: f('zmig_kidmi'), tyre_rear: f('zmig_ahori') || f('zmig_achori'), test_last: f('mivchan_acharon_dt').slice(0, 10), licence_until: f('tokef_dt').slice(0, 10),
     source: 'data.gov.il · משרד התחבורה · מאגר מספרי רישוי של כלי רכב פרטיים ומסחריים', at: new Date().toISOString().slice(0, 10) } : { found: false, source: 'data.gov.il · משרד התחבורה · מאגר מספרי רישוי של כלי רכב פרטיים ומסחריים' };
-  await memPut(env, key, out).catch(() => {});
   return json(out, 200, origin);
 }
 async function addNotice(env, request, origin) {
@@ -3727,8 +3720,22 @@ async function billGuard(env) {
   }
 }
 
+// Privacy: the worker never sees the visitor's IP address in the clear. It is replaced at the door by a keyed code
+// that changes every month, so limits and abuse checks still work, but stored counters cannot be turned back into IPs.
+let IPK = null, IPK_M = '';
+async function ipCode(env, ip) {
+  const m = thisMonth();
+  if (!IPK || IPK_M !== m) {
+    const secret = env.PLATE_KEY || env.ADMIN_KEY || env.ANTHROPIC_API_KEY || 'chipi';
+    IPK = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-ip|' + m + '|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    IPK_M = m;
+  }
+  return 'h' + [...new Uint8Array(await crypto.subtle.sign('HMAC', IPK, new TextEncoder().encode(ip)))].slice(0, 10).map(x => x.toString(16).padStart(2, '0')).join('');
+}
 export default {
   async fetch(request, env, ctx) {
+    const rawIp = request.headers.get('CF-Connecting-IP');
+    if (rawIp) { const h = new Headers(request.headers); h.set('CF-Connecting-IP', await ipCode(env, rawIp)); h.delete('X-Forwarded-For'); h.delete('True-Client-IP'); request = new Request(request, { headers: h }); }
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'POST' && env.DB && new URL(request.url).pathname === '/m') return usageMetric(env, request);
     // The app's own files (index.html, admin page, icons).
