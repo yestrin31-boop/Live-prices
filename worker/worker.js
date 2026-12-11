@@ -3531,7 +3531,7 @@ async function admitadStatus(env, url) {
 }
 
 // Anonymous usage counts: event names only (no device, no text, no location), one counter per event per day.
-const UM_RX = /^(tool|world|today|tab|srch|rt|buy|ret|open):[a-z0-9_]{1,24}$/;
+const UM_RX = /^(tool|world|today|tab|srch|rt|buy|ret|open|src|shr):[a-z0-9_]{1,24}$/;
 async function usageMetric(env, request) {
   const ok = new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
   if (!env.DB) return ok;

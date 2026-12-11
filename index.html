@@ -2168,7 +2168,7 @@ let FBS=0;
 
 /* Anonymous usage counts (approved 10.12.2026): only event names like "tool:fuel" are sent, in batches, with no device id,
    no search text and no location. The server keeps a count per event per day. Used to decide which tools to keep or move. */
-const UM_RX=/^(tool|world|today|tab|srch|rt|buy|ret|open):[a-z0-9_]{1,24}$/;/* Economy mode: when the server says most of today's free requests are used, optional calls (usage counts, price history,
+const UM_RX=/^(tool|world|today|tab|srch|rt|buy|ret|open|src|shr):[a-z0-9_]{1,24}$/;/* Economy mode: when the server says most of today's free requests are used, optional calls (usage counts, price history,
    partner list, deals already in memory) are skipped until midnight UTC, so the essentials keep working. Nothing is lost:
    the app keeps showing what it already has. */
 const ECO=()=>{try{return LS.get('eco','')===new Date().toISOString().slice(0,10)}catch(e){return false}};
@@ -2179,7 +2179,7 @@ let UMQ=[];
 window.um=e=>{try{if(!UM_RX.test(e)||!API_URL)return;UMQ.push(e);if(UMQ.length>=20)umFlush()}catch(x){}};
 function umFlush(){try{if(!UMQ.length||!API_URL)return;if(ECO()){UMQ=[];return}const b=JSON.stringify({e:UMQ.splice(0,30)});const u=API_URL.replace(/\/$/,'')+'/m';if(navigator.sendBeacon)navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}));else fetch(u,{method:'POST',body:b,keepalive:true}).catch(()=>{})}catch(x){}}
 setInterval(umFlush,60000);document.addEventListener('visibilitychange',()=>{if(document.hidden)umFlush()});
-(()=>{try{const today=new Date().toDateString(),last=LS.get('umDay','');if(last!==today){const gap=last?Math.round((new Date(today)-new Date(last))/864e5):-1;LS.set('umDay',today);um('open:day');um('ret:'+(gap<0?'new':gap<=1?'d1':gap<=7?'d2_7':'d8plus'))}}catch(e){}})();
+(()=>{try{const today=new Date().toDateString(),last=LS.get('umDay','');if(last!==today){const gap=last?Math.round((new Date(today)-new Date(last))/864e5):-1;LS.set('umDay',today);um('open:day');if(!last){/* Where a new user came from, counted once and anonymously: only the label of the link (?src=…), never who. */let src='direct';try{const q=new URLSearchParams(location.search);const v=(q.get('src')||q.get('utm_source')||'').toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,24);if(v)src=v;else if(document.referrer){const h=new URL(document.referrer).hostname.replace(/^www\./,'');src=/google\./.test(h)?'google':/facebook|fb\./.test(h)?'facebook':/instagram/.test(h)?'instagram':/tiktok/.test(h)?'tiktok':/t\.me|telegram/.test(h)?'telegram':/youtube|youtu\.be/.test(h)?'youtube':/whatsapp|wa\.me/.test(h)?'whatsapp':'other_site'}else if(/android-app:/.test(document.referrer||'')||matchMedia('(display-mode: standalone)').matches)src='app'}catch(e){}um('src:'+src)}um('ret:'+(gap<0?'new':gap<=1?'d1':gap<=7?'d2_7':'d8plus'))}}catch(e){}})();
 document.addEventListener('click',e=>{try{const a=e.target.closest&&e.target.closest('a[href]');if(a&&(/sponsored/.test(a.rel||'')||/\/out\?/.test(a.href)))um('buy:click')}catch(x){}},true);
 
 /* Read aloud in every tool: the 🔊 next to ✕ reads what is on the screen (titles, results), not the buttons and fields. */
@@ -2842,10 +2842,10 @@ async function shareCard(title,big,sub){const c=document.createElement('canvas')
 window.shareCard=shareCard;
 function openShare(t,card,url){t=String(t).split('\n').map(tr).join('\n');const U=url||SITE_URL;window._SH=SH={t:t+'\n\n'+tr('צ׳יפי – מצלמים, משווים, חוסכים 💚')+'\n'+U,card,u:U};$('sh_wa').href='https://wa.me/?text='+encodeURIComponent(SH.t);$('sh_fb').href='https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(U);$('shT').textContent=t;$('shs').classList.add('on')}
 document.querySelectorAll('#shs .shg a').forEach(x=>x.addEventListener('click',()=>setTimeout(()=>$('shs').classList.remove('on'),300)));
-document.querySelectorAll('#shs .shg button').forEach(bn=>bn.onclick=async()=>{const n=bn.dataset.n,t=SH.t,u=encodeURIComponent(SH.u||SITE_URL);$('shs').classList.remove('on');
+document.querySelectorAll('#shs .shg button').forEach(bn=>bn.onclick=async()=>{const n=bn.dataset.n,b0=SH.u||SITE_URL,su=/[?&]src=/.test(b0)?b0:b0+(b0.includes('?')?'&':'?')+'src=share_'+String(n).replace(/[^a-z]/g,''),t=String(SH.t||'').split(b0).join(su),u=encodeURIComponent(su);try{um('shr:'+String(n).replace(/[^a-z]/g,''))}catch(e){}$('shs').classList.remove('on');
  if(n=='wa')return void window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');
  if(n=='fb')return void window.open('https://www.facebook.com/sharer/sharer.php?u='+u,'_blank');
- if(n=='tg')return void window.open('https://t.me/share/url?url='+u+'&text='+encodeURIComponent(t.replace(SH.u||SITE_URL,'').trim()),'_blank');
+ if(n=='tg')return void window.open('https://t.me/share/url?url='+u+'&text='+encodeURIComponent(t.replace(su,'').trim()),'_blank');
  if(n=='ig'||n=='more'||n=='tt'){if(n=='tt'){try{navigator.clipboard&&navigator.clipboard.writeText(t)}catch(e){}}let f=null;try{const bl=SH.card?await SH.card():null;if(bl)f=new File([bl],'mechiron-chai.png',{type:'image/png'})}catch(e){}
   try{if(f&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:t});return}if(n=='more'&&navigator.share){await navigator.share({text:t});return}}catch(e){if(e&&e.name=='AbortError')return}
   if(n=='more'){try{await navigator.clipboard.writeText(t);toast('📋 '+tr('הקישור הועתק'))}catch(e){toast(tr('כאן השיתוף הזה חסום. נסה WhatsApp או Facebook'))}return}
