@@ -1767,7 +1767,7 @@ async function costItems(items,serv){let total=0,buyT=0,parts=[],miss=[];
   const need=amt*serv,cap=unit=='u'?(sz.u||1):(sz.g||1);let pk,buy,lbl;
   if(p.w){const kg=Math.max(0.1,Math.ceil(need/100)/10);pk=kg;buy=med*kg;lbl='≈ '+String(kg).replace(/\.0$/,'')+' '+tr('ק״ג (במשקל)')}
   else{pk=Math.max(1,Math.ceil(need/cap-0.05));buy=med*pk;lbl=pk+' × '+(String(p.s||'').trim().slice(0,18)||(unit=='u'?cap+' '+tr('יח׳'):cap+' '+tr('גרם')))}
-  buyT+=buy;parts.push([p.n,c,q,lbl,buy,c<buy*0.5])}
+  buyT+=buy;const row=[p.n,c,q,lbl,buy,c<buy*0.5];row.p=p;row.pk=pk;parts.push(row)}
  return {total:Math.round(total*10)/10,parts,miss,buy:Math.round(buyT*10)/10}}
 async function fuelLoad(){if(DFUEL&&DEALS.length)return;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/deals',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){const j=await r.json();DFUEL=j.fuel||DFUEL;const now=Date.now();if(!DEALS.length)DEALS=(j.deals||[]).filter(x=>x.ends>now&&x.starts<=now)}}catch(e){}
  /* keep the last official fuel price on the phone; past the server's quota use it, or the price the app shipped with, marked as possibly old */
@@ -1847,10 +1847,24 @@ window.planStale=()=>{const o=$('plOut');if(!o||!o.innerHTML||o.querySelector('.
 let PLRUN=0;
 window.planShare=()=>{const L=(window.__plList||[]);if(!L.length)return;const t=tr('רשימת קניות מצ׳יפי')+':\n'+L.map(x=>'• '+x).join('\n');
  if(navigator.share){navigator.share({text:t}).catch(()=>{})}else{window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener')}};
+/* Where to buy the whole list: cheapest chain, nearest branch, and best value counting the fuel there and back.
+   Chain prices from the chains' published files; branches from the map (OpenStreetMap). A chain counts only if it sells
+   most of the list; what it lacks is added at the usual price and said so. Nothing leaves the phone. */
+async function planWhere(parts,me){const chains=await spGet('chains.json')||{};const N=parts.length;if(!N)return null;const tot={},cov={};
+ for(const row of parts){const p=row.p;if(!p)continue;for(const [k,v] of Object.entries(p.c||{})){const pr=+(Array.isArray(v)?v[0]:v);if(!(pr>0))continue;tot[k]=(tot[k]||0)+pr*(row.pk||1);cov[k]=(cov[k]||0)+1}}
+ let L=Object.keys(tot).filter(k=>cov[k]>=Math.max(2,Math.ceil(N*0.7))).map(k=>{let t=tot[k];for(const row of parts)if(!(row.p&&row.p.c&&row.p.c[k]))t+=row[4]||0;return {k,name:chains[k]||k,t:r10(t),cov:cov[k]}});
+ /* chains that carry (almost) the whole list first: filling gaps at the usual price must not make a partial chain look cheapest */
+ {const mc=Math.max(...L.map(x=>x.cov));L=L.filter(x=>x.cov>=mc-1).sort((a,b)=>(b.cov-a.cov)*0||a.t-b.t)}
+ if(!L.length)return null;L=L.slice(0,14);
+ if(me){await Promise.all(L.map(async x=>{const al=[...new Set([...storeNames({store:x.name}),x.name.split(' ')[0]])].filter(n=>n.length>1);const hs=[...new Set(al.map(n=>chainKey(n).h))];
+  const fs=await Promise.all(hs.map(h=>fetch(SPD+'geo/chain/'+h+'.json').then(r=>r.ok?r.json():[]).catch(()=>[])));let best=null;
+  fs.flat().forEach(it=>{if(!it||!it.la)return;const d=km(me[0],me[1],it.la,it.lo);if(d<=40&&(!best||d<best.d))best={d,la:it.la,lo:it.lo}});if(best){x.km=best.d;x.ll=[best.la,best.lo];x.fuel=tripCost(best.d)||0}}))}
+ const cheap=L[0],near=L.filter(x=>x.km!=null).sort((a,b)=>a.km-b.km)[0],val=L.filter(x=>x.km!=null).sort((a,b)=>(a.t+a.fuel)-(b.t+b.fuel))[0];
+ return {cheap,near,val,N}}
 async function planDraw(){const o=$('plOut');if(!o)return;const my=++PLRUN;o.style.opacity='';const P=PLANS[PLK];if(!P){o.innerHTML='<p class="fine">'+tr('בחר מה מתכננים למעלה.')+'</p>';return}
  const n=Math.max(1,Math.min(40,+(($('plN')||{}).value||4)||4)),dest=(($('plTo')||{}).value||'').trim();busy(o,'📝 מתכנן לפי מחירי היום…');
  await fuelLoad();const me=await where().catch(()=>null);const at=dest?cityLL(dest):me;
- const r=await costItems(P[2],n);const FILL=await planFill(r.buy||r.total,n,+(($('plB')||{}).value||0));window.__plFill=FILL;const pl=P[4]&&at?await funNear(at,me,x=>FREEISH(x)&&P[4](x)):null;if(!document.body.contains(o)||my!==PLRUN)return;window.__plList=r.parts.map(x=>x[0]);
+ const r=await costItems(P[2],n);const FILL=await planFill(r.buy||r.total,n,+(($('plB')||{}).value||0));window.__plFill=FILL;const pl=P[4]&&at?await funNear(at,me,x=>FREEISH(x)&&P[4](x)):null;const WH=await planWhere(r.parts,me).catch(()=>null);if(!document.body.contains(o)||my!==PLRUN)return;window.__plList=r.parts.map(x=>x[0]);
  if(!r.parts.length){o.innerHTML='<p class="why">'+tr('לא מצאנו מספיק מחירים כרגע. נסה שוב מאוחר יותר.')+'</p>';return}
  const fc=pl&&pl[0]&&pl[0].dm!=null&&pl[0].dm>0.8?tripCost(pl[0].dm):null;
  /* One organised answer (owner's feedback 11.12.2026: two lists, double buttons and a "verified 0 ₪" line were confusing):
@@ -1864,6 +1878,8 @@ async function planDraw(){const o=$('plOut');if(!o)return;const my=++PLRUN;o.sty
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+P[0]+' '+tr(P[1])+' '+tr('ל־')+n+(B>0?' · '+tr('תקציב')+' '+nis(B):'')+'</b><small>'+
    tr('בקופה ≈ {a}').replace('{a}',nis(till))+' · ≈ '+nis(r10(till/n))+' '+tr('לאדם')+(left!=null?' · '+(left>=0?tr('נשאר ≈ {c}').replace('{c}',nis(left)):tr('מעל התקציב ב־{c}').replace('{c}',nis(-left))):'')+(fc?' · '+tr('דלק למקום ≈')+' '+nis(fc):'')+'</small></span></div>'+
   '<h3>🛒 '+tr('מה לקנות')+' <small>('+all.length+')</small></h3><p class="fine">'+tr('לפי מחירי הסופר של היום (מחיר אמצעי ברשתות, אריזות שלמות). אפשר לסמן מה כבר בעגלה.')+'</p><ul class="buyl">'+all.map(row).join('')+'</ul>'+
+  (WH?(()=>{const card=(ic,h,x,sub)=>x?'<div class="fst"><span class="fic" aria-hidden="true">'+ic+'</span><span class="fnm"><b>'+h+': <bdi data-noi18n>'+esc(tr(x.name))+'</bdi> · ≈ '+nis(x.t)+'</b><small>'+sub+(x.cov<WH.N?' · '+tr('{a} מתוך {b} המוצרים ברשת, השאר לפי המחיר הרגיל').replace('{a}',x.cov).replace('{b}',WH.N):'')+'</small></span>'+(x.ll?'<a class="sec" target="_blank" rel="noopener" href="https://waze.com/ul?ll='+x.ll[0].toFixed(5)+','+x.ll[1].toFixed(5)+'&navigate=yes">🚗 Waze</a>':'')+'</div>':'';
+   return '<h3>🏪 '+tr('איפה לקנות את הרשימה הבסיסית?')+'</h3>'+card('💰',tr('הכי זול'),WH.cheap,tr('סכום הרשימה ברשת'))+(WH.near&&WH.near!==WH.cheap?card('📍',tr('הכי קרוב'),WH.near,tr('סניף במרחק {d}').replace('{d}',WH.near.km<1?Math.round(WH.near.km*1000)+' '+tr('מ׳'):WH.near.km.toFixed(1)+' '+tr('ק״מ'))):'')+(WH.val&&WH.val!==WH.cheap?card('⭐',tr('הכי משתלם כולל נסיעה'),WH.val,tr('כולל דלק הלוך־חזור ≈ {f}').replace('{f}',nis(WH.val.fuel))):WH.val?'<p class="fine">⭐ '+tr('הזול ביותר הוא גם המשתלם ביותר כשסופרים את הנסיעה.')+'</p>':'')+'<p class="fine">'+tr('מחירי הרשתות מהקבצים שהן מפרסמות לפי חוק, בלי מבצעים ומועדון. מיקום הסניפים לפי המפה הפתוחה, מרחק בקו אווירי.')+'</p>'})():'')+
   (()=>{const ex=[...(P[5]||[]).filter(h=>!all.some(x=>String(x[0]).replace(/[םןךףץ]/g,c=>'מנכפצ'['םןךףץ'.indexOf(c)]).includes(h.slice(0,3)))).map(h=>tr(h)),...r.miss.map(esc)];return ex.length?'<p class="fine">➖ '+tr('לא נכלל במחיר:')+' '+ex.join(', ')+'</p>':''})()+
   (B>0&&left!=null&&left<0?'<p class="why">'+tr('אפשר להוריד מספר אנשים או לוותר על פריטים.')+'</p>':'')+
   (P[4]?'<h3>📍 '+tr('איפה? מקומות קרובים, בדרך כלל בחינם')+'</h3>'+(pl&&pl.length?pl.slice(0,3).map(placeRow).join('')+planNear(pl[0]):'<p class="fine">'+tr('לא מצאנו מקום מתאים בסביבה במפה.')+'</p>'):'')+
