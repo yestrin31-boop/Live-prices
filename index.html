@@ -1951,6 +1951,7 @@ TLS_HTML.abroad='<h1>✈️ חופשה וטיולים</h1><p class="upd">צ׳י�
  '<div class="abtab" role="tablist"><button type="button" role="tab" data-t="plan" onclick="abTab(\'plan\')">🧭 תכנון</button><button type="button" role="tab" data-t="money" onclick="abTab(\'money\')">💱 כסף וצ׳יינג׳</button><button type="button" role="tab" data-t="trip" onclick="abTab(\'trip\')">🧳 בזמן החופשה</button></div>'+
  '<div data-abt="plan" role="tabpanel"><h2 class="mch">🧭 מה מתכננים?</h2><div id="trF"></div><p><button type="button" class="cta" id="trGo" onclick="tripGo()">🔎 חפש לי</button></p><div id="trOut" aria-live="polite"></div>'+
  '<details class="rdx"><summary>🧮 כמה תעלה החופשה? (ממלאים מה שמצאתם)</summary><div id="trBud"></div></details>'+
+ '<details class="rdx"><summary>⚖️ השוואת יעדים (עד 3)</summary><p class="fine">כותבים לכל יעד מה מצאתם אצל הספקים. צ׳יפי מחשב את הסך לכולם ולאדם, לפי הלילות והנוסעים שלמעלה, ומסמן את הזול. צ׳יפי לא ממציאה מחירים.</p><div id="trCmp"></div></details>'+
  '<details class="rdx"><summary>🧳 רשימת הכנות לפני שיוצאים</summary><div id="trCk"></div></details></div>'+
  '<div data-abt="money" role="tabpanel" hidden>'+'<h2 class="mch">1️⃣ 💱 כמה כסף צריך?</h2><label class="tl">מטבע<select id="abC" onchange="abDraw();abSpread()"></select></label><div class="abg"><label class="tl">סכום במטבע<input id="abX" type="number" inputmode="decimal" min="0" oninput="abConv();abSpread()"></label><label class="tl">בשקלים ₪<input id="abI" type="number" inputmode="decimal" min="0" oninput="abConv(1);abSpread()"></label></div><p id="abR" class="fine"></p>'+
  '<h2 class="mch">2️⃣ 🏦 צ׳יינג׳ים לידי</h2><p class="fine">לפי המפה הפתוחה (OpenStreetMap). לצ׳יינג׳ים אין קובץ שערים פתוח, אז צ׳יפי לא מציג שערים שלא נבדקו: מתקשרים ושואלים "כמה שקלים עבור הסכום, כולל עמלה?", ורושמים בשלב 3.</p><div class="fdf"><button type="button" class="cta sec" onclick="exNear(0)">📍 לפי המיקום שלי</button></div><div class="dbr"><input id="exCity" list="exCities" autocomplete="off" placeholder="או כתוב עיר" aria-label="עיר" onfocus="carCities(\'exCities\')" onkeydown="if(event.key==\'Enter\')exNear(1)"><button type="button" onclick="exNear(1)">חפש</button></div><datalist id="exCities"></datalist><div id="exOut" aria-live="polite"></div>'+
@@ -2036,7 +2037,17 @@ const TRIP_CK=[['doc','📄','דרכון בתוקף לפחות חצי שנה א�
 function tripCkDraw(){const o=$('trCk');if(!o)return;const t=tripGet(),d=new Set(t.ck||[]),L=TRIP_CK.filter(x=>t.where=='abroad'||!/doc|visa|esim|plug|check/.test(x[0]));
  o.innerHTML='<ul class="buyl">'+L.map(([id,i,n])=>'<li'+(d.has(id)?' class="done"':'')+'><label><input type="checkbox"'+(d.has(id)?' checked':'')+' onchange="tripCk(\''+id+'\',this.checked)"><span class="bn">'+i+' '+tr(n)+'</span></label></li>').join('')+'</ul><p class="fine">'+tr('{a} מתוך {b} מוכנים').replace('{a}',L.filter(x=>d.has(x[0])).length).replace('{b}',L.length)+'</p>';try{trNode(o)}catch(e){}}
 window.tripCk=(id,v)=>{const t=tripGet(),d=new Set(t.ck||[]);v?d.add(id):d.delete(id);t.ck=[...d];tripPut(t);tripCkDraw()};
-function tripInit(){try{TRIP_GO=0;tripForm();tripCkDraw();tripBudDraw();abTab(LS.get('abTab','plan'))}catch(e){}}
+/* destinations side by side, from prices the user found (nothing invented) */
+const TC_F=[['nm','📍','יעד','text'],['fl','✈️','טיסות לכולם ₪','n'],['ns','🏨','לינה ללילה ₪','n'],['dd','🍽️','אוכל ובילוי ליום לאדם ₪','n']];
+function tripCmpDraw(){const o=$('trCmp');if(!o)return;const t=tripGet(),C=(t.cmp||[{},{},{}]).slice(0,3);while(C.length<3)C.push({});
+ if(!o.dataset.ok){o.dataset.ok=1;o.innerHTML='<div class="tcg">'+C.map((c,i)=>'<fieldset class="abopt"><legend>'+tr('יעד')+' '+(i+1)+'</legend>'+TC_F.map(f=>'<label class="tl">'+f[1]+' '+tr(f[2])+'<input '+(f[3]=='n'?'type="number" min="0" inputmode="numeric"':'maxlength="30"')+' data-tc="'+i+'" data-f="'+f[0]+'" value="'+esc(c[f[0]]||'')+'" oninput="tripCmpSet(this)"></label>').join('')+'</fieldset>').join('')+'</div><div id="trCmpR" aria-live="polite"></div>';try{trNode(o)}catch(e){}}
+ const r=$('trCmpR');if(!r)return;const n=+t.nights||1,pax=Math.max(1,(+t.ad||1)+(+t.ch||0));
+ const L=C.map((c,i)=>({i,nm:c.nm||tr('יעד')+' '+(i+1),fl:+c.fl||0,ns:+c.ns||0,dd:+c.dd||0})).filter(x=>x.fl||x.ns||x.dd).map(x=>Object.assign(x,{tot:Math.round(x.fl+x.ns*n+x.dd*(n+1)*pax)}));
+ if(L.length<2){r.innerHTML='<p class="fine">'+tr('ממלאים לפחות שני יעדים.')+'</p>';try{trNode(r)}catch(e){}return}
+ const mx=Math.max(...L.map(x=>x.tot)),mn=Math.min(...L.map(x=>x.tot));L.sort((a,b)=>a.tot-b.tot);
+ r.innerHTML='<p class="fine">'+tr('{n} לילות · {p} נוסעים').replace('{n}',n).replace('{p}',pax)+'</p>'+L.map(x=>'<div class="tcr'+(x.tot==mn?' win':'')+'"><b><bdi>'+esc(x.nm)+'</bdi>'+(x.tot==mn?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><span class="tcb" style="width:'+Math.max(8,Math.round(x.tot/mx*100))+'%"></span><small>'+nis(x.tot)+' · '+nis(Math.round(x.tot/pax))+' '+tr('לאדם')+'</small></div>').join('')+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(mx-mn))+'</p>':'')+'<p class="fine">'+tr('הסכומים הם מה שכתבת. המחיר הקובע הוא אצל הספק.')+'</p>';try{trNode(r)}catch(e){}}
+window.tripCmpSet=el=>{const t=tripGet();t.cmp=(t.cmp||[{},{},{}]).slice(0,3);while(t.cmp.length<3)t.cmp.push({});const v=el.dataset.f=='nm'?el.value.trim().slice(0,30):Math.max(0,+el.value||0);t.cmp[+el.dataset.tc][el.dataset.f]=v;tripPut(t);clearTimeout(tripCmpSet.t);tripCmpSet.t=setTimeout(tripCmpDraw,250)};
+function tripInit(){try{TRIP_GO=0;tripForm();tripCkDraw();tripBudDraw();tripCmpDraw();abTab(LS.get('abTab','plan'))}catch(e){}}
 
 const AB_OPT=[['bank','🏦','בנק'],['card','💳','כרטיס אשראי בחו״ל'],['chg','💱','צ׳יינג׳'],['atm','🏧','כספומט בחו״ל']];
 function abOptsDraw(){const o=$('abOpts');if(!o)return;const v=LS.get('fxOpt',{});
@@ -3548,6 +3559,9 @@ html .wa{background:#0f7a3d!important;color:#fff!important}
 
 /* native ad (off): labelled, separated, never in results */
 .adw{margin:18px 0;padding:10px;border:1px dashed var(--line);border-radius:14px}.adl{display:inline-block;font-size:.75em;font-weight:700;color:var(--mute);margin-bottom:6px}
+
+/* destination compare */
+.tcg{display:grid;gap:8px}.tcr{position:relative;padding:8px 10px;border:1px solid var(--line);border-radius:12px;margin:6px 0;overflow:hidden}.tcr.win{border-color:var(--brand)}.tcr b,.tcr small{position:relative;display:block}.tcb{position:absolute;inset-block:0;inset-inline-start:0;background:var(--chip);opacity:.8}
 </style>
 </body>
 </html>
