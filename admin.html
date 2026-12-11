@@ -143,7 +143,7 @@ function logout(){KEY='';try{sessionStorage.removeItem('chipi_admin')}catch(e){}
 function flag(f,off){if(off&&f=='all'&&!confirm('לכבות את כל הפונקציות שעולות כסף?'))return;load({action:'flag',feature:f,off})}
 function grow(){const v=+$('gv').value;if(!(v>=0))return;load({action:'grow',usd:v});$('gv').value=''}
 async function backup(){try{const d=await call({action:'backup'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='chipi-backup-'+d.at.slice(0,10)+'.json';a.click()}catch(e){$('note').textContent=e.message}}
-function storeSet(id,st){load({action:'store',id,status:st})}
+function storeSet(id,st,ok){call({action:'store',id,status:st,adm_ok:ok===true}).then(d=>{if(!ok&&/^ADMITAD:/.test(d.note||'')){if(confirm(d.note.replace(/^ADMITAD: /,'')+'\n\nלהעלות בכל זאת? (מומלץ לבדוק קודם את ההסכם)'))return storeSet(id,st,true)}draw(d)}).catch(e=>{$('note').textContent=e.message})}
 function fuelSet(){const p=prompt('מחיר ליטר בנזין 95 בשירות עצמי (₪)');const d=prompt('בתוקף מתאריך (YYYY-MM-DD)');if(p&&d)load({action:'fuel95',price:Number(p),from:d})}
 function dealSet(id,st){load({action:'deal',id,state:st})}
 function fixedSave(){const v=+$('fx').value;if(!(v>=0))return;load({action:'fixed',usd:v});$('fx').value=''}

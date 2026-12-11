@@ -253,6 +253,19 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const bad = await call('/admin', {}, '19.0.0.2', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': '000000' === code ? '111111' : '000000' });
   const good = await call('/admin', {}, '19.0.0.3', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': code });
   ok('two-step: key alone or a wrong code refused, key + right code accepted', noCode[0] === 401 && bad[0] === 401 && good[0] === 200 && good[1].safety.two_step); }
+// 13b. A store that advertises on Admitad does not go live through the direct portal without explicit confirmation (non-circumvention)
+{ const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env); const H = { 'x-admin-key': 'k'.repeat(20) };
+  await call('/admin', {}, '21.0.0.1', H);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS adm_programs (id INTEGER PRIMARY KEY, name TEXT, host TEXT)"); DB.sq.prepare("INSERT INTO adm_programs (id, name, host) VALUES (1, 'Shop One', 'www.shop1.co.il')").run();
+  const put = (id, host) => DB.sq.prepare("INSERT INTO stores (id, slug, name, host, site, email, token, keyhash, verified, status, created) VALUES (?, ?, ?, ?, ?, 'a@b.co', 't', 'h', 1, 'pending', 0)").run(id, id, id, host, 'https://' + host);
+  put('s1', 'shop1.co.il'); put('s2', 'other.co.il');
+  const a = await call('/admin', { action: 'store', id: 's1', status: 'live' }, '21.0.0.1', H);
+  const st1 = DB.sq.prepare("SELECT status FROM stores WHERE id = 's1'").get().status;
+  await call('/admin', { action: 'store', id: 's2', status: 'live' }, '21.0.0.1', H);
+  const st2 = DB.sq.prepare("SELECT status FROM stores WHERE id = 's2'").get().status;
+  await call('/admin', { action: 'store', id: 's1', status: 'live', adm_ok: true }, '21.0.0.1', H);
+  const st3 = DB.sq.prepare("SELECT status FROM stores WHERE id = 's1'").get().status;
+  ok('portal: Admitad advertiser held back until the owner confirms; other stores go live', /^ADMITAD:/.test(a[1].note || '') && st1 === 'pending' && st2 === 'live' && st3 === 'live', `${st1}/${st2}/${st3} ${String(a[1].note||'').slice(0,30)}`); }
 // 14. Budget grows only from real income, after what subscribers are owed
 { const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env); const H = { 'x-admin-key': 'k'.repeat(20) };
   const a = await call('/admin', { action: 'grow', usd: 50 }, '20.0.0.1', H);

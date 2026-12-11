@@ -2391,7 +2391,18 @@ async function chipiAdmin(env, request, origin) {
   if (b.action === 'store' && /^(live|rejected|paused)$/.test(String(b.status || ''))) {
     await portalTables(env);
     // A store goes live only after it proved it owns its site.
-    await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
+    // Admitad non-circumvention (global terms 4.15/12.4, accepted 10.12.2026): a store that is an Admitad advertiser must not go live
+    // through the direct portal without the owner's explicit confirmation (adm_ok), since a direct deal could count as circumvention.
+    let admHit = null;
+    if (b.status === 'live' && b.adm_ok !== true) {
+      try {
+        const st = await env.DB.prepare('SELECT host FROM stores WHERE id = ?').bind(clean(b.id, 20)).first();
+        const h = String(st && st.host || '').replace(/^www\./, '');
+        if (h) admHit = await env.DB.prepare("SELECT id, name FROM adm_programs WHERE REPLACE(host, 'www.', '') = ? OR ? LIKE '%.' || REPLACE(host, 'www.', '') LIMIT 1").bind(h, h).first();
+      } catch {}
+    }
+    if (admHit) note = 'ADMITAD: ' + admHit.name + ' (' + admHit.id + ') מפרסמת ב־Admitad. העלאה ישירה עלולה להיחשב עקיפה לפי סעיף 4.15. לא הועלה. כדי להעלות בכל זאת צריך אישור מפורש.';
+    else await env.DB.prepare("UPDATE stores SET status = ? WHERE id = ? AND (verified = 1 OR ? != 'live')").bind(b.status, clean(b.id, 20), b.status).run();
   }
   if (b.action === 'serper2') { await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('serper2_on', b.on === true ? '1' : '0').run(); note = b.on === true ? 'חיפוש שני בשפה האחרת: פועל' : 'חיפוש שני בשפה האחרת: כבוי'; }
   if (b.action === 'fuel_check') { try { await fuelUpdate(env); } catch {} }
