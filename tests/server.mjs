@@ -470,6 +470,17 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   ok('My car (and IP privacy: no raw IP in counters): official registry answer, nothing cached or stored on the server, no colour or ownership returned, unknown plate, bad input refused, 20 a day per phone',
     a[0] === 200 && a[1].found && a[1].model === 'COROLLA' && a[1].tyre_front === '205/55R16' && a[1].licence_until === '2027-03-01' && b[1].found && none[1].found === false && bad[0] === 400 && last[0] === 429 && !/1234567/.test(stored) && !/car:/.test(stored) && !('color' in a[1]) && !('ownership' in a[1]) && !/43\.0\.0\./.test(usageRows) && globalThis.CAR_GETS === 23,
     `a ${JSON.stringify(a[1])} last ${last[0]} gets ${globalThis.CAR_GETS}`); }
+// 36b. Right to deletion: everything kept under the phone's random ID goes; the old crowd-report endpoints are closed
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  await DB.prepare('CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, device TEXT NOT NULL, pk TEXT NOT NULL)').run();
+  await DB.prepare('INSERT INTO watches (id, device, pk) VALUES (?, ?, ?)').bind('w1', 'devforget01', 'x').run();
+  await DB.prepare('INSERT INTO watches (id, device, pk) VALUES (?, ?, ?)').bind('w2', 'devother002', 'y').run();
+  await DB.prepare('CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))').run();
+  await DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?)').bind('2026-12-11', 'route:devforget01', 3).run();
+  const f = await call('/forget', { device: 'devforget01' }, '44.0.0.1'), bad = await call('/forget', { device: '' }, '44.0.0.1');
+  const left = DB.sq.prepare('SELECT id FROM watches').all().map(r => r.id).join(','), u = DB.sq.prepare("SELECT who FROM usage WHERE who LIKE '%devforget01'").all().length;
+  const rep = await call('/report', { product_key: 'a', price: 1, store: 's', lat: 32, lng: 34 }, '44.0.0.1');
+  ok('Right to deletion: /forget removes this phone\'s server data only; old crowd reports closed', f[0] === 200 && bad[0] === 400 && left === 'w2' && u === 0 && rep[0] === 410, `f ${JSON.stringify(f[1])} left ${left} usage ${u} report ${rep[0]}`); }
 // 37. Owner's rule: sources without documented permission start off; the owner switches one on; a terms change switches it off again
 { reset(); globalThis.CHIPI_SOURCES_ON = false; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMIN_KEY: AK, SERPER_KEY: 's', ANTHROPIC_API_KEY: 'x', TG_TOKEN: 't', TG_CHAT: '1' }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   globalThis.SERPER_CALLS = 0; await call('/live', { device: dev(55001), q: 'Logitech MX Master 3S', quick: true }, '44.0.0.1'); const offCalls = globalThis.SERPER_CALLS;

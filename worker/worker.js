@@ -404,6 +404,7 @@ async function cleanup(env) {
   try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS memory (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)').run();
   await env.DB.prepare('DELETE FROM memory WHERE t < ?').bind(Date.now() - 31 * 86400_000).run();
+  try { await env.DB.prepare('DELETE FROM reports WHERE created_at < ?').bind(Date.now() - REPORT_DAYS * 86400_000).run(); } catch {}
   // Vehicle lookups are kept one day only (the answer is not used after a day either).
   await env.DB.prepare("DELETE FROM memory WHERE k LIKE 'car:%' AND t < ?").bind(Date.now() - 86400_000).run();
 }
@@ -726,6 +727,22 @@ function km(aLat, aLng, bLat, bLng) {
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
+async function forgetDevice(env, request, origin) {
+  if (!env.DB) return json({ error: 'db' }, 503, origin);
+  let b = {}; try { b = await request.json(); } catch {}
+  const device = /^[a-z0-9]{8,40}$/i.test(String(b.device || '')) ? String(b.device) : '';
+  if (!device) return json({ error: 'device' }, 400, origin);
+  await ensureUsage(env.DB);
+  const ipk = 'forget:' + (request.headers.get('CF-Connecting-IP') || 'x');
+  if ((await usageN(env, today(), ipk)) >= 10) return json({ error: 'too many' }, 429, origin);
+  await bump(env, today(), ipk, 1);
+  const done = {};
+  const run = async (name, sql, ...args) => { try { const r = await env.DB.prepare(sql).bind(...args).run(); done[name] = (r && r.meta && r.meta.changes) || 0; } catch { done[name] = 'none'; } };
+  for (const t of ['watches', 'deal_codes', 'deal_reports', 'devices', 'active', 'reports', 'user_reports', 'subs']) await run(t, `DELETE FROM ${t} WHERE device = ?`, device);
+  await run('notices', 'UPDATE notices SET device = NULL WHERE device = ?', device);
+  await run('usage', "DELETE FROM usage WHERE who LIKE ? OR who LIKE ?", '%:' + device, device);
+  return json({ ok: true, deleted: done }, 200, origin);
+}
 async function addReport(env, request, origin) {
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
   let b;
@@ -3800,8 +3817,11 @@ export default {
     if (path === '/deal_flag') return dealFlag(env, request, origin);
     if (path === '/deal_code') return dealCode(env, request, origin);
     if (path === '/flag') return addFlag(env, request, origin);
-    if (path === '/report') return addReport(env, request, origin);
-    if (path === '/reports') return listReports(env, request, origin);
+    // Old crowd price reports (with the reporter's location): the app no longer uses them, so they are closed (code kept).
+    if (path === '/report' || path === '/reports') return json({ error: 'gone' }, 410, origin);
+    // The user's right to have their data deleted (Privacy Protection Law, section 14): everything the server keeps
+    // under this phone's random ID is deleted. The phone deletes its own data itself.
+    if (path === '/forget') return forgetDevice(env, request, origin);
     // Unknown address: nothing here. (The old photo endpoint lived here and skipped the daily budget.)
     return json({ error: 'not found' }, 404, origin);
   },

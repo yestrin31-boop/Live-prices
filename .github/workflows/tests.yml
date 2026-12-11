@@ -19,6 +19,8 @@ jobs:
       - run: cp worker/worker.js /tmp/w.mjs && WORKER_MJS=/tmp/w.mjs node tests/server.mjs
       - run: WORKER_MJS=/tmp/w.mjs node tests/reports.mjs
       - run: WORKER_MJS=/tmp/w.mjs node tests/deals.mjs
+      - name: Sources gate (every outside address must be checked and approved first)
+        run: python3 tests/sources_gate.py
       - name: publish (move main to this tested commit)
         if: github.event_name == 'push'
         run: git push origin HEAD:main
