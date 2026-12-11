@@ -2324,6 +2324,15 @@ async function chipiAdmin(env, request, origin) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run();
   // Incident review (11.12.2026): the old crowd-report table. Read-only. Counts by default; the full rows only on
   // explicit request, for the owner to keep as evidence offline. Nothing is changed or deleted here.
+  // Read-only evidence: every automatic Admitad join attempt the server ever recorded (kept 400 days), the programmes
+  // whose connection Admitad reports, and our partner table. Nothing is changed or cancelled here.
+  if (b.action === 'agreements') {
+    const applied = await memGet(env, 'adm:applied', 400 * 24 * 3600_000).catch(() => null);
+    let progs = []; try { await admTable(env); progs = (await env.DB.prepare("SELECT id, name, conn FROM adm_programs WHERE conn IS NOT NULL AND conn != '' AND conn != 'none' ORDER BY conn, name LIMIT 300").all()).results || []; } catch {}
+    let partners = []; try { await partnersTable(env); partners = (await env.DB.prepare('SELECT id, name, network, status, t FROM partners ORDER BY status, name').all()).results || []; } catch {}
+    const st = await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null);
+    return json({ approved_list_10_12: ADM_APPLY, applied: applied || {}, programmes: progs, partners, admitad_phase: st && st.phase, lock: { ai: moneyOpen(env, 'ai'), search: moneyOpen(env, 'search'), affiliate_join: moneyOpen(env, 'affiliate_join') } }, 200, origin);
+  }
   if (b.action === 'incident') {
     const q = async (sql) => { try { return (await env.DB.prepare(sql).all()).results || []; } catch (e) { return null; } };
     const exists = await q("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reports'");

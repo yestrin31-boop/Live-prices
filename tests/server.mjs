@@ -548,5 +548,8 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
 { globalThis.CHIPI_MONEY_OPEN = false; const T = WMOD.__test; const K = (u, m) => T.moneyKind(u, { method: m || 'POST' });
   const r = [K('https://api.anthropic.com/v1/messages'), K('https://google.serper.dev/shopping'), K('https://serpapi.com/search.json', 'GET'), K('https://api.brightdata.com/request'), K('https://api.admitad.com/advcampaigns/5/attach/77/'), K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'GET'), K('https://api.admitad.com/websites/v2/', 'GET'), K('https://www.boi.org.il/x', 'GET')];
   ok('money lock covers every paid or agreement address; free reads pass', r.join() === 'ai,search,search,search,affiliate_join,,,' && !T.moneyOpen({}, 'ai') && !T.moneyOpen(null, 'ai') && T.moneyOpen({ ALLOW_PAID: 'search, ai' }, 'ai') === true && !T.moneyOpen({ ALLOW_PAID: 'search' }, 'ai'), r.join()); globalThis.CHIPI_MONEY_OPEN = true; }
+{ reset(); const DB = mk(); const AK = 'k'.repeat(20); const r = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.1', { 'x-admin-key': AK });
+  const no = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.2', {});
+  ok('agreements evidence: admin only, read-only, shows the approved list and every recorded join attempt', r[0] === 200 && r[1].approved_list_10_12.length === 21 && no[0] === 401, r[0] + ' ' + no[0]); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
