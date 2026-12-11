@@ -537,9 +537,11 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   const i = await call('/identify', { device: dev(1), q: 'iphone 16' }, '50.0.0.2');
   const d = await mkCall({ ANTHROPIC_API_KEY: 'x' })('/assist', { device: dev(3), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.4');
   const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-  const open = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_ANTHROPIC: 'approved until ' + day(10) })('/assist', { device: dev(4), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.5');
-  ok('money lock: no AI call without the Anthropic approval, even with the old ALLOW_PAID set, keys stored, or no database; AI pages say off; a valid approval opens it',
-    a[0] === 503 && i[0] === 503 && d[0] === 503 && open[0] === 200 && AI.calls === 1, `assist ${a[0]} identify ${i[0]} dbdown ${d[0]} open ${open[0]} AI ${AI.calls}`);
+  const noMoney = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_ANTHROPIC: 'approved until ' + day(10) })('/assist', { device: dev(4), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.5');
+  const open = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_ANTHROPIC: 'approved until ' + day(10), OWNER_SEED_ILS: '20' })('/assist', { device: dev(5), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.6');
+  const tooMuch = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_ANTHROPIC: 'approved until ' + day(10), OWNER_SEED_ILS: '100000' })('/admin', {}, '50.0.0.7', {});
+  ok('money lock: no AI call without the Anthropic approval (old ALLOW_PAID, stored keys, no database: all closed); an approval alone still spends nothing without income or the owner\'s own seed money; with both it works',
+    a[0] === 503 && i[0] === 503 && d[0] === 503 && noMoney[0] === 429 && open[0] === 200 && AI.calls === 1, `assist ${a[0]} identify ${i[0]} dbdown ${d[0]} approval-only ${noMoney[0]} approval+seed ${open[0]} AI ${AI.calls}`);
   const T = WMOD.__test, O = (v, k) => T.moneyOpen({ [{ anthropic: 'ALLOW_ANTHROPIC', serper: 'ALLOW_SERPER' }[k]]: v }, k);
   const tries = [
     ['true', 'anthropic'], ['yes', 'anthropic'], ['1', 'anthropic'], ['approved', 'anthropic'], ['approved until ' + day(-1), 'anthropic'],

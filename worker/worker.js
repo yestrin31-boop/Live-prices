@@ -193,7 +193,13 @@ let FIXED_MICRO = 0;
 // The owner's limit is in shekels: 100 ILS a month, everything included. The dollar cap is lowered when the dollar
 // gets expensive, so VAT (18%) and a card fee (3%) never push the real charge over 100 ILS. Rate: Bank of Israel, daily.
 // Unknown rate: 4.5 is assumed (stricter than any rate in years).
-const OWNER_ILS_MONTH = 100;
+// Owner's rule (11.12.2026): paid services are paid ONLY from net income really received, never from the owner's own
+// pocket. So the owner's own monthly money is 0 unless he sets OWNER_SEED_ILS in Cloudflare (0 to 100 shekels), and the
+// money lock (ALLOW_ANTHROPIC etc.) must be open as well. Income adds budget only through the admin page (see 'grow').
+const OWNER_ILS_MAX = 100;
+let OWNER_ILS_MONTH = 0;
+const REVENUE_RESERVE = 0.4, REVENUE_TO_SERVICES = 0.5;
+function ownerSeedIls(env) { if (globalThis.CHIPI_MONEY_OPEN === true) return OWNER_ILS_MAX; const n = Number(env && env.OWNER_SEED_ILS); return n > 0 ? Math.min(OWNER_ILS_MAX, n) : 0; }
 let FX_USD = 0;
 function ownerCapUsd() { const r = FX_USD > 2 && FX_USD < 10 ? FX_USD : 4.5; return Math.min(MONTHLY_BUDGET_USD, OWNER_ILS_MONTH / (r * 1.18 * 1.03)); }
 
@@ -241,6 +247,7 @@ async function fxUpdate(env, ms) {
   if (rate > 2 && rate < 10) { await env.DB.prepare('INSERT INTO memory (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind('fx:usd', String(rate), Date.now()).run(); FX_USD = rate; }
 }
 function caps(env, assist, grow) {
+  OWNER_ILS_MONTH = ownerSeedIls(env);
   // A Cloudflare variable may lower the caps, never raise them above the owner's limit.
   const g = Math.max(0, Number(grow) || 0), fx = Math.max(0, FIXED_MICRO || 0);
   const day = Math.max(0, (Math.min(Number(env.DAILY_BUDGET_USD) > 0 ? Number(env.DAILY_BUDGET_USD) : DAILY_BUDGET_USD, DAILY_BUDGET_USD) * 1e6) - fx / 30) + g / 30;
@@ -251,6 +258,7 @@ function caps(env, assist, grow) {
 const ADD = 'INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = n + excluded.n';
 async function bump(env, key, who, n) { try { await env.DB.prepare(ADD).bind(key, who, n).run(); if (who !== 'dbw~' && ++WRITES_SEEN % TIER_SAMPLE === 0) await env.DB.prepare(ADD).bind(today(), 'dbw~', 1).run(); } catch {} }
 async function growMicro(env) {
+  OWNER_ILS_MONTH = ownerSeedIls(env);
   try {
     const rows = ((await env.DB.prepare("SELECT who, n FROM usage WHERE day = ? AND who IN ('grow','fixed')").bind(thisMonth()).all()).results || []);
     const get = (w) => (rows.find(r => r.who === w) || { n: 0 }).n;
@@ -2394,7 +2402,9 @@ async function chipiAdmin(env, request, origin) {
     const rev = (((await env.DB.prepare("SELECT SUM(n) s FROM usage WHERE day = ? AND who IN ('rev:subs','rev:ads','rev:aff')").bind(thisMonth()).first()) || {}).s) || 0;
     let owed = 0;
     try { await subsTable(env); for (const r of ((await env.DB.prepare("SELECT plan, yearly FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')").bind(Date.now()).all()).results || [])) owed += subCapMicro(r.plan, !!r.yearly); } catch {}
-    const maxMicro = Math.max(0, Math.floor(rev / SAFE_USD_ILS * 1e6) - owed);
+    // Reserve first: 40% of net income is kept for income tax, VAT, refunds and commissions a network may take back;
+    // at most half of the rest may go to paid services. Subscribers' allowances come out of that half.
+    const maxMicro = Math.max(0, Math.floor(rev * (1 - REVENUE_RESERVE) * REVENUE_TO_SERVICES / SAFE_USD_ILS * 1e6) - owed);
     const want = Math.max(0, Math.round((Number(b.usd) || 0) * 1e6));
     const set = Math.min(want, maxMicro);
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'grow', set).run();
