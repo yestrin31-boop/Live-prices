@@ -2,7 +2,7 @@
 import fs from 'fs';
 let s = 12345; const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
 const all = [];
-for (const f of fs.readdirSync('/tmp/spdata/p')) { const j = JSON.parse(fs.readFileSync('/tmp/spdata/p/' + f)); for (const [c, v] of Object.entries(j)) if (Object.keys(v.c).length >= 4 && /[א-ת]{3}/.test(v.n) && v.n.split(/\s+/).length >= 2 && !/^p\d\d$/.test(c)) all.push({ c, ...v }); }
+for (const f of fs.readdirSync((process.env.SPDATA||'/tmp/spdata/')+'p')) { const j = JSON.parse(fs.readFileSync((process.env.SPDATA||'/tmp/spdata/')+'p/' + f)); for (const [c, v] of Object.entries(j)) if (Object.keys(v.c).length >= 4 && /[א-ת]{3}/.test(v.n) && v.n.split(/\s+/).length >= 2 && !/^p\d\d$/.test(c)) all.push({ c, ...v }); }
 all.sort((x, y) => x.c < y.c ? -1 : 1);
 const pick = []; while (pick.length < 300) { const p = all[Math.floor(rnd() * all.length)]; if (!pick.includes(p)) pick.push(p); }
 const heb = 'אבגדהוזחטיכלמנסעפצקרשת';
@@ -17,5 +17,5 @@ for (const p of pick) {
   if (ws.length >= 2) { const i = Math.floor(rnd() * (ws.length - 1)); const t = ws.slice(); t.splice(i, 2, ws[i] + ws[i + 1]); Q.push({ kind: 'joined', q: t.join(' '), c: p.c, n: p.n }); }
   const hw2 = ws.filter(w => /^[א-ת]{3,}$/.test(w)); if (hw2.length) { const t = ws.map(w => w === hw2[0] ? 'ה' + w : w); Q.push({ kind: 'prefix', q: t.join(' '), c: p.c, n: p.n }); }
 }
-fs.writeFileSync('/tmp/bench/queries.json', JSON.stringify(Q));
+fs.writeFileSync(process.env.QOUT||'/tmp/bench/queries.json', JSON.stringify(Q));
 console.log(Q.length, Object.entries(Q.reduce((m, x) => (m[x.kind] = (m[x.kind] || 0) + 1, m), {})));

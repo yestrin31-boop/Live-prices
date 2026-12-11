@@ -3166,7 +3166,8 @@ async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{
  if(!barcode&&!loose){const ql=String(q).toLowerCase(),lat=(q0.toLowerCase().match(/[a-z][a-z0-9-]{2,}/g)||[]).filter(w=>ql.includes(w)&&!/^(gb|tb|mah|ml|mm|cm|kg|pro|max|mini|plus|ultra|new|set|pack|the|and|for|with)$/.test(w));
   if(lat.length){const nm=(best.n+' '+(best.m||'')).toLowerCase(),flat=nm.replace(/[\s.'׳-]+/g,''),cut=String(best.n||'').length>=18;
    const hit=w=>{const f=w.replace(/-/g,''),he=(()=>{try{const t=spTrans(w);return t.hit?spNorm(t.q).replace(/\s+/g,''):''}catch(e){return ''}})();return flat.includes(f)||(he.length>=3&&spNorm(flat).includes(he))||(cut&&f.length>3&&(nm.match(/[a-z0-9]{2,}/g)||[]).some(t=>t.length>=2&&f.startsWith(t)&&flat.endsWith(t)))};
-   if(!lat.some(hit))return null}}
+   /* a model code (letters with digits: A510, V15, QP1424) must be there itself; for brand words one is enough */
+   const mdl=lat.filter(w=>/\d/.test(w));if(!lat.some(hit)||(mdl.length&&!mdl.every(hit)))return null}}
  best._nums=nums;best._qn=qn;return best}
 
 /* price per 100 g / kg / litre / unit, from the size the chain published (e.g. "80 גרם", "1 ליטר", "12 יחידות"). Sold by weight: the price is per kg. */
