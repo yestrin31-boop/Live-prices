@@ -14,7 +14,14 @@ import requests
 OUT = (sys.argv[1] if len(sys.argv) > 1 else 'out') + '/geo'
 PBF_URL = 'https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf'
 PBF = '/tmp/il.osm.pbf'
+# Yesterday's files: from the separate public data repository once it exists (before the code repository goes private), else the old place.
+PREV_NEXT = 'https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/geo/'
 PREV = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/geo/'
+try:
+    if requests.get(PREV_NEXT.rsplit('/', 2)[0] + '/meta.json', timeout=20).ok:
+        PREV = PREV_NEXT
+except Exception:
+    pass
 UA = {'User-Agent': 'Chipi price app daily map build (github.com/yestrin31-boop/Live-prices)'}
 BOX = (29.45, 34.2, 33.35, 35.95)
 

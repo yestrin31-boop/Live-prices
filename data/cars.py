@@ -12,7 +12,14 @@ import json, os, sys, time
 import requests
 
 OUT = (sys.argv[1] if len(sys.argv) > 1 else 'out') + '/cars'
+# Yesterday's files: from the separate public data repository once it exists (before the code repository goes private), else the old place.
+PREV_NEXT = 'https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/cars/'
 PREV = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/cars/'
+try:
+    if requests.get(PREV_NEXT.rsplit('/', 2)[0] + '/meta.json', timeout=20).ok:
+        PREV = PREV_NEXT
+except Exception:
+    pass
 CKAN = 'https://data.gov.il/api/3/action/'
 PKG = 'degem-rechev-wltp'
 OK_LIC = {'other-open'}

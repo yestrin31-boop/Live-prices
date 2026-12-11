@@ -557,6 +557,13 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   const free = [K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'GET'), K('https://api.admitad.com/token/'), K('https://api.admitad.com/websites/v2/', 'GET'), K('https://www.boi.org.il/x', 'GET'), K('https://api.anthropic.com.evil.example/x')];
   ok('money lock catches tricks: capitals, trailing dot, user@host, ../ paths, other subdomains, proxies, any Admitad write, Play writes, unreadable addresses; free reads pass',
     r.every(Boolean) && free.every(x => x === null), r.join() + ' / ' + free.join());
+  // Controlled bypass tests, 11.12.2026: paid AI and Play writes reached through other addresses.
+  const r2 = [K('https://gateway.ai.cloudflare.com/v1/a/g/anthropic/v1/messages'), K('https://gateway.ai.cloudflare.com/v1/a/g'), K('https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/l/publishers/anthropic/models/c:rawPredict'),
+    K('https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude/invoke'), K('https://api.openai.com/v1/chat/completions'), K('https://generativelanguage.googleapis.com/v1beta/models/x:generateContent'),
+    K('https://api.cloudflare.com/client/v4/accounts/a/ai/run/@cf/meta/llama'), K('https://www.googleapis.com/androidpublisher/v3/applications/x/purchases/subscriptions/y/tokens/z:cancel'), K('https://WWW.googleapis.com/AndroidPublisher/v3/x:refund')];
+  const free2 = [K('https://oauth2.googleapis.com/token'), K('https://www.googleapis.com/androidpublisher/v3/x', 'GET'), K('https://evil.example\\@api.anthropic.com/v1/messages')];
+  ok('money lock: paid AI through gateways (Cloudflare AI Gateway, Vertex, Bedrock, Workers AI REST, OpenAI, Gemini) and Play writes through www.googleapis.com are blocked; Claude through a gateway counts as Anthropic; Google sign-in and reads still pass',
+    r2.every(Boolean) && r2[0] === 'anthropic' && r2[2] === 'anthropic' && r2[3] === 'anthropic' && r2[1] === 'ai_other' && r2[7] === 'google_play_write' && free2.every(x => x === null) && !T.moneyOpen({ ALLOW_ANTHROPIC: 'approved until ' + day(5) }, 'ai_other'), r2.join() + ' / ' + free2.join());
   globalThis.CHIPI_MONEY_OPEN = true; }
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const r = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.1', { 'x-admin-key': AK });
   const no = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.2', {});

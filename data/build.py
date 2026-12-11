@@ -231,9 +231,11 @@ def write(data, chains):
     for k, v in shards.items():
         with open(f'{OUT}/p/{k}.json', 'w', encoding='utf-8') as f:
             json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
+    pop = {c: len(d) for sh in shards.values() for c, d in ((c, x['c']) for c, x in sh.items())}
     for k, v in index.items():
-        # very common words (more than 4000 products) do not help to find a product
-        v = {t: codes for t, codes in v.items() if len(codes) <= 4000}
+        # very common words (more than 4000 products) do not help to find a product.
+        # Each word's products are listed most-sold first (most chains), so a short search ("חלב 3%") looks at the usual products first.
+        v = {t: sorted(codes, key=lambda c: -pop.get(c, 0)) for t, codes in v.items() if len(codes) <= 4000}
         safe = re.sub(r'[^0-9a-zא-ת]', '_', k)
         with open(f'{OUT}/i/{safe}.json', 'w', encoding='utf-8') as f:
             json.dump(v, f, ensure_ascii=False, separators=(',', ':'))

@@ -375,7 +375,7 @@ body.split .vf{flex:none;height:calc(36vh - 56px);min-height:150px}body.split.no
   <span class="fzc" aria-hidden="true"></span><div class="ld" id="ld" aria-live="polite"><span class="ldc" aria-hidden="true"></span><b id="ldT">מזהה את המוצר…</b><i class="bar"><i></i></i></div>
  </div>
  <div class="modes" role="tablist" aria-label="דרך חיפוש"><button role="tab" data-m="cam" aria-selected="true"><i>📷</i>צילום</button><button role="tab" data-m="bar" aria-selected="false"><i><svg class="bci" viewBox="0 0 28 22" aria-hidden="true"><path d="M1 6V2.5A1.5 1.5 0 0 1 2.5 1H6M22 1h3.5A1.5 1.5 0 0 1 27 2.5V6M27 16v3.5a1.5 1.5 0 0 1-1.5 1.5H22M6 21H2.5A1.5 1.5 0 0 1 1 19.5V16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><g fill="currentColor"><rect x="5" y="5" width="2" height="12" rx=".5"/><rect x="8.5" y="5" width="1" height="12"/><rect x="11" y="5" width="2.5" height="12" rx=".5"/><rect x="15" y="5" width="1" height="12"/><rect x="17.5" y="5" width="2" height="12" rx=".5"/><rect x="21" y="5" width="1.2" height="12"/></g></svg></i>ברקוד</button><button role="tab" data-m="txt" aria-selected="false"><i>⌨️</i>כתיבה</button><button role="tab" data-m="voc" aria-selected="false"><i>🎤</i>הקלטה</button></div>
- <input id="cam" type="file" accept="image/*" capture="environment" class="hid"><input id="gal" type="file" accept="image/*" class="hid"><span id="ctr" hidden></span>
+ <input id="cam" aria-label="צילום מוצר במצלמה" tabindex="-1" type="file" accept="image/*" capture="environment" class="hid"><input id="gal" aria-label="בחירת תמונה מהגלריה" tabindex="-1" type="file" accept="image/*" class="hid"><span id="ctr" hidden></span>
  <p class="mh" id="mh" role="status"></p>
  
  <div id="homeX"></div>
@@ -2462,7 +2462,7 @@ function render(){if(R&&R.nop){renderNop();return}const d=R,{il,ab}=lists(d),b=b
  }else{
   if(v)h+='<span class="pill" style="background:'+v[1]+'">'+esc(v[0])+'</span>';
   h+='<div class="cmp"><div><small>'+(d.bud?'התקציב שלך':'המחיר שראית')+'</small>'+(d.seen?'<strong>'+nis(d.seen)+'</strong>':'<input id="seen" type="number" inputmode="decimal" placeholder="₪" aria-label="המחיר שראית">')+'</div>'+(b?'<div class="best"><small>'+(b.sp?tr('הזול ביותר שמצאנו בסופר'):'הזול ביותר שמצאנו עד הבית')+(b.sp||d.demo||b.live?'':b.srch?' (מחו״ל, כולל משלוח)':' (משוער)')+'</small><strong>'+(b.live?money(b.price):nis(b.price))+'</strong><small>'+esc(b.store)+(b.w=='ab'?' · חו״ל':'')+'</small></div>':'')+'</div>';
-  const zq=encodeURIComponent(d.q||[d.brand,d.model].filter(Boolean).join(' ')||d.name);if(!(d._lv&&!d.live))h+='<p class="trust">'+(d.demo?'⚠️ מחירים לדוגמה':(d.live?'<b class="ok">✓ מחירים אמיתיים מאתרי החנויות</b> '+(d._mem?'נקראו מדף המוצר בבדיקה קודמת':'נקראו עכשיו מדף המוצר'):d._lv=='busy'?'<b class="est">בודק באתרים…</b>':'<b class="est">≈ הערכת מחיר</b> לא מחיר חי. בדוק בחנות לפני קנייה')+' <span style="white-space:nowrap">· 🕒 נבדק ב־'+new Date(d._t||Date.now()).toTimeString().slice(0,5)+'</span>')+'</p>';let XM=(isFood(d)?'<a class="zap" target="_blank" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent('pricez ')+zq+'">🔎 בדוק את המחיר העדכני בסופרים (פרייסז) ›</a>':'<a class="zap" target="_blank" rel="noopener" href="https://www.zap.co.il/search.aspx?keyword='+zq+'">🔎 בדוק את המחיר העדכני בזאפ ›</a>');if(d.why)XM+='<p class="why">💡 '+esc(d.why)+'</p>';if(d.club)XM+='<p class="why club">🎟 ייתכן שיש לך הנחה: '+esc(d.club)+'</p>';
+  const zq=encodeURIComponent(d.q||[d.brand,d.model].filter(Boolean).join(' ')||d.name);if(!(d._lv&&!d.live))h+='<p class="trust">'+(d.demo?'⚠️ מחירים לדוגמה':(d.live&&(d.il||[]).length&&(d.il||[]).every(x=>x.sp)?'<b class="ok">✓ '+tr('מחירים מהקבצים שהרשתות מפרסמות לפי חוק')+'</b> '+tr('מתעדכנים פעם ביום. מבצעים ומועדון לא תמיד כלולים.'):d.live?'<b class="ok">✓ מחירים אמיתיים מאתרי החנויות</b> '+(d._mem?'נקראו מדף המוצר בבדיקה קודמת':'נקראו עכשיו מדף המוצר'):d._lv=='busy'?'<b class="est">בודק באתרים…</b>':'<b class="est">≈ הערכת מחיר</b> לא מחיר חי. בדוק בחנות לפני קנייה')+' <span style="white-space:nowrap">· 🕒 נבדק ב־'+new Date(d._t||Date.now()).toTimeString().slice(0,5)+'</span>')+'</p>';let XM=(isFood(d)?'<a class="zap" target="_blank" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent('pricez ')+zq+'">🔎 בדוק את המחיר העדכני בסופרים (פרייסז) ›</a>':'<a class="zap" target="_blank" rel="noopener" href="https://www.zap.co.il/search.aspx?keyword='+zq+'">🔎 בדוק את המחיר העדכני בזאפ ›</a>');if(d.why)XM+='<p class="why">💡 '+esc(d.why)+'</p>';if(d.club)XM+='<p class="why club">🎟 ייתכן שיש לך הנחה: '+esc(d.club)+'</p>';
   h+='<div class="tabs" role="tablist"><button role="tab" aria-selected="'+(tab=='il')+'" onclick="setTab(\'il\')">🇮🇱 בארץ'+(d._lv=='busy'?'':' ('+il.length+')')+'</button><button role="tab" aria-selected="'+(tab=='ab')+'" onclick="setTab(\'ab\')">✈️ מחו״ל'+(d._lv&&d._abq!='done'?'':' ('+ab.length+')')+'</button></div>';
   XM+=clubsBox(d);h+=(tab=='il'&&S.eilat?eilChip():'');
   let L=tab=='il'?il:ab;const F=R._f||'all';
@@ -2974,12 +2974,15 @@ const FASH=new Set(['shoe','shirt','bag','jewelry']);
 function fashTip(d){if(!d||!FASH.has(d.cat)||d.barcode||d.exact===true)return '';
  return '<div class="lvb ftip"><b>👕 '+tr('רוצה את המחיר של הפריט המדויק?')+'</b><br><small>'+tr('צלם את התווית שבפנים (שם כתוב הדגם) או את הברקוד שעל התג. בלי זה נציג פריטים דומים בסגנון.')+'</small><div class="ftb"><button type="button" onclick="closeRes();setMode(\'cam\')">📸 '+tr('צלם את התווית')+'</button><button type="button" onclick="closeRes();setMode(\'bar\')">▥ '+tr('סרוק ברקוד')+'</button></div></div>'}
 /* ---------- supermarket prices (price-transparency law), published daily to the "data" branch ---------- */
-const SPD='https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/';
+/* Where the daily data lives. Before the code repository becomes private, the same data is published to a separate public
+   data-only repository (DATA_REPO in the workflow). The app reads from it as soon as it exists, and from the old place until then. */
+const SPD_OLD='https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/',SPD_NEXT='https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/';
+let SPD=SPD_OLD;const SPD_READY=fetch(SPD_NEXT+'meta.json',{cache:'no-cache'}).then(r=>{if(r.ok)SPD=SPD_NEXT}).catch(()=>{});
 /* Map data comes from the daily OpenStreetMap extract (data branch). The public Overpass servers do not allow commercial apps, so they stay off. */
 const OSM_LIVE=false;
 /* The same key in data/geo.py and worker.js: keep the three identical. */
 function chainKey(name){const k=String(name||'').toLowerCase().replace(/[^0-9a-z\u0590-\u05ff]/g,'');let h=0x811c9dc5;for(const b of new TextEncoder().encode(k))h=Math.imul(h^b,0x01000193)>>>0;return {k,h:h.toString(16).padStart(8,'0')}}
-const SPC={};function spGet(p){if(!SPC[p])SPC[p]=fetch(SPD+p,{cache:'default'}).then(r=>r.ok?r.json():{}).catch(()=>{delete SPC[p];return {}});return SPC[p]}
+const SPC={};function spGet(p){if(!SPC[p])SPC[p]=SPD_READY.then(()=>fetch(SPD+p,{cache:'default'})).then(r=>r.ok?r.json():{}).catch(()=>{delete SPC[p];return {}});return SPC[p]}
 const spNorm=t=>String(t||'').toLowerCase().replace(/[֑-ׇ"'״׳`]/g,'').replace(/[ךםןףץ]/g,c=>({'ך':'כ','ם':'מ','ן':'נ','ף':'פ','ץ':'צ'})[c]);
 const SPSTOP=new Set(['גרם','גר','ג','קג','מל','ליטר','ל','יח','יחידות','של','עם','בטעם','מארז','x'].map(spNorm));
 function spTok(n){let t=spNorm(n).replace(/(\d)([^\d\s.,%])/g,'$1 $2').replace(/([^\d\s.,])(\d)/g,'$1 $2');return t.split(/[^0-9a-zא-ת]+/).filter(w=>w.length>=2&&!SPSTOP.has(w))}
@@ -2988,18 +2991,42 @@ const PACK=/\d\s*[*xX×]\s*\d|מארז|שישי+[הת]|רביעי+[הת]|שלי�
 /* words that make a different version of a product (dark, light, mini pack...): a search without them prefers the regular one */
 const SP_VAR=/מריר|אומגה|בקטנה|אותיות|עמיד|לייט|דיאט|זירו|מופחת|אורגני|ללא גלוטן|ללא סוכר|ללא לקטוז|טבעוני|פרוס|מיני|ביו/g;
 const PACK_W=/מארז|שישי+[הת]|רביעי+[הת]|שלישי+[הת]|זוגי+[הת]|six.?pack/gi;
-async function spFind(q,barcode,loose){let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);/* pack words are not in the chains' product names; the pack is matched by its size (6*330) below */
+/* A word of the search that no product has: fix it the way people mistype on a phone or in voice typing, using only words that
+ really are in today's index. In this order: a Hebrew prefix (ה/ו/ב/ל/מ/ש/כ + word), one wrong, missing, extra or swapped letter,
+ and two words written together ("קוקהקולה"). A word that matches nothing stays as it is (it then simply finds nothing). */
+const SP_KNOWN=new Set(['לא','ידוע','כללי']);/* words left out of the index because almost every product has them */
+const spIx=t=>spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');
+function spEd1(a,b){if(a===b)return true;const la=a.length,lb=b.length;if(Math.abs(la-lb)>1)return false;let i=0;while(i<la&&i<lb&&a[i]===b[i])i++;
+ if(la===lb){if(a.slice(i+1)===b.slice(i+1))return true;return a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2)}
+ return la>lb?a.slice(i+1)===b.slice(i):a.slice(i)===b.slice(i+1)}
+async function spFix(t,ctx,alone){if(t.length<3||/\d/.test(t)||SP_KNOWN.has(t))return [t];const ix=await spIx(t);if(ix[t])return [t];
+ if(/^[הובלמשכ][א-ת]{2,}$/.test(t)){const u=t.slice(1),iu=await spIx(u);if(iu[u])return [u]}
+ /* a fixed word must sit with another word of the search in at least one real product ("מקלדת Logitech" is not "מקלות") */
+ const fit=l=>alone||l.some(c=>ctx.has(c));
+ if(t.length>=4){let best=null,bn=0;for(const sh of [...new Set([t.slice(0,2),t[0]+t[2]])]){const I=sh===t.slice(0,2)?ix:await spIx(sh);
+   for(const k in I){if(k.length>=t.length-1&&k.length<=t.length+1&&I[k].length>bn&&spEd1(t,k)&&fit(I[k])){best=k;bn=I[k].length}}}if(best)return [best]}
+ if(t.length>=5){let sp=null;for(let i=2;i<=t.length-2;i++){const a=t.slice(0,i),b=t.slice(i);if(!(ix[a]||SP_KNOWN.has(a)))continue;const ib=await spIx(b);
+   if(!(ib[b]||SP_KNOWN.has(b)))continue;const A=ix[a]||[],B=new Set(ib[b]||[]);if(A.length&&B.size&&!A.some(c=>B.has(c)))continue;
+   if(!sp||Math.min(a.length,b.length)>Math.min(sp[0].length,sp[1].length))sp=[a,b]}if(sp)return sp}
+ return [t]}
+async function spFind(q,barcode,loose){let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);
+ if(!barcode&&toks.length){const has=await Promise.all(toks.map(async t=>((await spIx(t))[t])||null));/* products that have another word of the search, for the check above */
+  toks=[...new Set((await Promise.all(toks.map((t,i)=>spFix(t,new Set(has.filter((l,j)=>j!==i&&l&&!/\d/.test(toks[j])).flat()),!toks.some((w,j)=>j!==i&&!/\d/.test(w))).catch(()=>[t])))).flat())].slice(0,8)}
+ /* single letters at the end of a cut name ("ריטר חלב עם פ") tell two products apart: used only to order the results */
+ const ql=spNorm(q).split(/[^א-תa-z0-9]+/).filter(w=>w.length===1&&/[א-ת]/.test(w));/* pack words are not in the chains' product names; the pack is matched by its size (6*330) below */
  let codes=[];
  if(barcode){codes=[String(barcode).replace(/^0+/,'')]}
- else{if(!toks.length)return null;const one=toks.length<2&&!loose&&!(PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q));
-  const sc=new Map();await Promise.all(toks.map(async t=>{const ix=await spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');(ix[t]||[]).forEach(c=>sc.set(c,(sc.get(c)||0)+1))}));
-  const pk0=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);const need=loose?toks.length:one?1:pk0?Math.max(1,toks.length-1):Math.max(2,Math.ceil(toks.length*0.6));/* a pack search may miss a generic word ('בירה') that the pack's name leaves out; the pack check below keeps it honest */codes=[...sc.entries()].filter(e=>e[1]>=need&&(!one||/^p\d\d$/.test(e[0]))).sort((a,b)=>b[1]-a[1]).slice(0,loose?40:30).map(e=>e[0])}
+ else{if(!toks.length)return null;const one=toks.length<2&&!loose&&!/\d/.test(q)&&!(PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q));/* one word with a number ("חלב 3%", "קוטג 5%") is a real search */
+  const sc=new Map();let nGone=0;await Promise.all(toks.map(async t=>{const ix=await spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');if(!ix[t]&&/^\d+(\.\d+)?$/.test(t))nGone++;(ix[t]||[]).forEach(c=>sc.set(c,(sc.get(c)||0)+1))}));
+  /* a very common number ("500") is left out of the index: it is checked below by the numbers in the name, not counted here */
+  const nT=toks.length-nGone;
+  const pk0=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);const need=loose?nT:one||nT<2?1:pk0?Math.max(1,nT-1):Math.max(2,Math.ceil(nT*0.6));/* a pack search may miss a generic word ('בירה') that the pack's name leaves out; the pack check below keeps it honest */codes=[...sc.entries()].filter(e=>e[1]>=need&&(!one||/^p\d\d$/.test(e[0]))).sort((a,b)=>b[1]-a[1]).slice(0,loose?40:30).map(e=>e[0])}
  if(!codes.length)return null;
  const cand=(await Promise.all(codes.map(async c=>{const sh=await spGet('p/'+c.slice(-2)+'.json');return sh[c]?Object.assign({code:c},sh[c]):null}))).filter(Boolean);
  if(!cand.length)return null;
  /* best match: most words of the search in the name or size, fewest extra words; for a short list line, the product most chains sell */
  const nums=t=>(String(t||'').replace(/(\d),(\d)/g,'$1.$2').match(/\d+(?:\.\d+)?/g)||[]).map(Number),qn=nums(q);
- const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)});
+ const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)+(ql.length?ql.filter(l=>spNorm(c.n).split(/[^א-תa-z0-9]+/).includes(l)).length*0.3:0)});
  cand.sort((a,b)=>b._sc-a._sc);let best=cand[0];/* a pack was asked for (six-pack, 6 bottles...): take the best-matching pack; a single unit is never shown as the pack's price */if(qPack&&!barcode&&!PACK.test(best.n+' '+(best.s||''))){const pb=cand.find(c=>PACK.test(c.n+' '+(c.s||''))&&c._sc>=1);if(!pb)return null;best=pb}if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5))return null;
  best._nums=nums;best._qn=qn;return best}
 
@@ -3036,7 +3063,7 @@ async function shelfShow(codes){let el=$('slf');if(!el){el=document.createElemen
  el.innerHTML='<div class="shp tall"><b>🛒 '+esc(tr('מוצרים מהמדף'))+'</b><p class="fine">'+esc(tr('מחפש מחירים ברשתות…'))+'</p></div>';el.classList.add('on');
  const chains=await spGet('chains.json').catch(()=>({}));const rows=[];
  for(const c of codes.slice(0,8)){const p=await spFind('',c).catch(()=>null);if(!p||!p.c){rows.push({c,none:1});continue}
-  const L=Object.entries(p.c).map(([k,v])=>({n:chains[k]||k,pr:+(Array.isArray(v)?v[0]:v)})).filter(x=>x.pr>0).sort((a,b)=>a.pr-b.pr);
+  const L=Object.entries(p.c).map(([k,v])=>({n:tr(chains[k]||k),pr:+(Array.isArray(v)?v[0]:v)})).filter(x=>x.pr>0).sort((a,b)=>a.pr-b.pr);
   rows.push({c,name:p.n+(p.s&&p.s!='---'&&!/לא ידוע/.test(p.s)&&!String(p.n).includes(p.s)?' · '+p.s:''),lo:L[0],hi:L[L.length-1],n:L.length})}
  el.innerHTML='<div class="shp tall"><b>🛒 '+esc(tr('מוצרים מהמדף'))+'</b><p class="fine">'+esc(tr('המחירים מהקבצים שהרשתות מפרסמות לפי חוק. מבצעים ומועדון לא כלולים.'))+'</p>'+
   rows.map(r=>r.none?'<div class="slr"><span>'+esc(tr('ברקוד'))+' <bdi>'+esc(r.c)+'</bdi></span><small>'+esc(tr('לא נמצא בקבצי הרשתות'))+'</small></div>':
@@ -3338,6 +3365,11 @@ html.dark .ialg,html[data-theme=dark] .ialg{background:#3a1212;color:#ffd6d6}
 .idiet{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.idiet span{background:var(--chip);border-radius:999px;padding:5px 10px;font-size:13px;font-weight:700}
 .ingt{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0}.ingt td{padding:6px 4px;border-bottom:1px solid var(--line)}.ingt td:last-child{text-align:end;font-weight:700}
 .ingk{font-weight:800;margin:14px 2px 4px;font-size:15px}
+
+/* contrast fixes (axe, 11.12.2026): darker ink on light backgrounds only; dark mode keeps its colours */
+html .slp b,html .tcard .tx2 em{color:light-dark(#075e55,#3fd8c3)}
+#kGap{color:light-dark(#b23a1c,#ff7a59)!important}
+html .wa{background:#0f7a3d!important;color:#fff!important}
 </style>
 </body>
 </html>

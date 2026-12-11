@@ -15,18 +15,24 @@ const ALLOWED_ORIGINS = [
 //   ALLOW_ANTHROPIC, ALLOW_SERPER, ALLOW_SERPAPI, ALLOW_BRIGHTDATA, ALLOW_ADMITAD_JOIN, ALLOW_GOOGLE_PLAY_WRITE
 // The value must be exactly "approved until YYYY-MM-DD", a date from today up to 92 days ahead. Any other value, a
 // past date or a date too far ahead keeps it closed, so an old approval expires by itself.
-const MONEY_VARS = { anthropic: 'ALLOW_ANTHROPIC', serper: 'ALLOW_SERPER', serpapi: 'ALLOW_SERPAPI', brightdata: 'ALLOW_BRIGHTDATA', admitad_join: 'ALLOW_ADMITAD_JOIN', google_play_write: 'ALLOW_GOOGLE_PLAY_WRITE' };
+const MONEY_VARS = { anthropic: 'ALLOW_ANTHROPIC', serper: 'ALLOW_SERPER', serpapi: 'ALLOW_SERPAPI', brightdata: 'ALLOW_BRIGHTDATA', admitad_join: 'ALLOW_ADMITAD_JOIN', google_play_write: 'ALLOW_GOOGLE_PLAY_WRITE', ai_other: 'ALLOW_AI_OTHER' };
 function moneyKind(url, init) {
   let u; try { u = new URL(typeof url === 'string' ? url : (url && url.url) || String(url)); } catch { return 'unreadable'; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'unreadable';
   const h = u.hostname.toLowerCase().replace(/\.+$/, ''), method = String((init && init.method) || (url && url.method) || 'GET').toUpperCase();
   const is = d => h === d || h.endsWith('.' + d);
+  // Paid AI reached through someone else's address (found by a controlled bypass test, 11.12.2026): Cloudflare AI Gateway,
+  // Google Vertex, AWS Bedrock, Workers AI over REST, OpenAI, Gemini. Claude through any of them counts as Anthropic.
+  const p = u.pathname.toLowerCase();
+  if (h === 'gateway.ai.cloudflare.com' || h.endsWith('aiplatform.googleapis.com') || /^bedrock(-runtime|-agent-runtime)?[.-]/.test(h) && is('amazonaws.com')
+    || h === 'api.cloudflare.com' && /\/ai\//.test(p) || is('openai.com') || h === 'generativelanguage.googleapis.com')
+    return /anthropic|claude/.test(p) ? 'anthropic' : 'ai_other';
   if (is('anthropic.com') || is('claude.ai')) return h === 'api.anthropic.com' && u.pathname.startsWith('/v1/organizations/') && method === 'GET' ? null : 'anthropic';
   if (is('serper.dev')) return 'serper';
   if (is('serpapi.com')) return 'serpapi';
   if (is('brightdata.com') || is('superproxy.io') || is('luminati.io') || is('lum-superproxy.io')) return 'brightdata';
   if (is('admitad.com') && method !== 'GET' && !/^\/token\/?$/.test(u.pathname)) return 'admitad_join';
-  if (h === 'androidpublisher.googleapis.com' && method !== 'GET') return 'google_play_write';
+  if ((h === 'androidpublisher.googleapis.com' || is('googleapis.com') && p.startsWith('/androidpublisher')) && method !== 'GET') return 'google_play_write';
   return null;
 }
 function moneyOpen(env, kind) {
@@ -2118,7 +2124,11 @@ async function storeBranches(env, ctx, o, sub) {
 // The map search for branches is free, so it can start early, while the store pages are still being read.
 // Branches come from the daily OpenStreetMap extract (data branch, geo/chain/<key>.json): one small file per chain name.
 // The public Overpass servers are used only if the owner turns OSM_LIVE on (their rules do not allow commercial apps).
-const DATA_GEO = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/geo/';
+// The daily data (same files as the app reads). The separate public data-only repository is used as soon as it exists
+// (step 1 of making the code repository private); until then the old place. Checked once per worker start.
+const DATA_OLD = 'https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/geo/', DATA_NEXT = 'https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/geo/';
+let DATA_GEO = DATA_OLD, DATA_P = null;
+function dataReady() { return DATA_P || (DATA_P = fetch(DATA_NEXT.replace(/geo\/$/, '') + 'meta.json', { signal: AbortSignal.timeout(3000) }).then(r => { if (r.ok) DATA_GEO = DATA_NEXT; }).catch(() => {})); }
 // The same key in data/geo.py and index.html: keep the three identical.
 function chainKey(name) {
   const k = String(name || '').toLowerCase().replace(/[^0-9a-z\u0590-\u05ff]/g, '');
@@ -3875,6 +3885,7 @@ async function ipCode(env, ip) {
 export default {
   async fetch(request, env, ctx) {
     MONEY_ENV = env;
+    dataReady();   // not awaited: the first requests use the old place, which works until the repository goes private
     const rawIp = request.headers.get('CF-Connecting-IP');
     if (rawIp) { const h = new Headers(request.headers); h.set('CF-Connecting-IP', await ipCode(env, rawIp)); h.delete('X-Forwarded-For'); h.delete('True-Client-IP'); request = new Request(request, { headers: h }); }
     const origin = request.headers.get('Origin') || '';
@@ -3956,6 +3967,7 @@ export default {
   // Counted by sampling (1 in 20), so watching costs almost nothing. The owner is told at 70%, before anything stops.
   async scheduled(event, env, ctx) {
       MONEY_ENV = env;
+      await dataReady();
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
       try { if (env.ADMITAD_CLIENT_ID && !(await isOff(env, 'src_admitad'))) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
