@@ -3,7 +3,7 @@
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   BACKUP_KEY  the same value as the BACKUP_KEY secret in Cloudflare (24+ characters)
 #   BACKUP_PASS a long password; the backup is encrypted with it, so only you can open it
-# Kept as a workflow artifact for 90 days. To open one:  openssl enc -d -aes-256-cbc -pbkdf2 -in backup.json.enc -out backup.json
+# Kept as a workflow artifact for 14 days (the repository is public: artifacts are encrypted, and kept short). To open one:  openssl enc -d -aes-256-cbc -pbkdf2 -in backup.json.enc -out backup.json
 name: Daily backup
 on:
   schedule:
@@ -32,5 +32,5 @@ jobs:
         with:
           name: chipi-backup-${{ github.run_id }}
           path: backup.json.enc
-          retention-days: 90
+          retention-days: 14
           if-no-files-found: ignore

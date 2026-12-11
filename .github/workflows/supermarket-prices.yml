@@ -36,9 +36,13 @@ jobs:
         run: python data/cars.py out
         continue-on-error: true
       - name: Stores with an open product search (checked daily)
+        # Off while live store checks are off in the app (staged launch): no store site is read for nothing.
+        if: ${{ vars.LIVE_SOURCES == '1' }}
         run: python data/stores.py out
         continue-on-error: true
       - name: Model-code index from store sitemaps (only stores that allow it and answer normally)
+        # Off while live store checks are off in the app (staged launch): no store site is read for nothing.
+        if: ${{ vars.LIVE_SOURCES == '1' }}
         run: cd data && python sitemaps.py ../out
         continue-on-error: true
       - name: Publish to the data branch (no history, so the repository stays small)
