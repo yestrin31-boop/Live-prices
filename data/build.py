@@ -231,6 +231,16 @@ def write(data, chains):
     for k, v in shards.items():
         with open(f'{OUT}/p/{k}.json', 'w', encoding='utf-8') as f:
             json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
+    # The same products in 1,000 small files (last 3 digits of the code) instead of 100: a search downloads about a
+    # tenth as much (measured 11.12.2026). p/ stays for app versions still in phones' cache; meta.json says p3 exists.
+    os.makedirs(OUT + '/p3', exist_ok=True)
+    small = collections.defaultdict(dict)
+    for v in shards.values():
+        for code, x in v.items():
+            small[code[-3:].rjust(3, '_')][code] = x
+    for k, v in small.items():
+        with open(f'{OUT}/p3/{k}.json', 'w', encoding='utf-8') as f:
+            json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
     pop = {c: len(d) for sh in shards.values() for c, d in ((c, x['c']) for c, x in sh.items())}
     for k, v in index.items():
         # very common words (more than 4000 products) do not help to find a product.
@@ -242,7 +252,7 @@ def write(data, chains):
     with open(f'{OUT}/chains.json', 'w', encoding='utf-8') as f:
         json.dump(chains, f, ensure_ascii=False)
     with open(f'{OUT}/meta.json', 'w', encoding='utf-8') as f:
-        json.dump({'date': time.strftime('%Y-%m-%d'), 'products': kept, 'chains': len(chains)}, f)
+        json.dump({'date': time.strftime('%Y-%m-%d'), 'products': kept, 'chains': len(chains), 'p3': 1}, f)
     log('products', kept, 'chains', len(chains))
 
 
