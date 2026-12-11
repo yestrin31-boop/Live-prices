@@ -2495,7 +2495,8 @@ async function guessPhoto(blob){
 async function barcodeName(code){
  const tries=[async()=>{const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=product_name,product_name_he,brands');const j=await r.json();const p=j&&j.product;return p?[p.brands,p.product_name_he||p.product_name].filter(Boolean).join(' '):''},
   async()=>{const r=await fetch('https://world.openbeautyfacts.org/api/v2/product/'+code+'.json?fields=product_name,brands');const j=await r.json();const p=j&&j.product;return p?[p.brands,p.product_name].filter(Boolean).join(' '):''},
-  async()=>{const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+code);const j=await r.json();return j&&j.items&&j.items[0]?j.items[0].title:''}];
+  /* UPCitemdb's keyless 'trial' endpoint: commercial use is not clearly allowed by its terms, so it stays off until checked */
+  async()=>{if(!window.CHIPI_UPC_OK)return '';const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+code);const j=await r.json();return j&&j.items&&j.items[0]?j.items[0].title:''}];
  for(const t of tries){try{const n=await Promise.race([t(),new Promise(r=>setTimeout(()=>r(''),5000))]);if(n&&n.trim())return n.trim().slice(0,80)}catch(e){}}
  return ''}
 async function photoFallback(my,opts,th,why){

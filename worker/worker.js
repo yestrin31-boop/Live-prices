@@ -620,9 +620,10 @@ async function usdIls(ctx) {
   const hit = await cache.match(key);
   if (hit) return Number(await hit.text()) || FALLBACK_USD_ILS;
   try {
-    const r = await fetch('https://open.er-api.com/v6/latest/USD');
+    // Bank of Israel representative rate (an official public source), instead of a third-party rate API that requires a credit link
+    const r = await fetch('https://boi.org.il/PublicApi/GetExchangeRate?key=USD', { signal: AbortSignal.timeout(8000) });
     const j = await r.json();
-    const rate = Number(j && j.rates && j.rates.ILS);
+    const rate = Number(j && (j.currentExchangeRate || j.CurrentExchangeRate));
     if (rate > 2 && rate < 6) {
       ctx.waitUntil(cache.put(key, new Response(String(rate), { headers: { 'Cache-Control': 'max-age=43200' } })));
       return rate;
