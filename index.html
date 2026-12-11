@@ -1804,7 +1804,8 @@ function costBox(L,A){const sum=k=>r10(L.filter(x=>x.k==k).reduce((a,x)=>a+(x.v|
  const exc=L.filter(x=>x.k=='exc'),unk=L.filter(x=>x.k=='unk');const hasA=A!=null&&A>0;
  const st=!hasA?'':known>A?'❌ '+tr('הידוע כבר יותר מהתקציב'):unk.length?'⚠️ '+tr('הידוע נכנס בתקציב, אבל יש עלויות לא ידועות'):'✅ '+tr('נכנס בתקציב לפי ההערכה');
  return '<div class="cbx">'+(st?'<p><b>'+st+'</b></p>':'')+
-  '<p class="fine">✔️ '+tr('מאומת:')+' '+nis(ver)+' · ≈ '+tr('משוער:')+' '+nis(est)+' · '+tr('סה״כ ידוע:')+' '+nis(known)+'</p>'+
+  /* "verified: 0 ₪" read as "nothing was checked" (owner, 11.12.2026): the verified part shows only when there is one */
+  '<p class="fine">'+(ver>0?'✔️ '+tr('מאומת:')+' '+nis(ver)+' · ≈ '+tr('משוער:')+' '+nis(est)+' · '+tr('סה״כ ידוע:')+' '+nis(known):'≈ '+tr('הערכה לפי מחירי היום:')+' '+nis(known))+'</p>'+
   (exc.length?'<p class="fine">➖ '+tr('לא נכלל:')+' '+exc.map(x=>x.h).join(', ')+'</p>':'')+
   (unk.length?'<p class="fine">❔ '+tr('לא ידוע:')+' '+unk.map(x=>x.h).join(', ')+'</p>':'')+
   (hasA?'<p class="fine">💰 '+tr('יתרה אחרי הידוע:')+' '+nis(r10(A-known))+(unk.length?' ('+tr('לפני העלויות הלא ידועות')+')':'')+'</p>':'')+'</div>'}
@@ -1886,14 +1887,19 @@ function planNear(x){if(!x||!x.name)return '';const nm=esc(String(x.name).replac
 TLS_HTML.budget='<h1>💸 מה אפשר לעשות עם התקציב שלי?</h1><p class="upd">כותבים סכום וכמה אנשים. צ׳יפי מציע אפשרויות לפי מחירים אמיתיים מהיום, ומסמן מה נכנס בתקציב.</p><div class="row"><div><label for="bgA">תקציב ₪</label><input id="bgA" type="number" inputmode="decimal" min="0" value="100"></div><div><label for="bgN">כמה אנשים</label><input id="bgN" type="number" inputmode="numeric" min="1" max="20" value="2"></div></div><div class="dbr"><input id="bgTo" placeholder="איפה? עיר או מקום (או השאר ריק ונחפש לידך)" aria-label="איפה" onkeydown="if(event.key==\'Enter\')budgetDraw()"><button type="button" onclick="budgetDraw()">הצע לי</button></div><div id="bgOut"></div>';
 async function budgetDraw(){const o=$('bgOut');if(!o)return;const A=Math.max(0,+(($('bgA')||{}).value||0)||0),n=Math.max(1,Math.min(20,+(($('bgN')||{}).value||2)||2)),dest=(($('bgTo')||{}).value||'').trim();
  busy(o,'💸 בודק מה נכנס בתקציב…');await fuelLoad();const me=await where().catch(()=>null);const at=dest?cityLL(dest):me;
- const [pic,pasta,lent,shak]=await Promise.all([costItems(PLANS.family[2],n),homeCost('פסטה ברוטב עגבניות',n),homeCost('מרק עדשים',n),homeCost('שקשוקה',n)]);
+ const PK=n<=2?['date','movie','brunch','shabbat']:['bbq','shabbat','friends','brunch','movie'];
+ const [pic,pasta,lent,shak,...PR]=await Promise.all([costItems(PLANS.family[2],n),homeCost('פסטה ברוטב עגבניות',n),homeCost('מרק עדשים',n),homeCost('שקשוקה',n),...PK.map(k=>costItems(PLANS[k][2],n).catch(()=>null))]);
  const pl=at?await funNear(at,me,FREEISH):null;if(!document.body.contains(o))return;
  const opts=[];const miss=r=>r.miss.map(q=>({k:'unk',h:esc(q)}));
  if(pl&&pl.length){const p0=pl[0],fc=p0.dm!=null&&p0.dm>0.8?tripCost(p0.dm)||0:0;
   opts.push(['🌳 '+tr('יום בחוץ עם פיקניק'),[{k:'est',v:pic.total},...(fc?[{k:'est',v:fc}]:[]),{k:'unk',h:tr('כניסה (בדרך כלל חינם, לא מאומת)')},{k:'exc',h:tr('חניה')},...miss(pic)],tr('סל פיקניק מהסופר')+' · <bdi data-noi18n>'+esc(p0.name)+'</bdi>',"openTool('plan');setTimeout(()=>planPick('family'),300)"])}
  [[shak,'שקשוקה'],[pasta,'פסטה ברוטב עגבניות'],[lent,'מרק עדשים']].forEach(([r,nm])=>{if(r&&r.parts.length)opts.push(['🍳 '+tr('ארוחת ערב בבית:')+' '+tr(nm),[{k:'est',v:r.total},{k:'exc',h:tr('תבלינים')},...miss(r)],tr('לפי מחירי הסופר של היום'),"openTool('home')"])});
+ /* whole plans from "בול בשבילך" for this many people, priced at the till: a 200 ₪ budget is not only a 6 ₪ soup (11.12.2026) */
+ PK.forEach((k,i)=>{const r=PR[i];if(r&&r.parts.length){const P=PLANS[k];opts.push([P[0]+' '+tr(P[1]),[{k:'est',v:r.buy||r.total},...(P[5]||[]).map(h=>({k:'exc',h:tr(h)})),...miss(r)],tr('רשימת קניות מלאה ל־{n}, לפי מחירי הסופר של היום').replace('{n}',n),"openTool('plan');setTimeout(()=>{try{$('plN').value="+n+";$('plN').dataset.set=1;planPick('"+k+"')}catch(e){}},300)"])}});
  (DEALS||[]).filter(x=>x.after&&x.after<=A).slice(0,3).forEach(x=>opts.push(['🔥 '+esc(x.title),[{k:x.checked=='page'?'ver':'est',v:x.after}],esc(x.store||'')+' · '+tr(x.checked=='page'?'המחיר מופיע בדף העסק':'מחיר לפי העסק'),"openTool('deals')"]));
- const known=L=>L.filter(x=>x.k=='ver'||x.k=='est').reduce((a,x)=>a+(x.v||0),0);opts.sort((a,b)=>known(a[1])-known(b[1]));
+ const known=L=>L.filter(x=>x.k=='ver'||x.k=='est').reduce((a,x)=>a+(x.v||0),0);
+ /* what fits the budget first, the fullest use of it first; then what is over the budget */
+ opts.sort((a,b)=>{const ka=known(a[1]),kb=known(b[1]),fa=A>0&&ka<=A?0:1,fb=A>0&&kb<=A?0:1;return fa-fb||(A>0?kb-ka:ka-kb)});
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('עם')+' '+nis(A)+' '+tr('ל־')+n+' '+tr('אנשים')+'</b><small>'+tr('לכל אפשרות: מה מאומת, מה משוער, מה לא נכלל ומה לא ידוע.')+'</small></span></div>'+
   opts.map(([h,L,s2,go])=>{const k=r10(known(L)),unk=L.some(x=>x.k=='unk');return '<div class="fst"><span class="fic" aria-hidden="true">'+(k>A?'❌':unk?'⚠️':'✅')+'</span><span class="fnm"><b>'+h+'</b><small>'+s2+'</small>'+costBox(L,A)+'</span><button type="button" class="fgo2" onclick="'+go+'">'+tr('פתח')+'</button></div>'}).join('')+
   '<p class="fine">🍽️ '+tr('מסעדות: עוד אין לנו מחירי מנות אמיתיים, ולכן הן לא מוצעות כאן. הן יופיעו כשמסעדות יפרסמו תפריטים בצ׳יפי.')+'</p>';try{trNode(o)}catch(e){}}
