@@ -1754,9 +1754,10 @@ const DISHES=[
  ['כריך טונה',[['לחם אחיד',100,'g'],['טונה בשמן',80,'g'],['מלפפון',50,'g']]],
  ['חומוס עם פיתה',[['סלט חומוס',150,'g'],['פיתה אנג׳ל',110,'g'],['עגבניות',80,'g']]],
  ['סלמון ותפוחי אדמה',[['פילה סלמון',180,'g'],['תפוחי אדמה',250,'g'],['שמן זית',10,'g']]]];
-function pkgSize(p){if(p.w)return {g:1000};{const n=String(p.n||'').match(/(\d+)\s*(?:יח|יחידות|יחי)/);const ss=String(p.s||'').match(/^([\d.]+)\s*(יחידות|יח)/);if(n&&+n[1]>1&&(!ss||+ss[1]<=1))return {u:+n[1]}}const m=String(p.s||'').match(/([\d.]+)\s*(גרם|קילוגרם|מיליליטר|ליטר|יחידות|יח)/)||String(p.n||'').match(/(\d+)\s*(גרם|גר|ג|יח)/);if(!m)return null;const q=+m[1],u=m[2];
+function pkgSize(p){if(p.w)return {g:1000};/* egg cartons: the chains publish "1 unit" for a carton named "ביצים גדול L 12"; the count in the name wins (round 12: shakshuka for 2 came to 99.6 ₪, one egg at 14.54 ₪) */{const n=String(p.n||'');if(/ביצ/.test(n)){const m=n.match(/(?:^|[^\d])(6|10|12|18|20|24|30)(?:[^\d]|$)/);if(m)return {u:+m[1]}}}{const n=String(p.n||'').match(/(\d+)\s*(?:יח|יחידות|יחי)/);const ss=String(p.s||'').match(/^([\d.]+)\s*(יחידות|יח)/);if(n&&+n[1]>1&&(!ss||+ss[1]<=1))return {u:+n[1]}}const m=String(p.s||'').match(/([\d.]+)\s*(גרם|קילוגרם|מיליליטר|ליטר|יחידות|יח)/)||String(p.n||'').match(/(\d+)\s*(גרם|גר|ג|יח)/);if(!m)return null;const q=+m[1],u=m[2];
  return u.startsWith('ק')?{g:q*1000}:u=='ליטר'?{g:q*1000}:/^(גרם|גר|ג|מיליליטר)$/.test(u)?{g:q}:{u:q}}
 async function homeCost(name,serv){const D=DISHES.find(d=>d[0]==name);if(!D)return null;return costItems(D[1],serv)}
+window.homeCost=homeCost;window.DISHES_ALL=()=>DISHES.map(d=>d[0]);/* for the result tests */
 async function homeDraw(){const o=$('hmOut');if(!o)return;const name=($('hmD')||{}).value,serv=Math.max(1,Math.min(12,+(($('hmS')||{}).value||2)||2)),out=+(($('hmP')||{}).value||0);
  o.innerHTML='<div class="mood think" role="status">'+chipi('think',52)+'<span><b>'+tr('🍳 מחשב לפי מחירי הסופר של היום…')+'</b></span></div>';
  const r=await homeCost(name,serv);if(!document.body.contains(o))return;if(!r||!r.parts.length){o.innerHTML='<p class="why">'+tr('לא מצאנו מספיק מחירים למצרכים של המנה הזאת.')+'</p>';return}
