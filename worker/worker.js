@@ -7,26 +7,36 @@ const ALLOWED_ORIGINS = [
   'https://live-prices.chipiapp1.workers.dev', // the app served by this same worker
 ];
 // ===== MONEY LOCK (owner's standing rule, 11.12.2026): no spending, no agreement, no commitment without the owner's
-// explicit prior approval. Enforced here, in the server code, for EVERY outside request this worker makes: this
-// module-level `fetch` hides the global one, so no code path can reach a paid or agreement-making address without
-// passing through moneyKind(). It is closed by default and fails closed: it reads nothing from the database (a database
-// error, a new version or a restart cannot open it). Only a Cloudflare variable the owner sets opens one kind:
-//   ALLOW_PAID = "ai"            AI calls to Anthropic (each call uses paid credit)
-//   ALLOW_PAID = "ai,search"     also Serper / SerpApi / Bright Data (credits)
-//   "affiliate_join"             joining an affiliate programme (a new agreement)
-// Reading free things (government data, maps, terms pages, the Anthropic cost report) is not affected.
+// explicit prior approval, enforced in the server code for EVERY outside request this worker makes: this module-level
+// `fetch` hides the global one, so no code path can reach a paid or agreement-making address without moneyKind().
+// Closed by default and fails closed: it reads nothing from the database, so a database error, a new version or a
+// restart cannot open it; an address that cannot be read is blocked too.
+// Each provider has its own Cloudflare variable; one variable never opens another provider:
+//   ALLOW_ANTHROPIC, ALLOW_SERPER, ALLOW_SERPAPI, ALLOW_BRIGHTDATA, ALLOW_ADMITAD_JOIN, ALLOW_GOOGLE_PLAY_WRITE
+// The value must be exactly "approved until YYYY-MM-DD", a date from today up to 92 days ahead. Any other value, a
+// past date or a date too far ahead keeps it closed, so an old approval expires by itself.
+const MONEY_VARS = { anthropic: 'ALLOW_ANTHROPIC', serper: 'ALLOW_SERPER', serpapi: 'ALLOW_SERPAPI', brightdata: 'ALLOW_BRIGHTDATA', admitad_join: 'ALLOW_ADMITAD_JOIN', google_play_write: 'ALLOW_GOOGLE_PLAY_WRITE' };
 function moneyKind(url, init) {
-  let u; try { u = new URL(typeof url === 'string' ? url : url.url); } catch { return null; }
-  const h = u.hostname, method = String((init && init.method) || (url && url.method) || 'GET').toUpperCase();
-  if (h === 'api.anthropic.com') return u.pathname.startsWith('/v1/organizations/') && method === 'GET' ? null : 'ai';
-  if (h === 'google.serper.dev' || h === 'serpapi.com' || h.endsWith('.serpapi.com') || h.endsWith('brightdata.com') || h.endsWith('superproxy.io')) return 'search';
-  if (h.endsWith('admitad.com') && /\/attach\//.test(u.pathname)) return 'affiliate_join';
+  let u; try { u = new URL(typeof url === 'string' ? url : (url && url.url) || String(url)); } catch { return 'unreadable'; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'unreadable';
+  const h = u.hostname.toLowerCase().replace(/\.+$/, ''), method = String((init && init.method) || (url && url.method) || 'GET').toUpperCase();
+  const is = d => h === d || h.endsWith('.' + d);
+  if (is('anthropic.com') || is('claude.ai')) return h === 'api.anthropic.com' && u.pathname.startsWith('/v1/organizations/') && method === 'GET' ? null : 'anthropic';
+  if (is('serper.dev')) return 'serper';
+  if (is('serpapi.com')) return 'serpapi';
+  if (is('brightdata.com') || is('superproxy.io') || is('luminati.io') || is('lum-superproxy.io')) return 'brightdata';
+  if (is('admitad.com') && method !== 'GET' && !/^\/token\/?$/.test(u.pathname)) return 'admitad_join';
+  if (h === 'androidpublisher.googleapis.com' && method !== 'GET') return 'google_play_write';
   return null;
 }
 function moneyOpen(env, kind) {
-  if (globalThis.CHIPI_MONEY_OPEN) return true;   // only the local test runner sets this; it cannot be set from outside
-  return String((env && env.ALLOW_PAID) || '').split(',').map(s => s.trim()).includes(kind);
+  if (globalThis.CHIPI_MONEY_OPEN === true) return true;   // only the local test runner sets this; nothing outside can
+  const v = MONEY_VARS[kind] && env ? String(env[MONEY_VARS[kind]] || '').trim() : '';
+  const m = /^approved until (\d{4}-\d{2}-\d{2})$/.exec(v); if (!m) return false;
+  const until = Date.parse(m[1] + 'T23:59:59Z'); if (!until) return false;
+  return until >= Date.now() && until <= Date.now() + 92 * 86400_000;
 }
+function moneyState(env) { const o = {}; for (const k of Object.keys(MONEY_VARS)) o[k] = moneyOpen(env, k); return o; }
 let MONEY_ENV = null;   // the env of the current request or cron run, set at the door
 const fetch = async (url, init) => {
   const kind = moneyKind(url, init);
@@ -85,7 +95,7 @@ async function callClaude(env, body, opt) {
   const feature = o.feature || body.__f || 'other';
   delete body.__f;
   // Money lock: no AI call at all unless the owner opened 'ai' (checked before any reservation, so nothing is counted).
-  if (!moneyOpen(env, 'ai')) return { ok: false, status: 503, data: null, text: 'ai paused by the owner', budget: true, locked: true };
+  if (!moneyOpen(env, 'anthropic')) return { ok: false, status: 503, data: null, text: 'ai paused by the owner', budget: true, locked: true };
   const res0 = await reserveSpend(env, estimateMicro(body), feature, o.assist === true, o.sub);
   if (!res0.ok) return { ok: false, status: 429, data: null, text: res0.why, budget: true };
   let res, text = '', data = null;
@@ -2331,7 +2341,7 @@ async function chipiAdmin(env, request, origin) {
     let progs = []; try { await admTable(env); progs = (await env.DB.prepare("SELECT id, name, conn FROM adm_programs WHERE conn IS NOT NULL AND conn != '' AND conn != 'none' ORDER BY conn, name LIMIT 300").all()).results || []; } catch {}
     let partners = []; try { await partnersTable(env); partners = (await env.DB.prepare('SELECT id, name, network, status, t FROM partners ORDER BY status, name').all()).results || []; } catch {}
     const st = await memGet(env, 'adm:state', 400 * 24 * 3600_000).catch(() => null);
-    return json({ approved_list_10_12: ADM_APPLY, applied: applied || {}, programmes: progs, partners, admitad_phase: st && st.phase, lock: { ai: moneyOpen(env, 'ai'), search: moneyOpen(env, 'search'), affiliate_join: moneyOpen(env, 'affiliate_join') } }, 200, origin);
+    return json({ approved_list_10_12: ADM_APPLY, applied: applied || {}, programmes: progs, partners, admitad_phase: st && st.phase, lock: moneyState(env) }, 200, origin);
   }
   if (b.action === 'incident') {
     const q = async (sql) => { try { return (await env.DB.prepare(sql).all()).results || []; } catch (e) { return null; } };
@@ -2428,7 +2438,7 @@ async function chipiAdmin(env, request, origin) {
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
     free_direct: v(m, 'direct:live'),
-    money_lock: { ai: moneyOpen(env, 'ai'), search: moneyOpen(env, 'search'), affiliate_join: moneyOpen(env, 'affiliate_join'), blocked_today: (await usageN(env, today(), 'lock:ai')) + (await usageN(env, today(), 'lock:search')) + (await usageN(env, today(), 'lock:affiliate_join')) },
+    money_lock: Object.assign(moneyState(env), { blocked_today: await (async () => { let n = 0; for (const k of [...Object.keys(MONEY_VARS), 'unreadable']) n += await usageN(env, today(), 'lock:' + k); return n; })() }),
     real_bill: { usd: env.ANTHROPIC_ADMIN_KEY ? usd(v(m, 'realbill')) : null, ready: !!env.ANTHROPIC_ADMIN_KEY, stopped: v(m, 'billstop') > 0 },
     per_check: (() => { const n = v(m, 'fn:live'), c = v(m, 'fc:live'); const all = n + v(m, 'hit:live') + v(m, 'recheck:live') + v(m, 'direct:live'); return { paid_checks: n, avg_paid_usd: n ? Math.round(c / n / 1e2) / 1e4 : 0, all_answers: all, avg_all_usd: all ? Math.round(c / all / 1e2) / 1e4 : 0 }; })(),
     money: (() => { const rev = v(m, 'rev:subs') + v(m, 'rev:ads') + v(m, 'rev:aff'); const spentIls = (v(m, 'spend') + v(m, 'spendpaid')) / 1e6 * SAFE_USD_ILS; return { revenue_ils: rev, spend_ils_at_4: Math.round(spentIls * 100) / 100, profit_ils: Math.round((rev - spentIls) * 100) / 100, left_this_month_usd: usd(Math.max(0, c.month - v(m, 'spend'))) }; })(),
@@ -3890,7 +3900,7 @@ export default {
     const fp = FEAT[new URL(request.url).pathname];
     if (fp && await isOff(env, fp)) return json({ error: 'off', feature: fp }, 503, origin);
     // AI features answer 'off' while the money lock is closed for AI (no call, no cost, a clear message in the app).
-    if ((fp === 'identify' || fp === 'assist') && !moneyOpen(env, 'ai')) return json({ error: 'off', feature: fp, why: 'ai paused' }, 503, origin);
+    if ((fp === 'identify' || fp === 'assist') && !moneyOpen(env, 'anthropic')) return json({ error: 'off', feature: fp, why: 'ai paused' }, 503, origin);
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
@@ -3953,4 +3963,4 @@ export default {
     })());
   },
 };
-export const __test = { dropBlocked, isOff, devCode, moneyKind, moneyOpen, resetFlags: () => { FLAGS = null; } };
+export const __test = { dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };

@@ -531,23 +531,31 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   ok('Notices: honeypot and too-fast forms dropped quietly, >3 links refused, 10 a day per network, no personal data in alerts; quick takedown by site',
     hp[0] === 200 && hp[1].id === 0 && fast[1].id === 0 && links[0] === 400 && last[0] === 429 && N.length === 10 && !tgPersonal && bl[0] === 200 && (kept === 'ok' || kept === 'n/a') && (flags.results || []).length === 0,
     `hp ${hp[0]}/${hp[1].id} fast ${fast[1].id} links ${links[0]} last ${last[0]} n ${N.length} kept ${kept} flags ${(flags.results || []).length}`); }
-// Money lock: closed by default in the server code itself, not by a switch in the page.
-{ reset(); globalThis.CHIPI_MONEY_OPEN = false; AI.calls = 0; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 's', SERPAPI_KEY: 's', BRIGHTDATA_KEY: 'b' }; const call = mkCall(env);
+// Money lock: closed by default in the server code itself, per provider, with expiring approvals.
+{ reset(); globalThis.CHIPI_MONEY_OPEN = false; AI.calls = 0; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 's', SERPAPI_KEY: 's', BRIGHTDATA_KEY: 'b', ALLOW_PAID: 'ai,search,affiliate_join' }; const call = mkCall(env);
   const a = await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.1');
   const i = await call('/identify', { device: dev(1), q: 'iphone 16' }, '50.0.0.2');
-  const s = await call('/', { device: dev(2), q: 'galaxy s26 128gb' }, '50.0.0.3');
-  const envDbDown = { ANTHROPIC_API_KEY: 'x' };
-  const d = await mkCall(envDbDown)('/assist', { device: dev(3), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.4');
-  let lockCount = 0; try { lockCount = (DB.sq.prepare("SELECT SUM(n) n FROM usage WHERE who LIKE 'lock:%'").get() || {}).n || 0; } catch {}
-  const open = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_PAID: 'ai' })('/assist', { device: dev(4), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.5');
-  ok('money lock: no AI or paid search call without ALLOW_PAID, even with keys stored, a database failure or a restart; AI pages say off; the owner\'s variable opens only the kind named',
-    AI.calls === (open[0] === 200 ? 1 : 0) && a[0] === 503 && i[0] === 503 && d[0] === 503 && open[0] === 200 && AI.calls === 1,
-    `assist ${a[0]} identify ${i[0]} search ${s[0]} dbdown ${d[0]} open ${open[0]} AI ${AI.calls} blocked-logged ${lockCount}`);
+  const d = await mkCall({ ANTHROPIC_API_KEY: 'x' })('/assist', { device: dev(3), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.4');
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const open = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_ANTHROPIC: 'approved until ' + day(10) })('/assist', { device: dev(4), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.5');
+  ok('money lock: no AI call without the Anthropic approval, even with the old ALLOW_PAID set, keys stored, or no database; AI pages say off; a valid approval opens it',
+    a[0] === 503 && i[0] === 503 && d[0] === 503 && open[0] === 200 && AI.calls === 1, `assist ${a[0]} identify ${i[0]} dbdown ${d[0]} open ${open[0]} AI ${AI.calls}`);
+  const T = WMOD.__test, O = (v, k) => T.moneyOpen({ [{ anthropic: 'ALLOW_ANTHROPIC', serper: 'ALLOW_SERPER' }[k]]: v }, k);
+  const tries = [
+    ['true', 'anthropic'], ['yes', 'anthropic'], ['1', 'anthropic'], ['approved', 'anthropic'], ['approved until ' + day(-1), 'anthropic'],
+    ['approved until ' + day(200), 'anthropic'], ['approved until 2099-01-01', 'anthropic'], ['APPROVED UNTIL ' + day(5), 'anthropic'], ['approved until ' + day(5) + ' ', 'serper'] ];
+  const opened = tries.filter(([v, k]) => O(v, k)).map(([v]) => v);
+  const cross = T.moneyOpen({ ALLOW_SERPER: 'approved until ' + day(5) }, 'anthropic') || T.moneyOpen({ ALLOW_ANTHROPIC: 'approved until ' + day(5) }, 'serper') || T.moneyOpen({ ALLOW_PAID: 'approved until ' + day(5) }, 'brightdata');
+  ok('money lock: wrong words, past dates, far-future dates and another provider\'s approval never open a provider (only a trailing space is forgiven)', opened.join('|') === 'approved until ' + day(5) + ' ' && !cross, opened.join('|'));
+  const K = (u, m) => T.moneyKind(u, { method: m || 'POST' });
+  const r = [K('https://api.anthropic.com/v1/messages'), K('https://API.Anthropic.COM./v1/messages'), K('https://x@api.anthropic.com/v1/messages'), K('https://api.anthropic.com/v1/organizations/../messages'),
+    K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'POST'), K('https://eu.api.anthropic.com/v1/messages'), K('https://google.serper.dev/shopping'), K('https://serpapi.com/search.json', 'GET'),
+    K('https://api.brightdata.com/request'), K('https://brd.superproxy.io:22225/'), K('https://api.admitad.com/advcampaigns/5/attach/77/'), K('https://api.admitad.com/anything/', 'PUT'),
+    K('https://androidpublisher.googleapis.com/x:acknowledge'), K('not a url'), K('ftp://api.anthropic.com/'), K({ url: 'https://api.anthropic.com/v1/messages', method: 'POST' }, undefined)];
+  const free = [K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'GET'), K('https://api.admitad.com/token/'), K('https://api.admitad.com/websites/v2/', 'GET'), K('https://www.boi.org.il/x', 'GET'), K('https://api.anthropic.com.evil.example/x')];
+  ok('money lock catches tricks: capitals, trailing dot, user@host, ../ paths, other subdomains, proxies, any Admitad write, Play writes, unreadable addresses; free reads pass',
+    r.every(Boolean) && free.every(x => x === null), r.join() + ' / ' + free.join());
   globalThis.CHIPI_MONEY_OPEN = true; }
-
-{ globalThis.CHIPI_MONEY_OPEN = false; const T = WMOD.__test; const K = (u, m) => T.moneyKind(u, { method: m || 'POST' });
-  const r = [K('https://api.anthropic.com/v1/messages'), K('https://google.serper.dev/shopping'), K('https://serpapi.com/search.json', 'GET'), K('https://api.brightdata.com/request'), K('https://api.admitad.com/advcampaigns/5/attach/77/'), K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'GET'), K('https://api.admitad.com/websites/v2/', 'GET'), K('https://www.boi.org.il/x', 'GET')];
-  ok('money lock covers every paid or agreement address; free reads pass', r.join() === 'ai,search,search,search,affiliate_join,,,' && !T.moneyOpen({}, 'ai') && !T.moneyOpen(null, 'ai') && T.moneyOpen({ ALLOW_PAID: 'search, ai' }, 'ai') === true && !T.moneyOpen({ ALLOW_PAID: 'search' }, 'ai'), r.join()); globalThis.CHIPI_MONEY_OPEN = true; }
 { reset(); const DB = mk(); const AK = 'k'.repeat(20); const r = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.1', { 'x-admin-key': AK });
   const no = await mkCall({ DB, ADMIN_KEY: AK })('/admin', { action: 'agreements' }, '51.0.0.2', {});
   ok('agreements evidence: admin only, read-only, shows the approved list and every recorded join attempt', r[0] === 200 && r[1].approved_list_10_12.length === 21 && no[0] === 401, r[0] + ' ' + no[0]); }
