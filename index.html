@@ -788,7 +788,7 @@ window.nearMe=async(auto)=>{const d0=R;if(!d0)return;const has=d0.nop?(d0.links|
  const Q=rad=>{const a='(around:'+rad+','+me[0]+','+me[1]+')';return '[out:json][timeout:20];(nwr["name"~"'+RE+'",i]'+a+';nwr["brand"~"'+RE+'",i]'+a+';nwr["name:en"~"'+RE+'",i]'+a+';nwr["name:he"~"'+RE+'",i]'+a+';);out center 400;'};
  const OP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
  const post=async(u,q,ms)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'content-type':'application/x-www-form-urlencoded'},signal:ac.signal});if(!r.ok)return null;const j=await r.json();return j&&Array.isArray(j.elements)&&j.elements.length?j:null}catch(e){return null}finally{clearTimeout(t)}};
- const op=async()=>{const hs=[...new Set(il.flatMap(x=>storeNames(x)).map(n=>chainKey(n)).filter(x=>x.k.length>=2).map(x=>x.h))].slice(0,30);const fs=await Promise.all(hs.map(h=>fetch(SPD+'geo/chain/'+h+'.json').then(r=>r.ok?r.json():[]).catch(()=>[])));const seen=new Set(),el=[];fs.forEach(f=>(f||[]).forEach(it=>{const id=it.la+','+it.lo;if(seen.has(id))return;seen.add(id);if(km(me[0],me[1],it.la,it.lo)<=40)el.push({lat:it.la,lon:it.lo,tags:it.t||{}})}));if(el.length||!OSM_LIVE)return {elements:el};for(const rad of [40000,15000]){const q=Q(rad);for(const u of OP){const j=await post(u,q,14000);if(j)return j}}return {elements:[]}};
+ const op=async()=>{const hs=[...new Set(il.flatMap(x=>storeNames(x)).map(n=>chainKey(n)).filter(x=>x.k.length>=2).map(x=>x.h))].slice(0,30);const fs=await Promise.all(hs.map(h=>dataFetch(SPD+'geo/chain/'+h+'.json').then(r=>r.ok?r.json():[]).catch(()=>[])));const seen=new Set(),el=[];fs.forEach(f=>(f||[]).forEach(it=>{const id=it.la+','+it.lo;if(seen.has(id))return;seen.add(id);if(km(me[0],me[1],it.la,it.lo)<=40)el.push({lat:it.la,lon:it.lo,tags:it.t||{}})}));if(el.length||!OSM_LIVE)return {elements:el};for(const rad of [40000,15000]){const q=Q(rad);for(const u of OP){const j=await post(u,q,14000);if(j)return j}}return {elements:[]}};
  try{const j=await op();if(R!==d0)return;
   il.forEach(x=>{const al=storeNames(x).map(a=>new RegExp('(^|[^a-z0-9\u05d0-\u05ea])'+a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9\u05d0-\u05ea])','i'));let best=null;(j.elements||[]).forEach(e=>{const tg=e.tags||{},ns=[tg.name,tg.brand,tg['name:en'],tg['name:he']].filter(Boolean),la=e.lat||(e.center||{}).lat,lo=e.lon||(e.center||{}).lon;if(!la||!ns.some(n=>al.some(r=>r.test(n))))return;const d=km(me[0],me[1],la,lo);if(!best||d<best.d)best={d,la,lo,tg}});
    if(best){x.km=best.d;x.ll=[best.la.toFixed(5),best.lo.toFixed(5)];x.pickup=true;const t=best.tg,st=[t['addr:street'],t['addr:housenumber']].filter(Boolean).join(' '),ct=t['addr:city']||'';x.br=[t['addr:place']||st,ct].filter(Boolean).join(', ');if(x._l){x._l.km=x.km;x._l.ll=x.ll;x._l.br=x.br}}});
@@ -1329,8 +1329,8 @@ window.carStore=id=>{const mf0=(($('caMf')||{}).value||'').trim(),md0=(($('caMd'
 /* My car picker: makes, models, years and versions from the Ministry of Transport model catalogue (data.gov.il, no plates),
    built daily into the data files. Anything can also be typed by hand. Nothing about the car leaves the phone. */
 let CARIX=null;const CARMK={};
-async function carIdx(){if(CARIX)return CARIX;try{const r=await fetch(SPD+'cars/index.json');if(r.ok)CARIX=await r.json()}catch(e){}return CARIX}
-async function carMake(){const v=(($('caMf')||{}).value||'').trim(),ix=await carIdx();const m=ix&&(ix.makes||[]).find(x=>x[0]==v);if(!m)return null;if(!(m[1] in CARMK)){try{const r=await fetch(SPD+'cars/'+m[1]+'.json');CARMK[m[1]]=r.ok?await r.json():null}catch(e){CARMK[m[1]]=null}}return CARMK[m[1]]}
+async function carIdx(){if(CARIX)return CARIX;try{const r=await dataFetch(SPD+'cars/index.json');if(r.ok)CARIX=await r.json()}catch(e){}return CARIX}
+async function carMake(){const v=(($('caMf')||{}).value||'').trim(),ix=await carIdx();const m=ix&&(ix.makes||[]).find(x=>x[0]==v);if(!m)return null;if(!(m[1] in CARMK)){try{const r=await dataFetch(SPD+'cars/'+m[1]+'.json');CARMK[m[1]]=r.ok?await r.json():null}catch(e){CARMK[m[1]]=null}}return CARMK[m[1]]}
 const carOpts=a=>a.map(x=>'<option value="'+esc(x)+'">').join('');
 window.carPickInit=async()=>{const ix=await carIdx();const dl=$('caMkL');if(!dl)return;if(ix&&ix.makes&&ix.makes.length){dl.innerHTML=carOpts(ix.makes.map(m=>m[0]));const s=$('caSrc');if(s){s.innerHTML=tr('רשימת היצרנים והדגמים:')+' <a href="'+esc(ix.url)+'" target="_blank" rel="noopener"><bdi data-noi18n>'+esc(ix.src)+'</bdi></a> · '+tr('עודכן')+' <bdi>'+esc(ix.upd||'')+'</bdi>';try{trNode(s)}catch(e){}}}if(($('caMf')||{}).value)carPickMake()};
 window.carPickMake=async()=>{const d=await carMake(),l=$('caMdL');if(l)l.innerHTML=d?carOpts(Object.keys(d)):'';carPickModel()};
@@ -1431,7 +1431,7 @@ window.logDel=i=>{if(!confirmTwice('lg'+i,tr('לחץ שוב כדי למחוק'))
    tyre shops and car washes from OpenStreetMap (ODbL). Distance is worked out on the phone; location never leaves it. ---- */
 let CAR_KIND='lic',CAR_ME=null,CAR_MORE=25,CAR_PL=null;
 const carNorm=s=>String(s||'').trim().toLowerCase().replace(/[׳'"״\-–]/g,' ').replace(/\s+/g,' ').trim();
-async function carPlaces(){if(!CAR_PL){try{const r=await fetch(SPD+'geo/places.json');CAR_PL=r.ok?await r.json():[]}catch(e){CAR_PL=[]}}return CAR_PL}
+async function carPlaces(){if(!CAR_PL){try{const r=await dataFetch(SPD+'geo/places.json');CAR_PL=r.ok?await r.json():[]}catch(e){CAR_PL=[]}}return CAR_PL}
 async function carCityLL(c){const k=carNorm(c);if(!k)return null;
  const hit=CITY_LL[k]||CITY_LL[k.replace(/^ה(?=\S)/,'')];if(hit)return hit;
  const P=await carPlaces();let best=null;for(const p of P)for(const n of Object.values(p.n||{})){const m=carNorm(n);if(m==k)return [p.la,p.lo];if(!best&&k.length>2&&m.startsWith(k))best=[p.la,p.lo]}
@@ -1472,7 +1472,7 @@ async function carDraw(){const o=$('mcNear');if(!o)return;
   o.innerHTML=F.length?'<ul class="mcl">'+F.map(carItem).join('')+'</ul>':'<p class="fine">'+tr('עוד אין מועדפים. לוחצים ☆ ליד מקום ברשימה.')+'</p>';try{trNode(o)}catch(e){}return}
  if(!CAR_ME){o.innerHTML='';return}const {me,how}=CAR_ME,osm=CAR_KIND=='tyre'||CAR_KIND=='wash';
  o.innerHTML='<p class="fine" role="status">'+tr('מחפש…')+'</p>';
- if(!GEOM){try{const r=await fetch(SPD+'geo/meta.json',{cache:'no-cache'});if(r.ok)GEOM=await r.json()}catch(e){}}
+ if(!GEOM){try{const r=await dataFetch(SPD+'geo/meta.json',{cache:'no-cache'});if(r.ok)GEOM=await r.json()}catch(e){}}
  const S=(GEOM&&GEOM.garage_src)||{},ok=osm?!!(GEOM&&(GEOM.carsvc||[]).length):(S.lic=='cc-by'&&(GEOM.garage||[]).length);
  if(!ok){o.innerHTML='<p class="why">'+tr(osm?'הרשימה הזו עוד לא זמינה. היא תתווסף בעדכון המפה הקרוב.':'הרשימה עוד לא זמינה באפליקציה. בינתיים אפשר לחפש באתר משרד התחבורה.')+'</p>'+(osm?'':'<p><a class="sec" target="_blank" rel="noopener" href="'+CAR_GOV+'">'+tr('לרשימה באתר משרד התחבורה')+' ›</a></p>');try{trNode(o)}catch(e){}return}
  const test=osm?(x=>CAR_KIND=='tyre'?x.t.shop=='tyres':x.t.amenity=='car_wash'):(x=>x.t&&x.t.k==CAR_KIND);
@@ -1857,7 +1857,7 @@ async function planWhere(parts,me){const chains=await spGet('chains.json')||{};c
  {const mc=Math.max(...L.map(x=>x.cov));L=L.filter(x=>x.cov>=mc-1).sort((a,b)=>(b.cov-a.cov)*0||a.t-b.t)}
  if(!L.length)return null;L=L.slice(0,14);
  if(me){await Promise.all(L.map(async x=>{const al=[...new Set([...storeNames({store:x.name}),x.name.split(' ')[0]])].filter(n=>n.length>1);const hs=[...new Set(al.map(n=>chainKey(n).h))];
-  const fs=await Promise.all(hs.map(h=>fetch(SPD+'geo/chain/'+h+'.json').then(r=>r.ok?r.json():[]).catch(()=>[])));let best=null;
+  const fs=await Promise.all(hs.map(h=>dataFetch(SPD+'geo/chain/'+h+'.json').then(r=>r.ok?r.json():[]).catch(()=>[])));let best=null;
   fs.flat().forEach(it=>{if(!it||!it.la)return;const d=km(me[0],me[1],it.la,it.lo);if(d<=40&&(!best||d<best.d))best={d,la:it.la,lo:it.lo}});if(best){x.km=best.d;x.ll=[best.la,best.lo];x.fuel=tripCost(best.d)||0}}))}
  const cheap=L[0],near=L.filter(x=>x.km!=null).sort((a,b)=>a.km-b.km)[0],val=L.filter(x=>x.km!=null).sort((a,b)=>(a.t+a.fuel)-(b.t+b.fuel))[0];
  return {cheap,near,val,N}}
@@ -1945,7 +1945,7 @@ window.outDraw=outDraw;
 /* ===== Chipi abroad: official Bank of Israel rates, trip budget, spending log, compare with Israel ===== */
 let FX=null;async function fxLoad(){if(FX)return FX;try{const r=await fetch(API_URL.replace(/\/$/,'')+'/fx',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(r.ok){FX=await r.json();LS.set('fx',FX)}}catch(e){}
  /* past the server's daily quota (or when it is down): the same Bank of Israel rates from the daily data files */
- if(!FX){try{const r=await fetch(SPD+'fx.json',{cache:'no-cache'});if(r.ok){const j=await r.json();if(j&&j.rates&&Object.keys(j.rates).length>5){FX=j;LS.set('fx',FX)}}}catch(e){}}if(!FX){const c=LS.get('fx',null);if(c)FX=Object.assign(c,{stale:1})}return FX}
+ if(!FX){try{const r=await dataFetch(SPD+'fx.json',{cache:'no-cache'});if(r.ok){const j=await r.json();if(j&&j.rates&&Object.keys(j.rates).length>5){FX=j;LS.set('fx',FX)}}}catch(e){}}if(!FX){const c=LS.get('fx',null);if(c)FX=Object.assign(c,{stale:1})}return FX}
 const CUR={USD:'דולר ארה״ב',EUR:'אירו',GBP:'לירה שטרלינג',CHF:'פרנק שוויצרי',JPY:'ין יפני',CAD:'דולר קנדי',AUD:'דולר אוסטרלי',SEK:'כתר שוודי',NOK:'כתר נורווגי',DKK:'כתר דני',JOD:'דינר ירדני',EGP:'לירה מצרית',ZAR:'ראנד',LBP:'לירה לבנונית'};
 TLS_HTML.abroad='<h1>✈️ חופשה וטיולים</h1><p class="upd">צ׳יפי לא מזמינה ולא גובה כסף. היא מראה איפה לחפש, כמה זה יעלה ואיפה הכי זול להחליף כסף.</p>'+
  '<div class="abtab" role="tablist"><button type="button" role="tab" data-t="plan" onclick="abTab(\'plan\')">🧭 תכנון</button><button type="button" role="tab" data-t="money" onclick="abTab(\'money\')">💱 כסף וצ׳יינג׳</button><button type="button" role="tab" data-t="trip" onclick="abTab(\'trip\')">🧳 בזמן החופשה</button></div>'+
@@ -2070,7 +2070,7 @@ window.exNear=async byCity=>{const o=$('exOut');if(!o)return;const say=t=>{o.inn
  if(byCity){const c=(($('exCity')||{}).value||'').trim();if(!c){say('כתוב שם של עיר או יישוב.');return}me=await carCityLL(c);if(!me){say('לא מצאתי את היישוב. בחר מהרשימה שנפתחת כשמתחילים להקליד.');return}how=c}
  else{try{me=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),no,{timeout:15000,maximumAge:600000}))}catch(e){}if(!me){say('אין גישה למיקום. אפשר לכתוב עיר למעלה, בלי לתת מיקום.');return}how=tr('המיקום שלך')}
  o.innerHTML='<p class="fine">'+tr('מחפש…')+'</p>';
- if(!GEOM){try{const r=await fetch(SPD+'geo/meta.json',{cache:'no-cache'});if(r.ok)GEOM=await r.json()}catch(e){}}
+ if(!GEOM){try{const r=await dataFetch(SPD+'geo/meta.json',{cache:'no-cache'});if(r.ok)GEOM=await r.json()}catch(e){}}
  if(!GEOM||!(GEOM.exch||[]).length){say('הרשימה הזו עוד לא זמינה. היא תתווסף בעדכון המפה הקרוב.');return}
  let L=null;for(const rk of [5,15,40,120]){const a=await geoGet('exch',me,rk);if(!a){L=null;break}L=a;if(L.length>=8)break}
  if(!L){say('לא הצלחנו לטעון את הרשימה. בדוק את החיבור ונסה שוב.');return}
@@ -3096,7 +3096,12 @@ let SPD=SPD_OLD;const SPD_READY=fetch(SPD_NEXT+'meta.json',{cache:'no-cache'}).t
 const OSM_LIVE=false;
 /* The same key in data/geo.py and worker.js: keep the three identical. */
 function chainKey(name){const k=String(name||'').toLowerCase().replace(/[^0-9a-z\u0590-\u05ff]/g,'');let h=0x811c9dc5;for(const b of new TextEncoder().encode(k))h=Math.imul(h^b,0x01000193)>>>0;return {k,h:h.toString(16).padStart(8,'0')}}
-const SPC={};function spGet(p){if(!SPC[p])SPC[p]=SPD_READY.then(()=>fetch(SPD+p,{cache:'default'})).then(r=>r.ok?r.json():{}).catch(()=>{delete SPC[p];return {}});return SPC[p]}
+/* Data files come from GitHub (raw). If GitHub refuses or is down (429, 5xx, network) the same public files are read
+   through jsDelivr, a free CDN made for public repositories (approved host). A 404 is a real "no such file". */
+const SPD_CDN=u=>String(u).replace(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\//,'https://cdn.jsdelivr.net/gh/$1/$2@$3/');
+async function dataFetch(u,o){let r=null;try{r=await fetch(u,o)}catch(e){r=null}if(r&&(r.ok||r.status==404))return r;const c=SPD_CDN(u);if(c===u)return r||Promise.reject(new Error('net'));try{return await fetch(c,o)}catch(e){return r||Promise.reject(e)}}
+window.dataFetch=dataFetch;
+const SPC={};function spGet(p){if(!SPC[p])SPC[p]=SPD_READY.then(()=>dataFetch(SPD+p,{cache:'default'})).then(r=>r.ok?r.json():{}).catch(()=>{delete SPC[p];return {}});return SPC[p]}
 const spNorm=t=>String(t||'').toLowerCase().replace(/[֑-ׇ"'״׳`]/g,'').replace(/[ךםןףץ]/g,c=>({'ך':'כ','ם':'מ','ן':'נ','ף':'פ','ץ':'צ'})[c]);
 const SPSTOP=new Set(['גרם','גר','ג','קג','מל','ליטר','ל','יח','יחידות','של','עם','בטעם','מארז','x'].map(spNorm));
 function spTok(n){let t=spNorm(n).replace(/(\d)([^\d\s.,%])/g,'$1 $2').replace(/([^\d\s.,])(\d)/g,'$1 $2');return t.split(/[^0-9a-zא-ת]+/).filter(w=>w.length>=2&&!SPSTOP.has(w))}

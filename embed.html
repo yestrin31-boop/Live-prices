@@ -34,7 +34,7 @@ a.go{display:block;text-align:center;padding:9px;border-radius:12px;background:v
   ar:{none:'لم نجد المنتج في ملفات السلاسل.',chains:'سلاسل',src:'الأسعار من ملفات تنشرها السلاسل بحسب القانون. بدون عروض ونوادٍ.',go:'قارن المزيد في تشيبي',from:'الأرخص'}}[L]||{};
  if(P.get('theme')==='dark')document.documentElement.classList.add('dark');
  if(L!=='he'){document.documentElement.lang=L;document.documentElement.dir=L==='ar'?'rtl':'ltr'}
- const SP=['https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/','https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/'];
+ const SP=['https://raw.githubusercontent.com/yestrin31-boop/chipi-data/data/','https://raw.githubusercontent.com/yestrin31-boop/Live-prices/data/','https://cdn.jsdelivr.net/gh/yestrin31-boop/Live-prices@data/'];
  const get=async p=>{for(const b of SP){try{const r=await fetch(b+p);if(r.ok)return await r.json()}catch(e){}}return null};
  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const nis=v=>(Math.round(v*10)/10).toLocaleString('he-IL')+' ₪',w=document.getElementById('w');
