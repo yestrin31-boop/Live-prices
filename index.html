@@ -2996,7 +2996,7 @@ function sameStore(a,v){const A=storeNames(a).map(x=>x.toLowerCase().replace(/[\
 function lvMap(V,est){return V.map(v=>{const e=est.find(x=>sameStore(x,v))||{};const feed=v.how=='store-feed';return {store:v.store,en:v.store_en||e.en||'',host:v.host,url:feed&&v.sid&&API_URL?API_URL.replace(/\/$/,'')+'/go?s='+encodeURIComponent(v.sid)+'&u='+encodeURIComponent(v.url):v.url,feed,gs:v.how=='google-shopping',feedAt:v.feed_at||'',deal:v.deal||'',price:+v.price,live:1,out:!!v.out||v.stock=='out',stock:v.stock||(v.out?'out':''),allbr:Array.isArray(v.branches)?v.branches:[],sim:v.match&&v.match!='exact',pn:v.page_name||'',diff:v.diff||'',flagged:!!v.flagged,imp:v.imp||'',war:v.warranty||'',ship:v.ship!=null&&v.ship!==''?+v.ship:e.ship,shipHow:v.ship!=null&&v.ship!==''?(v.ship_how||'search'):'est',days:v.days?String(v.days):'',pickup:e.pickup,colors:e.colors,city:'אונליין'}}).filter(x=>x.price>0)}
 const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv=='done'||d._lv=='none')return false;
  /* supermarket items: the chains publish their prices by law, so first look there (free and instant) */
- if(!d._spTried){d._spTried=1;LVF.add(d);d._lv='busy';superLookup(d).then(ok=>{if(ok){d._lv='done';d._sp=1;d._t=Date.now();if(d.nop){d.nop=0;d.live=1}}else{LVF.delete(d);d._lv=null;liveCheck(d)}}).catch(()=>{LVF.delete(d);d._lv=null;liveCheck(d)}).finally(()=>{if(R===d)render()});return true}
+ if(!d._spTried){d._spTried=1;LVF.add(d);d._lv='busy';superLookup(d).then(ok=>{if(ok==='choose'){LVF.delete(d);d._lv='choose';d._t=Date.now()}else if(ok){d._lv='done';d._sp=1;d._t=Date.now();if(d.nop){d.nop=0;d.live=1}}else{LVF.delete(d);d._lv=null;liveCheck(d)}}).catch(()=>{LVF.delete(d);d._lv=null;liveCheck(d)}).finally(()=>{if(R===d)render()});return true}
  LVF.add(d);d._lv='busy';
  const est=(d.il||[]).slice(),stores=est.map(x=>x.store+(x.en&&x.en!=x.store?' ('+x.en+')':'')),q=d.q||[d.brand,d.model].filter(Boolean).join(' ')||d.name;
  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),130000);d._q=q;
@@ -3022,7 +3022,7 @@ const LVF=new WeakSet();function liveCheck(d){if(!willLive(d)||LVF.has(d)||d._lv
    if(S.read||S.simple||S.narr)setTimeout(()=>{if(R===d)readOut()},300)});
  return true}
 function whenT(ms){const D=new Date(ms),n=new Date(),y=new Date(n-864e5),hm=D.toTimeString().slice(0,5);return D.toDateString()==n.toDateString()?tr('היום')+' '+hm:D.toDateString()==y.toDateString()?tr('אתמול')+' '+hm:D.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' '+hm}
-function liveBox(d){const g=d&&d._lv;if(!g)return '';const t=d._t?(new Date(d._t).toDateString()==new Date().toDateString()?'':new Date(d._t).toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' ')+new Date(d._t).toTimeString().slice(0,5):'';
+function liveBox(d){const g=d&&d._lv;if(!g)return '';if(g=='choose'&&d._choose){const nmq=esc(String(d.q||d.name||''));return '<div class="lvb ok spch" role="status">🔎 <b>'+tr('איזה {q} התכוונת?').replace('{q}','<bdi>'+nmq+'</bdi>')+'</b><br><small>'+tr('אלה המוצרים הנפוצים ביותר ברשתות. לחיצה מראה את המחיר בכל רשת.')+'</small><div class="spcl">'+d._choose.map(p=>'<button type="button" onclick="spPick(\''+esc(p.code)+'\')"><bdi>'+esc(p.n)+'</bdi>'+(p.s&&!p.w?' <small>'+esc(p.s)+'</small>':'')+'<em>'+tr('מ־{p}').replace('{p}',nis(p.min))+' · '+tr('{k} רשתות').replace('{k}',p.k)+'</em></button>').join('')+'</div><small>'+tr('לא מה שחיפשת? כתוב עוד מילה, למשל מותג או גודל.')+'</small></div>'}const t=d._t?(new Date(d._t).toDateString()==new Date().toDateString()?'':new Date(d._t).toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' ')+new Date(d._t).toTimeString().slice(0,5):'';
  if(g=='busy'&&d._qk)return '<div class="lvb busy" role="status"><span class="spn" aria-hidden="true"></span><b>'+tr('כבר מצאנו {n} מחירים מאתרי החנויות. ממשיכים לבדוק עוד חנויות…').replace('{n}',lists(d).il.length)+'</b><br><small>'+tr('המחירים למטה נקראו עכשיו מאתרי החנויות. הרשימה תתעדכן כשהבדיקה תסתיים.')+'</small></div>';
  if(g=='busy')return '<div class="lvb busy" role="status"><span class="spn" aria-hidden="true"></span><b>בודק מחירים ומחפש את הסניף הכי קרוב אליך…</b><br><small>נכנסים לדף המוצר בכל אתר, קוראים את המחיר ואת המלאי, ומוצאים לכל חנות את הסניף הקרוב עם כתובת. לוקח עד דקה, ומראים הכול ביחד כשזה מוכן.</small></div>';
  if(g=='done'&&d._sp)return '<div class="lvb ok" role="status">📋 <b>'+tr('מחירים ב־{n} רשתות מזון').replace('{n}',lists(d).il.length)+'</b>, '+tr('לפי מה שהרשתות פרסמו היום בחוק שקיפות המחירים.')+'<br><small>'+tr('המוצר שנמצא:')+' <bdi>'+esc(d._spName||'')+'</bdi>. '+tr('בדרך כלל זה המחיר ברוב הסניפים של הרשת. מבצעים ומועדון לא כלולים.')+'</small></div>';
@@ -3145,6 +3145,8 @@ async function superLookup(d){
  const q=[d.name,d.size||''].join(' ');
  /* a barcode typed, or scanned while the photo AI is off, arrives as text ("ברקוד 7290000068770"): look it up as a barcode (11.12.2026: it found nothing) */
  if(!d.barcode){const m=String([d.q,d.name].filter(Boolean).join(' ')).match(/(?:^|\D)(\d{8,14})(?!\d)/);if(m&&!/[a-zא-ת\u0400-\u04ff\u0600-\u06ff]{3}/i.test(String(d.name||'').replace(/ברקוד|barcode|штрихкод|باركود/gi,'')))d.barcode=m[1]}
+ if(!d.barcode&&!d._noChoose){const c0=CAT.find(x=>x[0].test([d.name,d.q].filter(Boolean).join(' ')));const nonG=c0&&/^(סלולר|אלקטרוניקה|מוצרי חשמל|הנעלה|ביגוד|ריהוט|ספורט)$/.test(c0[1]);
+  if(!nonG){const sg=await spSuggest(q).catch(()=>null);if(sg){d._choose=sg;return 'choose'}}}
  const best=await spFind(q,d.barcode);if(!best)return false;
  /* the search reads as a phone, appliance, shoe, piece of clothing or furniture: a food-chain product counts only if its own name reads
     the same way ("סניקרס" finds the Snickers bar; "מכונת קפה" does not find ground coffee, "айфон 16" no product with 16). Barcodes are exact. */
@@ -3171,6 +3173,22 @@ async function superLookup(d){
  d._spName=best.n;d.ab=d.ab||[];
  /* found by barcode: show the product's name, not the number */
  if(d.barcode&&/^(ברקוד\s*)?\d{8,14}$/.test(String(d.name||'').trim()))d.name=best.n+(best.s&&!best.w&&!String(best.n).includes(best.s)?' · '+best.s:'');return true}
+/* "Which one did you mean?" for a one-word search ("קפה", "עוף", "שמפו"): the most common products with that word, from the
+   chains' published files, sorted by how many chains sell them. Before 11.12.2026 one arbitrary product was shown as
+   "the cheapest", or "no verified price" when the chains sell dozens. No AI, no server: the same files on the phone. */
+async function spSuggest(q,max){const tq=spTrans(q);const toks=[...new Set(spTok(tq.q))].filter(t=>/[a-zא-ת]/.test(t));if(toks.length!==1||/\d/.test(tq.q))return null;
+ const t=toks[0],ix=await spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');
+ /* Hebrew plural and construct forms: "חיתולים" is written "חיתולי האגיס" in the chains' names */
+ const forms=[t].concat(/ימ$/.test(t)?[t.slice(0,-1),t.slice(0,-2)]:/ות$/.test(t)?[t.slice(0,-2)+'ת',t.slice(0,-2)+'ה',t.slice(0,-2)]:[]).filter(f=>f.length>=3);
+ const codes=[...new Set(forms.flatMap(f=>(ix&&ix[f])||[]))].slice(0,36);if(codes.length<2)return null;
+ const p3=((await spGet('meta.json'))||{}).p3;
+ const L=(await Promise.all(codes.map(async c=>{const sh=await spGet(p3?'p3/'+c.slice(-3).padStart(3,'_')+'.json':'p/'+c.slice(-2)+'.json');return sh&&sh[c]?Object.assign({code:c},sh[c]):null}))).filter(Boolean);
+ const seen=new Set(),out=[];
+ for(const p of L.map(p=>{const pr=Object.values(p.c||{}).map(v=>+(Array.isArray(v)?v[0]:v)).filter(x=>x>0).sort((a,b)=>a-b);return Object.assign(p,{k:pr.length,min:pr[0]||0})}).filter(p=>p.k>=2&&forms.some(f=>spNorm(p.n).includes(f))).sort((a,b)=>{const h=x=>(/^p\d\d$/.test(x.code)?-1:0)+(forms.some(f=>spNorm(x.n).startsWith(f))?0:1);return h(a)-h(b)||b.k-a.k})){
+  const key=spNorm(p.n).replace(/\s+/g,' ').trim();if(seen.has(key))continue;seen.add(key);out.push(p);if(out.length>=(max||6))break}
+ return out.length>=2?out:null}
+window.spSuggest=spSuggest;
+window.spPick=code=>{const c=String(code);if(/^p\d\d$/.test(c)){const p=(R&&R._choose||[]).find(x=>x.code==c);ask(p?p.n:c)}else ask(c)};
 window.superLookup=superLookup;window.spFind=spFind;
 /* Shelf camera: several barcodes in one picture. Prices only from the chains' published files (free, on the phone). */
 async function shelfShow(codes){let el=$('slf');if(!el){el=document.createElement('div');el.id='slf';el.className='shs';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.onclick=e=>{if(e.target===el)el.classList.remove('on')};document.body.appendChild(el)}
@@ -3492,6 +3510,9 @@ html .wa{background:#0f7a3d!important;color:#fff!important}
 
 /* trip page tabs */
 .abtab{display:flex;gap:6px;margin:10px 0 6px;position:sticky;top:0;z-index:2;background:var(--sheet);padding:6px 0}.abtab button{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:inherit;font:inherit;font-weight:700;font-size:.92em}.abtab button[aria-selected=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+/* one-word search chooser */
+.spcl{display:grid;gap:8px;margin:10px 0}.spcl button{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;text-align:start;min-height:48px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--chip);color:inherit;font:inherit;font-weight:600}.spcl em{font-style:normal;font-weight:700;color:var(--brand);margin-inline-start:auto}
 </style>
 </body>
 </html>
