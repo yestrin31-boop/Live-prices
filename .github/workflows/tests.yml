@@ -21,6 +21,8 @@ jobs:
       - run: WORKER_MJS=/tmp/w.mjs node tests/deals.mjs
       - name: Sources gate (every outside address must be checked and approved first)
         run: python3 tests/sources_gate.py
+      - name: Owner's protections are still in place (money lock, standing rules)
+        run: bash tests/guard.sh
       - name: publish (move main to this tested commit)
         if: github.event_name == 'push'
         run: git push origin HEAD:main
