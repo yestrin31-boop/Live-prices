@@ -60,8 +60,8 @@ globalThis.fetch = async (url, init) => {
   PAGES++;
   return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
 };
-globalThis.CHIPI_SOURCES_ON = true;   // tests exercise the switched-off sources too; one test below checks the default
-const w = (await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs')).default;
+globalThis.CHIPI_SOURCES_ON = true; globalThis.CHIPI_MONEY_OPEN = true;   // tests exercise the switched-off sources too; one test below checks the default
+const WMOD = await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs'); const w = WMOD.default;
 const O = 'https://yestrin31-boop.github.io';
 const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
   const r = await w.fetch(new Request('https://x' + path, { method: 'POST', headers: { Origin: O, 'content-type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) }), env, { waitUntil() {} });
@@ -72,7 +72,7 @@ const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
 const dev = (i) => ('dev' + String(i).padStart(10, '0'));
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
-const reset = () => { AI.mode = 'ok'; AI.calls = 0; CACHE.clear(); };
+const reset = () => { AI.mode = 'ok'; AI.calls = 0; CACHE.clear(); if (WMOD.__test && WMOD.__test.resetFlags) WMOD.__test.resetFlags(); };
 const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TABLE IF NOT EXISTS subs (tok TEXT PRIMARY KEY, device TEXT NOT NULL, plan TEXT NOT NULL, yearly INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL, moves INTEGER NOT NULL DEFAULT 0, raw TEXT)'); DB.sq.prepare('INSERT INTO subs VALUES (?,?,?,?,?,?,0,?,0,NULL)').run('t' + device, device, plan, yearly, Date.now() + 86400000 * 20, 'ACTIVE', Date.now()); };
 
 // 1. Owner's cap: 3000 parallel helper questions stay under $0.75 a day
@@ -449,12 +449,13 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
 // 35. Feed watcher: a new approval tells the owner, the feed is sampled once per update, nothing from it is used until the owner approves, and the feed link never leaves the server
 { reset(); TG = []; globalThis.ADM_FEED = true; globalThis.FEED_GETS = 0; const DB = mk(); const AK = 'k'.repeat(20); const env = { DB, ADMITAD_CLIENT_ID: 'cid', ADMITAD_CLIENT_SECRET: 'csec', TG_TOKEN: 't', TG_CHAT: '1', ADMIN_KEY: AK }; const call = mkCall(env); const H = { 'x-admin-key': AK };
   const get = async (q) => { const r = await w.fetch(new Request('https://x.dev/admitad-status' + q, { headers: { 'x-admin-key': AK } }), env, { waitUntil() {} }); return [r.status, await r.text()]; };
-  for (let i = 0; i < 6; i++) await get('?step=1');
+  for (let i = 0; i < 6; i++) { const g = await get('?step=1'); if (process.env.DBG) console.log('STEP', g[1].slice(0, 300)); }
   const [, body] = await get('');
   const f = await DB.prepare('SELECT probe, use_ok FROM adm_feeds').first(); const pr = JSON.parse(f.probe || '{}');
   const off = await call('/admin', { action: 'feed_set', prog: 1, name: 'f', use_ok: true }, '42.0.0.1', H);
   const rep = await call('/admin', {}, '42.0.0.1', H); const fr = (rep[1].feeds || [])[0] || {};
   for (let i = 0; i < 3; i++) await get('?step=1');
+  ok('Admitad: never joins a programme automatically (a join is a new agreement)', !(globalThis.ADM_CALLS || []).some(u => u.includes('/attach/')), String((globalThis.ADM_CALLS || []).filter(u => u.includes('/attach/')).length));
   globalThis.ADM_FEED = false;
   ok('Feed watcher: approval announced, feed sampled once, owner switches it on, feed link kept secret',
     TG.some(t => /אושרת/.test(t)) && TG.some(t => /פיד/.test(t) && /תקין/.test(t)) && pr.ok === true && pr.sample === 25 && pr.own_shop_pct === 100 && pr.barcode_pct === 48 && pr.in_stock_pct === 80
@@ -530,5 +531,22 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   ok('Notices: honeypot and too-fast forms dropped quietly, >3 links refused, 10 a day per network, no personal data in alerts; quick takedown by site',
     hp[0] === 200 && hp[1].id === 0 && fast[1].id === 0 && links[0] === 400 && last[0] === 429 && N.length === 10 && !tgPersonal && bl[0] === 200 && (kept === 'ok' || kept === 'n/a') && (flags.results || []).length === 0,
     `hp ${hp[0]}/${hp[1].id} fast ${fast[1].id} links ${links[0]} last ${last[0]} n ${N.length} kept ${kept} flags ${(flags.results || []).length}`); }
+// Money lock: closed by default in the server code itself, not by a switch in the page.
+{ reset(); globalThis.CHIPI_MONEY_OPEN = false; AI.calls = 0; const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', SERPER_KEY: 's', SERPAPI_KEY: 's', BRIGHTDATA_KEY: 'b' }; const call = mkCall(env);
+  const a = await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.1');
+  const i = await call('/identify', { device: dev(1), q: 'iphone 16' }, '50.0.0.2');
+  const s = await call('/', { device: dev(2), q: 'galaxy s26 128gb' }, '50.0.0.3');
+  const envDbDown = { ANTHROPIC_API_KEY: 'x' };
+  const d = await mkCall(envDbDown)('/assist', { device: dev(3), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.4');
+  let lockCount = 0; try { lockCount = (DB.sq.prepare("SELECT SUM(n) n FROM usage WHERE who LIKE 'lock:%'").get() || {}).n || 0; } catch {}
+  const open = await mkCall({ DB: mk(), ANTHROPIC_API_KEY: 'x', ALLOW_PAID: 'ai' })('/assist', { device: dev(4), msgs: [{ role: 'user', content: 'hi' }] }, '50.0.0.5');
+  ok('money lock: no AI or paid search call without ALLOW_PAID, even with keys stored, a database failure or a restart; AI pages say off; the owner\'s variable opens only the kind named',
+    AI.calls === (open[0] === 200 ? 1 : 0) && a[0] === 503 && i[0] === 503 && d[0] === 503 && open[0] === 200 && AI.calls === 1,
+    `assist ${a[0]} identify ${i[0]} search ${s[0]} dbdown ${d[0]} open ${open[0]} AI ${AI.calls} blocked-logged ${lockCount}`);
+  globalThis.CHIPI_MONEY_OPEN = true; }
+
+{ globalThis.CHIPI_MONEY_OPEN = false; const T = WMOD.__test; const K = (u, m) => T.moneyKind(u, { method: m || 'POST' });
+  const r = [K('https://api.anthropic.com/v1/messages'), K('https://google.serper.dev/shopping'), K('https://serpapi.com/search.json', 'GET'), K('https://api.brightdata.com/request'), K('https://api.admitad.com/advcampaigns/5/attach/77/'), K('https://api.anthropic.com/v1/organizations/cost_report?x=1', 'GET'), K('https://api.admitad.com/websites/v2/', 'GET'), K('https://www.boi.org.il/x', 'GET')];
+  ok('money lock covers every paid or agreement address; free reads pass', r.join() === 'ai,search,search,search,affiliate_join,,,' && !T.moneyOpen({}, 'ai') && !T.moneyOpen(null, 'ai') && T.moneyOpen({ ALLOW_PAID: 'search, ai' }, 'ai') === true && !T.moneyOpen({ ALLOW_PAID: 'search' }, 'ai'), r.join()); globalThis.CHIPI_MONEY_OPEN = true; }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

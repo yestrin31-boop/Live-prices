@@ -7,10 +7,15 @@ on:
       lists:
         description: 'Which product lists (comma separated): fixed150, holdout60, round2_64'
         default: 'fixed150,holdout60'
+      approve:
+        description: 'Uses Serper credits. Runs only if the owner types exactly: I APPROVE SERPER CREDITS'
+        default: ''
 permissions:
   contents: read
 jobs:
   test:
+    # Money lock (owner's rule, 11.12.2026): no credit use without the owner's explicit approval typed at start.
+    if: ${{ inputs.approve == 'I APPROVE SERPER CREDITS' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -6,6 +6,36 @@ const ALLOWED_ORIGINS = [
   'https://yestrin31-boop.github.io',
   'https://live-prices.chipiapp1.workers.dev', // the app served by this same worker
 ];
+// ===== MONEY LOCK (owner's standing rule, 11.12.2026): no spending, no agreement, no commitment without the owner's
+// explicit prior approval. Enforced here, in the server code, for EVERY outside request this worker makes: this
+// module-level `fetch` hides the global one, so no code path can reach a paid or agreement-making address without
+// passing through moneyKind(). It is closed by default and fails closed: it reads nothing from the database (a database
+// error, a new version or a restart cannot open it). Only a Cloudflare variable the owner sets opens one kind:
+//   ALLOW_PAID = "ai"            AI calls to Anthropic (each call uses paid credit)
+//   ALLOW_PAID = "ai,search"     also Serper / SerpApi / Bright Data (credits)
+//   "affiliate_join"             joining an affiliate programme (a new agreement)
+// Reading free things (government data, maps, terms pages, the Anthropic cost report) is not affected.
+function moneyKind(url, init) {
+  let u; try { u = new URL(typeof url === 'string' ? url : url.url); } catch { return null; }
+  const h = u.hostname, method = String((init && init.method) || (url && url.method) || 'GET').toUpperCase();
+  if (h === 'api.anthropic.com') return u.pathname.startsWith('/v1/organizations/') && method === 'GET' ? null : 'ai';
+  if (h === 'google.serper.dev' || h === 'serpapi.com' || h.endsWith('.serpapi.com') || h.endsWith('brightdata.com') || h.endsWith('superproxy.io')) return 'search';
+  if (h.endsWith('admitad.com') && /\/attach\//.test(u.pathname)) return 'affiliate_join';
+  return null;
+}
+function moneyOpen(env, kind) {
+  if (globalThis.CHIPI_MONEY_OPEN) return true;   // only the local test runner sets this; it cannot be set from outside
+  return String((env && env.ALLOW_PAID) || '').split(',').map(s => s.trim()).includes(kind);
+}
+let MONEY_ENV = null;   // the env of the current request or cron run, set at the door
+const fetch = async (url, init) => {
+  const kind = moneyKind(url, init);
+  if (kind && !moneyOpen(MONEY_ENV, kind)) {
+    try { if (MONEY_ENV && MONEY_ENV.DB) { await MONEY_ENV.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), 'lock:' + kind).run(); } } catch {}
+    return new Response(JSON.stringify({ error: 'money_lock', kind }), { status: 403, headers: { 'content-type': 'application/json' } });
+  }
+  return globalThis.fetch(url, init);
+};
 const MODEL = 'claude-haiku-5-5';
 const MAX_IMAGE_BYTES = 4_000_000; // ~3 MB image after base64
 const PRICE_CACHE_SECONDS = 6 * 60 * 60; // reuse a price answer for 6 hours to save money
@@ -54,6 +84,8 @@ async function callClaude(env, body, opt) {
   const o = opt || {};
   const feature = o.feature || body.__f || 'other';
   delete body.__f;
+  // Money lock: no AI call at all unless the owner opened 'ai' (checked before any reservation, so nothing is counted).
+  if (!moneyOpen(env, 'ai')) return { ok: false, status: 503, data: null, text: 'ai paused by the owner', budget: true, locked: true };
   const res0 = await reserveSpend(env, estimateMicro(body), feature, o.assist === true, o.sub);
   if (!res0.ok) return { ok: false, status: 429, data: null, text: res0.why, budget: true };
   let res, text = '', data = null;
@@ -2387,6 +2419,7 @@ async function chipiAdmin(env, request, origin) {
     safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
     free_direct: v(m, 'direct:live'),
+    money_lock: { ai: moneyOpen(env, 'ai'), search: moneyOpen(env, 'search'), affiliate_join: moneyOpen(env, 'affiliate_join'), blocked_today: (await usageN(env, today(), 'lock:ai')) + (await usageN(env, today(), 'lock:search')) + (await usageN(env, today(), 'lock:affiliate_join')) },
     real_bill: { usd: env.ANTHROPIC_ADMIN_KEY ? usd(v(m, 'realbill')) : null, ready: !!env.ANTHROPIC_ADMIN_KEY, stopped: v(m, 'billstop') > 0 },
     per_check: (() => { const n = v(m, 'fn:live'), c = v(m, 'fc:live'); const all = n + v(m, 'hit:live') + v(m, 'recheck:live') + v(m, 'direct:live'); return { paid_checks: n, avg_paid_usd: n ? Math.round(c / n / 1e2) / 1e4 : 0, all_answers: all, avg_all_usd: all ? Math.round(c / all / 1e2) / 1e4 : 0 }; })(),
     money: (() => { const rev = v(m, 'rev:subs') + v(m, 'rev:ads') + v(m, 'rev:aff'); const spentIls = (v(m, 'spend') + v(m, 'spendpaid')) / 1e6 * SAFE_USD_ILS; return { revenue_ils: rev, spend_ils_at_4: Math.round(spentIls * 100) / 100, profit_ils: Math.round((rev - spentIls) * 100) / 100, left_this_month_usd: usd(Math.max(0, c.month - v(m, 'spend'))) }; })(),
@@ -3808,6 +3841,7 @@ async function ipCode(env, ip) {
 }
 export default {
   async fetch(request, env, ctx) {
+    MONEY_ENV = env;
     const rawIp = request.headers.get('CF-Connecting-IP');
     if (rawIp) { const h = new Headers(request.headers); h.set('CF-Connecting-IP', await ipCode(env, rawIp)); h.delete('X-Forwarded-For'); h.delete('True-Client-IP'); request = new Request(request, { headers: h }); }
     const origin = request.headers.get('Origin') || '';
@@ -3846,6 +3880,8 @@ export default {
     const FEAT = { '/osm': 'osm', '/route': 'route', '/live': 'live', '/identify': 'identify', '/assist': 'assist', '/abroad2': 'abroad', '/branches': 'branches', '/watch': 'watch' };
     const fp = FEAT[new URL(request.url).pathname];
     if (fp && await isOff(env, fp)) return json({ error: 'off', feature: fp }, 503, origin);
+    // AI features answer 'off' while the money lock is closed for AI (no call, no cost, a clear message in the app).
+    if ((fp === 'identify' || fp === 'assist') && !moneyOpen(env, 'ai')) return json({ error: 'off', feature: fp, why: 'ai paused' }, 503, origin);
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
@@ -3886,6 +3922,7 @@ export default {
   // Free plan limits (Cloudflare, Dec 2026): 100,000 requests a day, 100,000 database rows written a day.
   // Counted by sampling (1 in 20), so watching costs almost nothing. The owner is told at 70%, before anything stops.
   async scheduled(event, env, ctx) {
+      MONEY_ENV = env;
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
       try { if (env.ADMITAD_CLIENT_ID && !(await isOff(env, 'src_admitad'))) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
@@ -3907,4 +3944,4 @@ export default {
     })());
   },
 };
-export const __test = { dropBlocked, isOff, devCode };
+export const __test = { dropBlocked, isOff, devCode, moneyKind, moneyOpen, resetFlags: () => { FLAGS = null; } };

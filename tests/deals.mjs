@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-globalThis.CHIPI_SOURCES_ON = true;   // tests exercise components that start switched off (portal sign-up, sources)
+globalThis.CHIPI_SOURCES_ON = true; globalThis.CHIPI_MONEY_OPEN = true;   // tests exercise components that start switched off (portal sign-up, sources)
 import { generateKeyPairSync, createHmac } from 'node:crypto';
 const mk = () => { const sq = new DatabaseSync(':memory:');
   const DB = { sq, prepare(sql){ const o={a:[],bind(...a){this.a=a;return this},
