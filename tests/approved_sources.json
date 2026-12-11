@@ -1,529 +1,535 @@
 {
-  "rule": "Every outside address must be listed here after its licence or terms were checked and the owner approved it. kind: data (we read its data), service (a provider we call), infra, affiliate, link (plain link only). A new address fails tests/sources_gate.py. Each entry has a \"checked\" date; after 180 days the gate fails until the terms are read again. A source that is on must state its \"permission\" (the clause or law that allows our use).",
-  "updated": "2026-12-11",
-  "hosts": {
-    "androidpublisher.googleapis.com": {
-      "kind": "service",
-      "status": "off",
-      "terms": "Google Play subscription check (plans OFF)",
-      "checked": "2026-12-11"
-    },
-    "api.admitad.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "https://www.admitad.com/terms-for-publishers/ (German law, 4.7, 4.15, 5.12, 9.6 consent)",
-      "checked": "2026-12-11"
-    },
-    "api.anthropic.com": {
-      "kind": "service",
-      "status": "on, capped",
-      "terms": "Anthropic commercial terms; monthly cap ~100 NIS in code + bill guard",
-      "checked": "2026-12-11",
-      "permission": "Anthropic commercial terms; monthly cap ~100 NIS in code + bill guard"
-    },
-    "api.brightdata.com": {
-      "kind": "data",
-      "status": "off",
-      "terms": "OFF until permission",
-      "checked": "2026-12-11"
-    },
-    "api.telegram.org": {
-      "kind": "service",
-      "status": "on",
-      "terms": "owner notifications only, no user data",
-      "checked": "2026-12-11",
-      "permission": "owner notifications only, no user data"
-    },
-    "api.upcitemdb.com": {
-      "kind": "data",
-      "status": "off",
-      "terms": "commercial use not clear; OFF (CHIPI_UPC_OK)",
-      "checked": "2026-12-11"
-    },
-    "boi.org.il": {
-      "kind": "data",
-      "status": "on",
-      "terms": "Bank of Israel public exchange-rate API",
-      "note": "representative rate",
-      "checked": "2026-12-11",
-      "permission": "Bank of Israel public exchange-rate API"
-    },
-    "brightdata.com": {
-      "kind": "data",
-      "status": "off",
-      "terms": "OFF",
-      "checked": "2026-12-11"
-    },
-    "calendar.google.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "cdn.jsdelivr.net": {
-      "kind": "service",
-      "status": "on",
-      "terms": "TensorFlow.js/MobileNet (Apache-2.0), barcode-detector (MIT); sees visitor IP (in privacy policy)",
-      "checked": "2026-12-11",
-      "permission": "TensorFlow.js/MobileNet (Apache-2.0), barcode-detector (MIT); sees visitor IP (in privacy policy)"
-    },
-    "cdnjs.cloudflare.com": {
-      "kind": "service",
-      "status": "on",
-      "terms": "library CDN",
-      "checked": "2026-12-11",
-      "permission": "library CDN"
-    },
-    "data.gov.il": {
-      "kind": "data",
-      "status": "on",
-      "terms": "https://data.gov.il/he/terms-of-use (commercial use allowed, attribution); per-dataset licence checked on every build",
-      "note": "garages (CC BY), car model catalogue (general licence); plate lookup OFF",
-      "checked": "2026-12-11",
-      "permission": "https://data.gov.il/he/terms-of-use (commercial use allowed, attribution); per-dataset licence checked on every build"
-    },
-    "docs.github.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "download.geofabrik.de": {
-      "kind": "data",
-      "status": "on",
-      "terms": "https://www.openstreetmap.org/copyright (ODbL, attribution, share-alike)",
-      "note": "daily OSM extract",
-      "checked": "2026-12-11",
-      "permission": "https://www.openstreetmap.org/copyright (ODbL, attribution, share-alike)"
-    },
-    "fonts.googleapis.com": {
-      "kind": "service",
-      "status": "on",
-      "terms": "Google Fonts, Rubik under SIL OFL; sees visitor IP (in privacy policy)",
-      "checked": "2026-12-11",
-      "permission": "Google Fonts, Rubik under SIL OFL; sees visitor IP (in privacy policy)"
-    },
-    "fox.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "google.serper.dev": {
-      "kind": "data",
-      "status": "off",
-      "terms": "Google results via Serper; OFF until permission",
-      "checked": "2026-12-11"
-    },
-    "gotoglobal.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "impact.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "link in admin page only",
-      "checked": "2026-12-11"
-    },
-    "ksp.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "live-prices.chipiapp1.workers.dev": {
-      "kind": "infra",
-      "status": "on",
-      "terms": "our Cloudflare worker (Free plan)",
-      "checked": "2026-12-11",
-      "permission": "our Cloudflare worker (Free plan)"
-    },
-    "mof.gov.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "nominatim.openstreetmap.org": {
-      "kind": "data",
-      "status": "on",
-      "terms": "https://operations.osmfoundation.org/policies/nominatim/ (1 req/s app-wide, cache, attribution, switchable)",
-      "checked": "2026-12-11",
-      "permission": "https://operations.osmfoundation.org/policies/nominatim/ (1 req/s app-wide, cache, attribution, switchable)"
-    },
-    "nominatim.org": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "oauth2.googleapis.com": {
-      "kind": "service",
-      "status": "off",
-      "terms": "Google Play subscription check (plans OFF)",
-      "checked": "2026-12-11"
-    },
-    "opendatacommons.org": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "overpass-api.de": {
-      "kind": "data",
-      "status": "off",
-      "terms": "Overpass policy: regular use under ~100 queries/day; OFF (OSM_LIVE)",
-      "checked": "2026-12-11"
-    },
-    "overpass.kumi.systems": {
-      "kind": "data",
-      "status": "off",
-      "terms": "OFF (OSM_LIVE)",
-      "checked": "2026-12-11"
-    },
-    "overpass.private.coffee": {
-      "kind": "data",
-      "status": "off",
-      "terms": "commercial use allowed by operator; OFF (OSM_LIVE)",
-      "checked": "2026-12-11"
-    },
-    "play.google.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "prices.shufersal.co.il": {
-      "kind": "data",
-      "status": "on",
-      "terms": "Food Competition Law s.30(e)",
-      "note": "supermarket price files",
-      "checked": "2026-12-11",
-      "permission": "Food Competition Law s.30(e)"
-    },
-    "raw.githubusercontent.com": {
-      "kind": "infra",
-      "status": "on",
-      "terms": "GitHub terms; our own public data branch",
-      "checked": "2026-12-11",
-      "permission": "GitHub terms; our own public data branch"
-    },
-    "router.project-osrm.org": {
-      "kind": "data",
-      "status": "off",
-      "terms": "OSRM demo server: not for production; OFF",
-      "checked": "2026-12-11"
-    },
-    "s.click.aliexpress.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "template only, not active",
-      "checked": "2026-12-11"
-    },
-    "serpapi.com": {
-      "kind": "data",
-      "status": "off",
-      "terms": "OFF until permission",
-      "checked": "2026-12-11"
-    },
-    "serper.dev": {
-      "kind": "data",
-      "status": "off",
-      "terms": "same",
-      "checked": "2026-12-11"
-    },
-    "shop.super-pharm.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "support.travelpayouts.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "link in admin page only; not joined",
-      "checked": "2026-12-11"
-    },
-    "t.me": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "url.publishedprices.co.il": {
-      "kind": "data",
-      "status": "on",
-      "terms": "Food Competition Law s.30(e): free use, private or commercial",
-      "note": "supermarket price files",
-      "checked": "2026-12-11",
-      "permission": "Food Competition Law s.30(e): free use, private or commercial"
-    },
-    "wa.me": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "waze.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "world.openbeautyfacts.org": {
-      "kind": "data",
-      "status": "on",
-      "terms": "same terms as Open Food Facts",
-      "checked": "2026-12-11",
-      "permission": "same terms as Open Food Facts"
-    },
-    "world.openfoodfacts.org": {
-      "kind": "data",
-      "status": "on",
-      "terms": "https://world.openfoodfacts.org/terms-of-use (ODbL/DbCL; images CC BY-SA not used)",
-      "checked": "2026-12-11",
-      "permission": "https://world.openfoodfacts.org/terms-of-use (ODbL/DbCL; images CC BY-SA not used)"
-    },
-    "www.admitad.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "link in admin page",
-      "checked": "2026-12-11"
-    },
-    "www.aliexpress.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.amazon.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.anthropic.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.booking.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.btl.gov.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.bug.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.cj.com": {
-      "kind": "affiliate",
-      "status": "off",
-      "terms": "link in admin page only",
-      "checked": "2026-12-11"
-    },
-    "www.cloudflare.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.ebay.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.example.co.il": {
-      "kind": "link",
-      "status": "placeholder",
-      "terms": "example in a form",
-      "checked": "2026-12-11"
-    },
-    "www.facebook.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.factory54.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.getyourguide.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.google.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.googleapis.com": {
-      "kind": "service",
-      "status": "off",
-      "terms": "Google APIs (plans OFF)",
-      "checked": "2026-12-11"
-    },
-    "www.gov.il": {
-      "kind": "data",
-      "status": "on",
-      "terms": "official publications (fuel price) and links",
-      "checked": "2026-12-11",
-      "permission": "official publications (fuel price) and links"
-    },
-    "www.homecenter.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.il.kayak.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.instagram.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.ivory.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.kiwi.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.kolzchut.org.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.maccabi4u.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.openstreetmap.org": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.payngo.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.rami-levy.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.shufersal.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.supermarker.themarker.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.terminalx.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "www.tiktok.com": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.w3.org": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.yad2.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "www.zap.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "plain link, no content copied",
-      "checked": "2026-12-11"
-    },
-    "yestrin31-boop.github.io": {
-      "kind": "infra",
-      "status": "redirect only",
-      "terms": "GitHub Pages: forwards to Cloudflare",
-      "checked": "2026-12-11"
-    },
-    "yochananof.co.il": {
-      "kind": "link",
-      "status": "on",
-      "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
-      "checked": "2026-12-11"
-    },
-    "binaprojects.com": {
-      "kind": "data",
-      "status": "on",
-      "terms": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)",
-      "note": "price files of Good Pharm, Zol Vebegadol, King Store, Super Bareket, Shefa Birkat Hashem, Super Sapir, Shuk Hayir, Maayan 2000 (<chain>.binaprojects.com); added 11.12.2026",
-      "checked": "2026-12-11",
-      "permission": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)"
-    },
-    "wm-gateway.wolt.com": {
-      "kind": "data",
-      "status": "on",
-      "terms": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)",
-      "note": "Wolt Market price files (public index); added 11.12.2026",
-      "checked": "2026-12-11",
-      "permission": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)"
-    },
-    "pagead2.googlesyndication.com": {
-      "kind": "service",
-      "status": "off",
-      "terms": "AdSense terms + programme policies: Google may withhold earnings for invalid activity; a ban covers AdSense and AdMob; non-personalised ads; sensitive categories blocked in the account. OFF until the owner approves (ADS.on=false, script not loaded)",
-      "checked": "2026-12-11"
-    }
+ "rule": "Every outside address must be listed here after its licence or terms were checked and the owner approved it. kind: data (we read its data), service (a provider we call), infra, affiliate, link (plain link only). A new address fails tests/sources_gate.py. Each entry has a \"checked\" date; after 180 days the gate fails until the terms are read again. A source that is on must state its \"permission\" (the clause or law that allows our use).",
+ "updated": "2026-12-11",
+ "hosts": {
+  "androidpublisher.googleapis.com": {
+   "kind": "service",
+   "status": "off",
+   "terms": "Google Play subscription check (plans OFF)",
+   "checked": "2026-12-11"
+  },
+  "api.admitad.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "https://www.admitad.com/terms-for-publishers/ (German law, 4.7, 4.15, 5.12, 9.6 consent)",
+   "checked": "2026-12-11"
+  },
+  "api.anthropic.com": {
+   "kind": "service",
+   "status": "on, capped",
+   "terms": "Anthropic commercial terms; monthly cap ~100 NIS in code + bill guard",
+   "checked": "2026-12-11",
+   "permission": "Anthropic commercial terms; monthly cap ~100 NIS in code + bill guard"
+  },
+  "api.brightdata.com": {
+   "kind": "data",
+   "status": "off",
+   "terms": "OFF until permission",
+   "checked": "2026-12-11"
+  },
+  "api.telegram.org": {
+   "kind": "service",
+   "status": "on",
+   "terms": "owner notifications only, no user data",
+   "checked": "2026-12-11",
+   "permission": "owner notifications only, no user data"
+  },
+  "api.upcitemdb.com": {
+   "kind": "data",
+   "status": "off",
+   "terms": "commercial use not clear; OFF (CHIPI_UPC_OK)",
+   "checked": "2026-12-11"
+  },
+  "boi.org.il": {
+   "kind": "data",
+   "status": "on",
+   "terms": "Bank of Israel public exchange-rate API",
+   "note": "representative rate",
+   "checked": "2026-12-11",
+   "permission": "Bank of Israel public exchange-rate API"
+  },
+  "brightdata.com": {
+   "kind": "data",
+   "status": "off",
+   "terms": "OFF",
+   "checked": "2026-12-11"
+  },
+  "calendar.google.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "cdn.jsdelivr.net": {
+   "kind": "service",
+   "status": "on",
+   "terms": "TensorFlow.js/MobileNet (Apache-2.0), barcode-detector (MIT); sees visitor IP (in privacy policy)",
+   "checked": "2026-12-11",
+   "permission": "TensorFlow.js/MobileNet (Apache-2.0), barcode-detector (MIT); sees visitor IP (in privacy policy)"
+  },
+  "cdnjs.cloudflare.com": {
+   "kind": "service",
+   "status": "on",
+   "terms": "library CDN",
+   "checked": "2026-12-11",
+   "permission": "library CDN"
+  },
+  "data.gov.il": {
+   "kind": "data",
+   "status": "on",
+   "terms": "https://data.gov.il/he/terms-of-use (commercial use allowed, attribution); per-dataset licence checked on every build",
+   "note": "garages (CC BY), car model catalogue (general licence); plate lookup OFF",
+   "checked": "2026-12-11",
+   "permission": "https://data.gov.il/he/terms-of-use (commercial use allowed, attribution); per-dataset licence checked on every build"
+  },
+  "docs.github.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "download.geofabrik.de": {
+   "kind": "data",
+   "status": "on",
+   "terms": "https://www.openstreetmap.org/copyright (ODbL, attribution, share-alike)",
+   "note": "daily OSM extract",
+   "checked": "2026-12-11",
+   "permission": "https://www.openstreetmap.org/copyright (ODbL, attribution, share-alike)"
+  },
+  "fonts.googleapis.com": {
+   "kind": "service",
+   "status": "on",
+   "terms": "Google Fonts, Rubik under SIL OFL; sees visitor IP (in privacy policy)",
+   "checked": "2026-12-11",
+   "permission": "Google Fonts, Rubik under SIL OFL; sees visitor IP (in privacy policy)"
+  },
+  "fox.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "google.serper.dev": {
+   "kind": "data",
+   "status": "off",
+   "terms": "Google results via Serper; OFF until permission",
+   "checked": "2026-12-11"
+  },
+  "gotoglobal.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "impact.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "link in admin page only",
+   "checked": "2026-12-11"
+  },
+  "ksp.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "live-prices.chipiapp1.workers.dev": {
+   "kind": "infra",
+   "status": "on",
+   "terms": "our Cloudflare worker (Free plan)",
+   "checked": "2026-12-11",
+   "permission": "our Cloudflare worker (Free plan)"
+  },
+  "mof.gov.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "nominatim.openstreetmap.org": {
+   "kind": "data",
+   "status": "on",
+   "terms": "https://operations.osmfoundation.org/policies/nominatim/ (1 req/s app-wide, cache, attribution, switchable)",
+   "checked": "2026-12-11",
+   "permission": "https://operations.osmfoundation.org/policies/nominatim/ (1 req/s app-wide, cache, attribution, switchable)"
+  },
+  "nominatim.org": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "oauth2.googleapis.com": {
+   "kind": "service",
+   "status": "off",
+   "terms": "Google Play subscription check (plans OFF)",
+   "checked": "2026-12-11"
+  },
+  "opendatacommons.org": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "overpass-api.de": {
+   "kind": "data",
+   "status": "off",
+   "terms": "Overpass policy: regular use under ~100 queries/day; OFF (OSM_LIVE)",
+   "checked": "2026-12-11"
+  },
+  "overpass.kumi.systems": {
+   "kind": "data",
+   "status": "off",
+   "terms": "OFF (OSM_LIVE)",
+   "checked": "2026-12-11"
+  },
+  "overpass.private.coffee": {
+   "kind": "data",
+   "status": "off",
+   "terms": "commercial use allowed by operator; OFF (OSM_LIVE)",
+   "checked": "2026-12-11"
+  },
+  "play.google.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "prices.shufersal.co.il": {
+   "kind": "data",
+   "status": "on",
+   "terms": "Food Competition Law s.30(e)",
+   "note": "supermarket price files",
+   "checked": "2026-12-11",
+   "permission": "Food Competition Law s.30(e)"
+  },
+  "raw.githubusercontent.com": {
+   "kind": "infra",
+   "status": "on",
+   "terms": "GitHub terms; our own public data branch",
+   "checked": "2026-12-11",
+   "permission": "GitHub terms; our own public data branch"
+  },
+  "router.project-osrm.org": {
+   "kind": "data",
+   "status": "off",
+   "terms": "OSRM demo server: not for production; OFF",
+   "checked": "2026-12-11"
+  },
+  "s.click.aliexpress.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "template only, not active",
+   "checked": "2026-12-11"
+  },
+  "serpapi.com": {
+   "kind": "data",
+   "status": "off",
+   "terms": "OFF until permission",
+   "checked": "2026-12-11"
+  },
+  "serper.dev": {
+   "kind": "data",
+   "status": "off",
+   "terms": "same",
+   "checked": "2026-12-11"
+  },
+  "shop.super-pharm.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "support.travelpayouts.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "link in admin page only; not joined",
+   "checked": "2026-12-11"
+  },
+  "t.me": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "url.publishedprices.co.il": {
+   "kind": "data",
+   "status": "on",
+   "terms": "Food Competition Law s.30(e): free use, private or commercial",
+   "note": "supermarket price files",
+   "checked": "2026-12-11",
+   "permission": "Food Competition Law s.30(e): free use, private or commercial"
+  },
+  "wa.me": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "waze.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "world.openbeautyfacts.org": {
+   "kind": "data",
+   "status": "on",
+   "terms": "same terms as Open Food Facts",
+   "checked": "2026-12-11",
+   "permission": "same terms as Open Food Facts"
+  },
+  "world.openfoodfacts.org": {
+   "kind": "data",
+   "status": "on",
+   "terms": "https://world.openfoodfacts.org/terms-of-use (ODbL/DbCL; images CC BY-SA not used)",
+   "checked": "2026-12-11",
+   "permission": "https://world.openfoodfacts.org/terms-of-use (ODbL/DbCL; images CC BY-SA not used)"
+  },
+  "www.admitad.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "link in admin page",
+   "checked": "2026-12-11"
+  },
+  "www.aliexpress.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.amazon.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.anthropic.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.booking.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.btl.gov.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.bug.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.cj.com": {
+   "kind": "affiliate",
+   "status": "off",
+   "terms": "link in admin page only",
+   "checked": "2026-12-11"
+  },
+  "www.cloudflare.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.ebay.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.example.co.il": {
+   "kind": "link",
+   "status": "placeholder",
+   "terms": "example in a form",
+   "checked": "2026-12-11"
+  },
+  "www.facebook.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.factory54.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.getyourguide.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.google.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.googleapis.com": {
+   "kind": "service",
+   "status": "off",
+   "terms": "Google APIs (plans OFF)",
+   "checked": "2026-12-11"
+  },
+  "www.gov.il": {
+   "kind": "data",
+   "status": "on",
+   "terms": "official publications (fuel price) and links",
+   "checked": "2026-12-11",
+   "permission": "official publications (fuel price) and links"
+  },
+  "www.homecenter.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.il.kayak.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.instagram.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.ivory.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.kiwi.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.kolzchut.org.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.maccabi4u.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.openstreetmap.org": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.payngo.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.rami-levy.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.shufersal.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.supermarker.themarker.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.terminalx.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "www.tiktok.com": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.w3.org": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.yad2.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "www.zap.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link, no content copied",
+   "checked": "2026-12-11"
+  },
+  "yestrin31-boop.github.io": {
+   "kind": "infra",
+   "status": "redirect only",
+   "terms": "GitHub Pages: forwards to Cloudflare",
+   "checked": "2026-12-11"
+  },
+  "yochananof.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "search/link to the store; no content copied; partner tags only if the owner activates a partner",
+   "checked": "2026-12-11"
+  },
+  "binaprojects.com": {
+   "kind": "data",
+   "status": "on",
+   "terms": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)",
+   "note": "price files of Good Pharm, Zol Vebegadol, King Store, Super Bareket, Shefa Birkat Hashem, Super Sapir, Shuk Hayir, Maayan 2000 (<chain>.binaprojects.com); added 11.12.2026",
+   "checked": "2026-12-11",
+   "permission": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)"
+  },
+  "wm-gateway.wolt.com": {
+   "kind": "data",
+   "status": "on",
+   "terms": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)",
+   "note": "Wolt Market price files (public index); added 11.12.2026",
+   "checked": "2026-12-11",
+   "permission": "Food Competition Law s.30(e): free use, private or commercial (chains on the government list of retailers that must publish)"
+  },
+  "pagead2.googlesyndication.com": {
+   "kind": "service",
+   "status": "off",
+   "terms": "AdSense terms + programme policies: Google may withhold earnings for invalid activity; a ban covers AdSense and AdMob; non-personalised ads; sensitive categories blocked in the account. OFF until the owner approves (ADS.on=false, script not loaded)",
+   "checked": "2026-12-11"
+  },
+  "www.skyscanner.co.il": {
+   "kind": "link",
+   "status": "on",
+   "terms": "plain link to a public route search (format /transport/flights/{from}/{to}/{yymmdd}/{yymmdd}/, documented by partner tools); no content copied, no scraping (robots disallow bots), no affiliate agreement. Owner approved checking and linking 11.12.2026 20:46.",
+   "checked": "2026-12-11"
   }
+ }
 }

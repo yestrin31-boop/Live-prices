@@ -48,7 +48,7 @@ button,input{font:inherit;color:inherit}
 .top{padding:16px 18px 14px!important;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}.btop{display:flex;flex-direction:column;gap:6px;margin-top:8px}.btop .bact{text-align:start}.brow.flash{outline:3px solid var(--acc,#14a39a)}.buyl{list-style:none;padding:0;margin:6px 0}.buyl li{margin:0 0 6px}.buyl label{display:flex;align-items:center;gap:10px;background:var(--sheet);border-radius:12px;padding:8px 10px;min-height:48px;cursor:pointer;box-shadow:var(--sh)}.buyl input{width:22px;height:22px;flex:none}.bq{flex:none;min-width:70px;text-align:center;font-weight:800;font-size:16px;background:var(--chip);border-radius:10px;padding:6px 8px}.bn{flex:1;display:flex;flex-direction:column;font-size:16px}.bn small{color:var(--mute);font-size:12.5px}.buyl li.done .bn,.buyl li.done .bq{text-decoration:line-through;opacity:.5}.buyh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.tagl{margin-top:14px!important}
 .fch{display:flex;gap:8px;margin:8px 0;overflow-x:auto}.fch button{flex:none;border:1.5px solid var(--line);background:var(--sheet);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;min-height:42px}.fch button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--onb)}
 .crown{display:inline-block;margin:6px 4px -6px;background:linear-gradient(90deg,#ffe27a,#ffcf3f);color:#4a3600;font-weight:800;font-size:13px;padding:4px 12px;border-radius:10px 10px 0 0;position:relative;z-index:1}
-.trust{margin:6px 0 4px;font-size:13px;color:var(--mute)}.trust b{padding:2px 8px;border-radius:999px;margin-inline-end:4px;font-size:12px}.trust .est{background:#fff2cc;color:#6b4e00}.trust .ok{background:#d9f7ea;color:#0f6b3c}.trust .warn{color:#b45309}.svt{width:100%;border-collapse:collapse;margin:8px 0}.svt th,.svt td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line,#ccc3)}.svt th[scope=row]{text-align:start}
+.trust{margin:6px 0 4px;font-size:13px;color:var(--mute)}.trust b{padding:2px 8px;border-radius:999px;margin-inline-end:4px;font-size:12px}.trust .est{background:#fff2cc;color:#6b4e00}.trust .ok{background:#d9f7ea;color:#0f6b3c}.trust .warn{color:#b45309}.gp{margin:0 0 12px}.gpg{display:grid;grid-template-columns:1fr 1fr;gap:10px}.gpb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 8px;border-radius:18px;border:2px solid var(--line,#ccc6);background:var(--card,#fff1);color:inherit;font:inherit;cursor:pointer;min-height:120px}.gpb b{font-size:1.15em}.gpi{font-size:2.2em}.gpw{margin-top:10px}.gmo{display:flex;gap:8px;flex-wrap:wrap}.gmo button{flex:1;min-width:90px;font-size:1.2em}.gmsq{font-size:1.8em;letter-spacing:4px;text-align:center}.svt{width:100%;border-collapse:collapse;margin:8px 0}.svt th,.svt td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--line,#ccc3)}.svt th[scope=row]{text-align:start}
 .mood{display:flex;align-items:center;gap:12px;background:var(--sheet);border-radius:18px;padding:10px 14px;margin:8px 0;box-shadow:var(--sh)}.mood span{display:flex;flex-direction:column}.mood b{font-size:17px}.mood small{color:var(--mute);font-size:13px}
 .mood.wow{background:linear-gradient(90deg,#fff4c2,#ffe9a8);color:#4a3600}.mood.wow small{color:#6b5300}
 .chipi{flex:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.18))}.chipi.happy{animation:cbob 2.4s ease-in-out infinite}.chipi.think{animation:cthink 1.2s ease-in-out infinite}.chipi.wow{animation:cwow .9s cubic-bezier(.2,1.6,.4,1) 1}
@@ -883,7 +883,7 @@ function drawTools(){const el=$('toolsList');if(!el)return;
  const bk=(LS.get('basket','')||'').split(/\n+/).filter(x=>x.trim()).length;
  const bud=(()=>{try{return budCalc().tot}catch(e){return 0}})();
  const TOOL_HIDE=['t6','t7','t12','t18'];/* t18 'budget': its job (what fits in my budget for an occasion) is now in 'plan' with a budget field *//* t12 'deals near me' hidden until businesses join (it is empty and unclear); it still opens from search and from 'what else is worth it today' *//* covered by 'Is it really worth it?' (deal and pay modes); the tools stay and open from search */
- const C=[['t33','🏠','הבית שלי','מה כבר יש לי, מה קניתי (אחריות, החזרה, תחזוקה), לפני שקונים, וכמה באמת חסכתי',"openTool('home8')",''],['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
+ const C=[['t34','🎯','נחש את המחיר','משחק יומי: 5 מוצרים אמיתיים, מחירים אמיתיים. מנחשים, לומדים ומשתפים',"openTool('game')",''],['t35','🗓️','מתי הכי משתלם לקנות?','מזגנים, טלוויזיות, בגדים, טיסות ועוד: מתי בדרך כלל זול יותר',"openTool('when')",''],['t33','🏠','הבית שלי','מה כבר יש לי, מה קניתי (אחריות, החזרה, תחזוקה), לפני שקונים, וכמה באמת חסכתי',"openTool('home8')",''],['t31','🧩','תקציב אחד, כמה מטרות','קניות, דלק, מתנה ובילוי בתוכנית אחת: כמה עולה הכול וכמה נשאר',"openTool('multi')",''],['t21','🤔','האם זה באמת משתלם?','מבצע, תשלומים, מארז, מנוי, חנות רחוקה או להזמין: תשובה ברורה עם עלות כוללת',"openTool('worth')",''],['t0','🥗','סריקת מרכיבים','מצלמים רכיבים, אריזה, פרי או ירק, ומבינים מה יש בפנים',"openTool('ing')",''],['t1','🧺','סל לסופר','כותבים רשימת קניות, ורואים באיזו רשת היא זולה יותר','openBasket()',bk?'<span>ברשימה שלך:</span> '+bk:''],
   ['t2','🎉','חגים ואירועים','רשימות קניות מוכנות לכל חג, שמחה ועונה','openSeason()',occ?'<span>'+(occ.p>0?'בקרוב:':'עכשיו:')+'</span> <span>'+occ.t+'</span>':''],
   ['t3','📅','התאריכים שלי','ימי הולדת וימי נישואין. צ׳יפי יזכיר ויציע מתנה','openDates()',md?md.x.who+' · '+mdtWhen(md.n):''],
   ['t4','💰','מחשבון חיסכון','כמה אתה מוציא בחודש, ואיפה אפשר לחסוך','openBud()',bud?'<span>החודש:</span> '+nis(bud):''],
@@ -1136,7 +1136,7 @@ fuel:'<h1>⛽ תחנות דלק קרובות</h1><p class="upd">תחנות בס�
 const num=id=>{const v=parseFloat(String(($(id)||{}).value||'').replace(',','.'));return isFinite(v)&&v>0?v:0};
 window.fuelCity=()=>{const v=(($('fCity')||{}).value||'').trim();if(!v){toast('כתוב את שם העיר');return}LS.set('city',v);fuelFind()};
 window.openTool=k=>{const w=$('tlsW');w.innerHTML='<button type="button" class="x" aria-label="סגור" onclick="closeTool()">✕</button><button type="button" class="x xr" aria-label="הקראה" title="הקראה" onclick="toolRead()">🔊</button>'+TLS_HTML[k];$('tls').classList.add('on');$('tls').scrollTop=0;try{trNode(w)}catch(e){}
- if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}if(k=='home8'){hmInit()}};
+ if(k=='unit'){U=LS.get('unitRows',null)||[{},{}];uDraw()}if(k=='pay'){PM='m';['pCash','pN','pM'].forEach(i=>$(i).oninput=pCalc);document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{PM=b.dataset.m;document.querySelectorAll('#pMode button').forEach(x=>x.setAttribute('aria-pressed',x===b));const l=$('pML');l.firstChild.nodeValue=tr(PM=='m'?'גובה כל תשלום (₪)':'הסכום הכולל בתשלומים (₪)');$('pM').value='';pCalc()});pCalc()}if(k=='deal'){$('dT').onchange=dForm;$('dP').oninput=dCalc;dForm()}if(k=='fuel'){fuelInit()}if(k=='atm'){atmFind()}if(k=='food'){foodFind()}if(k=='deals'){dealsFind()}if(k=='park'){parkFind();try{carDraw()}catch(e){}}if(k=='fun'){funFind()}if(k=='now'){nowDraw()}if(k=='plan'){planDraw()}if(k=='abroad'){abInit();tripInit()}if(k=='worth'){worthInit()}if(k=='ride'){rideInit()}if(k=='exch'){exInit()}if(k=='home8'){hmInit()}if(k=='game'){gameInit()}if(k=='when'){whenDraw()}};
 window.closeTool=()=>{$('tls').classList.remove('on');try{if($('plOut'))planClear()}catch(e){}};
 /* unit price */
 let U=[{},{}];const UN={g:['גרם',100,'ל־100 גרם'],kg:['ק״ג',.1,'ל־100 גרם'],ml:['מ״ל',100,'ל־100 מ״ל'],l:['ליטר',.1,'ל־100 מ״ל'],u:['יחידות',1,'ליחידה']};
@@ -2030,11 +2030,12 @@ const TRIP_STYLE=[['beach','🏖️','חוף'],['city','🏙️','עיר'],['nat
 const yymmdd=d=>d?d.slice(2,4)+d.slice(5,7)+d.slice(8,10):'';
 function tripExplore(t){if(t.where!='abroad')return '';const back=addD(t.from,+t.nights||1),pax=(+t.ad||1)+(+t.ch||0),q=encodeURIComponent,n=+t.nights||1;
  const sty=(t.style||[]),D=TRIP_DEST.filter(d=>!sty.length||sty.some(x=>d[4].includes(x)));
+ /* Skyscanner route link: documented format, Israeli site, dates and adults filled in (owner approved the address 11.12) */
+ const SKA={ROM:'fco',MIL:'mxp',PAR:'cdg',LON:'lhr',NYC:'jfk'},sk=c=>'https://www.skyscanner.co.il/transport/flights/tlv/'+(SKA[c]||c.toLowerCase())+'/'+(t.from?yymmdd(t.from)+'/'+yymmdd(back)+'/':'')+'?adultsv2='+(+t.ad||1)+'&cabinclass=economy&rtn=1';
  const kw=en=>'https://www.kiwi.com/en/search/results/tel-aviv-israel/'+encodeURIComponent(en.toLowerCase().replace(/ /g,'-'))+(t.from?'/'+t.from+'/'+back:'')+'?adults='+(+t.ad||1)+(+t.ch?'&children='+t.ch:'');
  const gf=en=>'https://www.google.com/travel/flights?q='+q('flights from Tel Aviv to '+en+(t.from?' on '+t.from+' returning '+back:'')+' '+pax+' passengers');
  const bk=en=>'https://www.booking.com/searchresults.html?ss='+q(en)+(t.from?'&checkin='+t.from+'&checkout='+back:'')+'&group_adults='+(+t.ad||1)+'&group_children='+(+t.ch||0)+'&no_rooms=1';
- /* Skyscanner deep links wait for the owner's approval of the address (tests/approved_sources.json) */
- const ev=[['Google Flights · '+tr('מפת מחירים'),'https://www.google.com/travel/explore?q='+q('flights from Tel Aviv'+(t.from?' on '+t.from+' returning '+back:''))],['Kiwi.com · '+tr('לכל מקום'),'https://www.kiwi.com/en/search/results/tel-aviv-israel/anywhere'+(t.from?'/'+t.from+'/'+back:'')+'?adults='+(+t.ad||1)+(+t.ch?'&children='+t.ch:'')]];
+  const ev=[['Google Flights · '+tr('מפת מחירים'),'https://www.google.com/travel/explore?q='+q('flights from Tel Aviv'+(t.from?' on '+t.from+' returning '+back:''))],['Kiwi.com · '+tr('לכל מקום'),'https://www.kiwi.com/en/search/results/tel-aviv-israel/anywhere'+(t.from?'/'+t.from+'/'+back:'')+'?adults='+(+t.ad||1)+(+t.ch?'&children='+t.ch:'')]];
  const A=(nm,u)=>'<a class="sec" target="_blank" rel="noopener" href="'+esc(affWrap(u,nm))+'">'+esc(nm)+' ↗</a>';
  const per=t.bud?Math.round(t.bud/pax):0,pn=t.bud?Math.round(t.bud/pax/n):0;
  return '<div class="cbx"><h3>🌍 '+tr('לאן אפשר בתקציב ובתאריכים שלכם?')+'</h3>'+
@@ -2042,7 +2043,7 @@ function tripExplore(t){if(t.where!='abroad')return '';const back=addD(t.from,+t
   (!t.from?'<p class="why">⚠️ '+tr('בחרו תאריך יציאה – בלי תאריך הקישורים לא יכולים להראות מחיר אמיתי.')+'</p>':'')+
   '<p><b>1️⃣ '+tr('איפה זול לטוס בתאריכים האלה?')+'</b> '+tr('נפתח עם התאריכים והנוסעים שלכם, ומראה מחיר לכל מדינה:')+'</p><div class="fdf">'+ev.map(x=>A(x[0],x[1])).join('')+'</div>'+
   '<p><b>2️⃣ '+tr('יעדים לבדיקה')+'</b></p><div class="fdf" role="group" aria-label="'+tr('סגנון')+'">'+TRIP_STYLE.map(([id,i,nm])=>'<button type="button" aria-pressed="'+sty.includes(id)+'" onclick="tripStyle(\''+id+'\')">'+i+' '+tr(nm)+'</button>').join('')+'</div>'+
-  '<ul class="mcl">'+D.map(d=>'<li class="fst"><span class="fic" aria-hidden="true">'+d[3]+'</span><span class="fnm"><b>'+tr(d[2])+'</b><span class="fdf">'+A('✈️ Google Flights',gf(d[1]))+A('🏨 Booking',bk(d[1]))+'<button type="button" class="sec" onclick="tripRec(\''+d[0]+'\')">📝 '+tr('רשום מחיר')+'</button></span></span></li>').join('')+'</ul>'+
+  '<ul class="mcl">'+D.map(d=>'<li class="fst"><span class="fic" aria-hidden="true">'+d[3]+'</span><span class="fnm"><b>'+tr(d[2])+'</b><span class="fdf">'+A('✈️ Google Flights',gf(d[1]))+A('✈️ Skyscanner',sk(d[0]))+A('🏨 Booking',bk(d[1]))+'<button type="button" class="sec" onclick="tripRec(\''+d[0]+'\')">📝 '+tr('רשום מחיר')+'</button></span></span></li>').join('')+'</ul>'+
   '<p><b>3️⃣ '+tr('רושמים מה מצאתם')+'</b> '+tr('– צ׳יפי מחשב את הסכום לכולם ומסמן מה נכנס בתקציב.')+'</p>'+
   '<p class="fine">ℹ️ '+tr('לצ׳יפי אין מחירי טיסות ומלונות חיים: אין לזה מקור חינמי ומורשה. הקישורים פותחים את החיפוש המדויק אצל הספק, עם התאריכים והנוסעים שלכם. המחיר הסופי – אצל הספק. ילדים: בחלק מהאתרים צריך לבחור גיל ילד בעצמכם.')+'</p></div>'}
 window.tripStyle=id=>{const t=tripGet(),a=new Set(t.style||[]);a.has(id)?a.delete(id):a.add(id);t.style=[...a];tripPut(t);tripDraw()};
@@ -2364,6 +2365,75 @@ async function dealsToday(){const day=todayISO();if(DDEALS&&DDEALS.day==day)retu
   out.sort((a,b)=>b.pct-a.pct);const pick=[],first=new Set();for(const x of out){const w=spNorm(x.n).split(' ')[0];if(first.has(w))continue;first.add(w);pick.push(x);if(pick.length>=3)break}
   DDEALS={day,items:pick};LS.set('ddeals',DDEALS);return pick}catch(e){return []}finally{DDRUN=0}}
 const ddLine=x=>(x.q>1?tr('{q} ב־{p}').replace('{q}',x.q).replace('{p}',nis(x.P)):nis(x.P))+' · <bdi data-noi18n>'+esc(x.ch)+'</bdi> · '+tr('במקום {r} ליחידה (−{c}%)').replace('{r}',nis(x.r)).replace('{c}',x.pct)+(x.end?' · '+tr('עד {d}').replace('{d}',x.end.split('-').reverse().join('.')):'');
+
+/* ===== Grandparents mode (round 9): in the simple mode the home starts with four big actions, a scam-warning card and official
+   benefit links. No ads in this mode (adSlot already refuses). Nothing new is collected. ===== */
+function gpHTML(){const B=(ic,t,s,js)=>'<button type="button" class="gpb" onclick="'+js+'"><span class="gpi" aria-hidden="true">'+ic+'</span><b>'+tr(t)+'</b><small>'+tr(s)+'</small></button>';
+ return '<section class="gp" aria-label="'+esc(tr('מצב פשוט'))+'"><div class="gpg">'+
+  B('🎤','אמור מה אתה מחפש','לוחצים ומדברים',"go('scan');setMode('txt');setTimeout(()=>{try{$('mic').click()}catch(e){}},200)")+
+  B('📷','צלם מוצר','ונראה איפה זול',"go('scan');setMode('cam')")+
+  B('🔥','מבצעי היום','מבצעים אמיתיים מהרשתות',"openTool('now')")+
+  B('🛒','רשימת קניות','איפה הכי זול לקנות','openBasket()')+'</div>'+
+  '<details class="cbx gpw"><summary>⚠️ '+tr('5 סימנים להונאה – לפני שמשלמים')+'</summary><ol>'+
+  ['מחיר נמוך בהרבה מכל המקומות האחרים.','לוחצים עליך: "רק היום", "נשארו 2".','מבקשים תשלום בהעברה, בביט לאדם פרטי או בכרטיסי מתנה.','קישור בהודעה (SMS או וואטסאפ) על חבילה, קנס או זכייה.','מבקשים קוד שהגיע אליך בהודעה. אף חברה אמיתית לא מבקשת אותו.'].map(x=>'<li>'+tr(x)+'</li>').join('')+
+  '</ol><p class="fine">'+tr('בספק – לא משלמים, ושואלים בן משפחה. צ׳יפי לא מבקש ממך אף פעם קוד או פרטי אשראי.')+'</p></details>'+
+  '<p class="fine">🧓 '+tr('הנחות וזכויות לאזרחים ותיקים, ממקורות רשמיים:')+' <a target="_blank" rel="noopener" href="https://www.kolzchut.org.il/w/index.php?search='+encodeURIComponent('אזרחים ותיקים הנחות')+'">'+tr('כל זכות')+' ↗</a> · <a target="_blank" rel="noopener" href="https://www.btl.gov.il/">'+tr('ביטוח לאומי')+' ↗</a></p></section>'}
+
+/* ===== Guess the price (round 9): a daily game with real products and real prices from the chains' files.
+   5 products a day, the same for everyone (seeded by the date), the common price = the median across chains.
+   No money, no prizes, no betting: just points, a personal record and a result to share (no spoilers). ===== */
+TLS_HTML.game='<h1>🎯 נחש את המחיר</h1><p class="upd">5 מוצרים אמיתיים כל יום, אותם מוצרים לכולם. מנחשים כמה הם עולים בדרך כלל – ולומדים איפה הכי זול.</p><div id="gmOut" aria-live="polite"></div>';
+let GM=null;
+const gmDay=()=>Math.floor((Date.now()+2*36e5)/864e5);/* Israel day */
+function gmRand(seed){let x=seed%2147483647;if(x<=0)x+=2147483646;return ()=>(x=x*16807%2147483647)/2147483647}
+async function gmLoad(){const d=gmDay();if(GM&&GM.d==d)return GM;const r=gmRand(d*7919),chains=await spGet('chains.json')||{},meta=await spGet('meta.json')||{};
+ const items=[];for(let t=0;t<14&&items.length<5;t++){const sh=String(Math.floor(r()*1000)).padStart(3,'0');const f=meta.p3?await spGet('p3/'+sh+'.json'):await spGet('p/'+sh.slice(-2)+'.json');
+  const codes=Object.keys(f||{});if(!codes.length)continue;for(let k=0;k<6&&items.length<5;k++){const c=codes[Math.floor(r()*codes.length)],p=f[c];if(!p||!p.n||p.n.length>40)continue;
+   const L=Object.entries(p.c||{}).map(([ch,v])=>[ch,+(Array.isArray(v)?v[0]:v)]).filter(x=>x[1]>0).sort((a,b)=>a[1]-b[1]);if(L.length<5)continue;
+   const med=L[Math.floor(L.length/2)][1];if(med<3||med>80||items.some(x=>x.code==c))continue;
+   const lo=Math.round(med*(0.55+r()*0.2)*10)/10,hi=Math.round(med*(1.3+r()*0.35)*10)/10,opts=[med,lo,hi].sort(()=>r()-0.5);
+   items.push({code:c,n:p.n,s:p.s||'',med,opts,min:L[0][1],minCh:chains[L[0][0]]||L[0][0],nCh:L.length})}}
+ GM={d,items};return GM}
+window.gameInit=async()=>{const o=$('gmOut');if(!o)return;busy(o,'🎯 מכין את המשחק של היום…');const g=await gmLoad();if(!document.body.contains(o))return;
+ if(g.items.length<5){o.innerHTML='<p class="why">'+tr('לא הצלחתי לטעון את מוצרי היום. בדוק חיבור ונסה שוב.')+'</p>';try{trNode(o)}catch(e){}return}gmDraw()};
+function gmState(){const s=LS.get('game',{});if(s.d!=gmDay()){s.d=gmDay();s.a=[]}return s}
+function gmDraw(){const o=$('gmOut');if(!o)return;const g=GM,s=gmState(),i=s.a.length;
+ if(i>=g.items.length){const ok=s.a.filter(Boolean).length,best=Math.max(LS.get('gameBest',0),ok);LS.set('gameBest',best);
+  const days=LS.get('gameDays',[]);if(!days.includes(g.d)){days.push(g.d);LS.set('gameDays',days.slice(-400))}let streak=0;for(let d=g.d;days.includes(d);d--)streak++;
+  o.innerHTML='<div class="mood fwink">'+chipi(ok>=4?'happy':'wink',52)+'<span><b>'+tr('{n} מתוך 5!').replace('{n}',ok)+'</b><small>'+tr('השיא שלך: {b} · ימים ברצף: {s}').replace('{b}',best).replace('{s}',streak)+'</small></span></div>'+
+   '<p class="gmsq" aria-label="'+ok+'/5">'+s.a.map(x=>x?'🟩':'🟥').join('')+'</p>'+
+   '<ul class="mcl">'+g.items.map((x,j)=>'<li class="fst"><span class="fnm"><b data-noi18n>'+esc(x.n)+'</b><small>'+tr('בדרך כלל {p} · הכי זול: {m} ב־{c}').replace('{p}',nis(x.med)).replace('{m}',nis(x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.minCh)+'</bdi>')+'</small></span><button type="button" class="fgo2" onclick="closeTool();ask('+JSON.stringify(x.n).replace(/"/g,'&quot;')+')">'+tr('חפש')+'</button></li>').join('')+'</ul>'+
+   '<button type="button" class="cta" onclick="gmShare()">📤 '+tr('שתף את התוצאה')+'</button><p class="fine">'+tr('מחר יש 5 מוצרים חדשים. המחירים מהקבצים שהרשתות מפרסמות לפי חוק, נכון להיום. אין כסף, אין פרסים – רק כיף ולמידה.')+'</p>';try{trNode(o)}catch(e){}return}
+ const x=g.items[i];
+ o.innerHTML='<p class="fine">'+tr('מוצר {i} מתוך 5').replace('{i}',i+1)+' · '+s.a.map(a=>a?'🟩':'🟥').join('')+'</p><div class="cbx"><h2 data-noi18n>'+esc(x.n)+'</h2>'+(x.s?'<p class="fine" data-noi18n>'+esc(x.s)+'</p>':'')+'<p>'+tr('כמה זה עולה בדרך כלל?')+'</p><div class="gmo">'+x.opts.map(v=>'<button type="button" class="cta sec" onclick="gmAns('+v+')">'+nis(v)+'</button>').join('')+'</div></div><div id="gmFb" aria-live="assertive"></div>';try{trNode(o)}catch(e){}}
+window.gmAns=v=>{const s=gmState(),x=GM.items[s.a.length];if(!x)return;const ok=Math.abs(v-x.med)<0.001;s.a.push(ok);LS.set('game',s);
+ const f=$('gmFb');document.querySelectorAll('.gmo button').forEach(b=>b.disabled=true);
+ if(f){f.innerHTML='<p class="why">'+(ok?'✅ '+tr('נכון!'):'❌ '+tr('המחיר הנפוץ: {p}').replace('{p}',nis(x.med)))+' · '+tr('הכי זול: {m} ב־{c} ({n} רשתות)').replace('{m}',nis(x.min)).replace('{c}','<bdi data-noi18n>'+esc(x.minCh)+'</bdi>').replace('{n}',x.nCh)+'</p><button type="button" class="cta" onclick="gmDraw()">'+tr('הבא')+' ›</button>';try{trNode(f)}catch(e){}}
+ try{if(S.read||S.simple)speak(ok?tr('נכון!'):tr('המחיר הנפוץ: {p}').replace('{p}',nis(x.med)))}catch(e){}};
+window.gmDraw=gmDraw;
+window.gmShare=()=>{const s=gmState(),ok=s.a.filter(Boolean).length,dt=new Date().toLocaleDateString('he-IL'),t='🎯 '+tr('צ׳יפי – נחש את המחיר')+' '+dt+'\n'+s.a.map(x=>x?'🟩':'🟥').join('')+' '+ok+'/5\n'+API_URL.replace(/\/$/,'')+'/?src=game';
+ if(navigator.share)navigator.share({text:t}).catch(()=>{});else{try{navigator.clipboard.writeText(t);toast(tr('הועתק – אפשר להדביק בוואטסאפ'))}catch(e){location.href='https://wa.me/?text='+encodeURIComponent(t)}}};
+
+/* ===== When is it usually worth buying? (round 9). General seasonal patterns in Israel, written by Chipi.
+   Not Chipi's price history and not a forecast: said on screen. Real price history exists only for supermarket items. ===== */
+const WHEN=[['❄️','מזגנים',[11,12,1,2],'מחוץ לעונה הביקוש נמוך, ולרוב יש יותר מבצעים. בקיץ התקנה גם לוקחת יותר זמן.'],
+ ['🔥','תנורים ומפזרי חום',[3,4,5,6,7,8],'בסוף החורף ובקיץ – כשאף אחד לא קונה.'],
+ ['📺','טלוויזיות',[11],'בלאק פריידיי וסייבר מאנדיי בסוף נובמבר הם תקופת המבצעים הגדולה.'],
+ ['💻','מחשבים',[8,9,11],'מבצעי "חזרה ללימודים" לקראת ספטמבר ובלאק פריידיי בנובמבר.'],
+ ['📱','טלפונים',[9,10],'אחרי השקת דגם חדש, הדגם הקודם יורד לרוב במחיר.'],
+ ['👕','בגדים ונעליים',[1,2,7,8],'סוף עונה: חורף בינואר–פברואר, קיץ ביולי–אוגוסט.'],
+ ['🛋️','ריהוט ומוצרים לבית',[3,9,11],'מבצעים לפני פסח ולפני ראש השנה, ובלאק פריידיי.'],
+ ['✈️','טיסות',[1,2,3,5,6,11],'מחוץ לחגים ולחופש הגדול – הביקוש נמוך יותר. בחגים ובקיץ לרוב יקר.'],
+ ['🏨','חופשה בארץ',[1,2,3,5,6,11,12],'אמצע שבוע ומחוץ לחגים ולחופש הגדול.'],
+ ['🎒','ציוד לבית הספר',[6,7],'מוקדם, לפני הלחץ של סוף אוגוסט – יש יותר מבחר.'],
+ ['🛒','סל חג בסופר',[3,4,9],'לפני ראש השנה ופסח הרשתות מוציאות מבצעים על מוצרי החג. את המבצעים האמיתיים רואים ב"מבצעי היום".'],
+ ['🎁','מתנות',[11],'בלאק פריידיי – טוב לקנות מתנות מראש לחגים וימי הולדת.']];
+TLS_HTML.when='<h1>🗓️ מתי הכי משתלם לקנות?</h1><p class="upd">דפוסים עונתיים כלליים בישראל. זו לא תחזית ולא היסטוריית מחירים של צ׳יפי – רק מתי בדרך כלל יש יותר מבצעים או ביקוש נמוך יותר.</p><div id="whOut"></div>';
+function whenDraw(){const o=$('whOut');if(!o)return;const m=new Date().getMonth()+1,MN=['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+ const now=WHEN.filter(w=>w[2].includes(m)),later=WHEN.filter(w=>!w[2].includes(m));
+ const row=w=>'<li class="fst"><span class="fic" aria-hidden="true">'+w[0]+'</span><span class="fnm"><b>'+tr(w[1])+'</b><small>'+w[2].map(x=>tr(MN[x-1])).join(', ')+'</small><small>'+tr(w[3])+'</small></span></li>';
+ o.innerHTML='<h3>✅ '+tr('מתאים עכשיו ({m})').replace('{m}',tr(MN[m-1]))+'</h3><ul class="mcl">'+now.map(row).join('')+'</ul><h3>'+tr('כדאי לחכות')+'</h3><ul class="mcl">'+later.map(row).join('')+'</ul>'+
+  '<p class="fine">'+tr('לפני כל קנייה גדולה – בודקים מחיר בצ׳יפי. היסטוריית מחירים אמיתית יש לנו רק למוצרי סופר, מהקבצים של הרשתות.')+'</p>';try{trNode(o)}catch(e){}}
 /* ===== What's worth it around me now? One place for today: savings, deals, fuel, cheapest dinner, free places ===== */
 TLS_HTML.now='<h1>✨ מה משתלם לי עכשיו?</h1><p class="upd">כל מה שמשתלם היום במקום אחד, מנתונים אמיתיים.</p><div id="nwOut"></div>';
 async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מה משתלם עכשיו…');await fuelLoad();const me=await where().catch(()=>null);
@@ -2631,7 +2701,9 @@ function ask(text){if(!text)return;
    [/(כמה (באמת )?חסכתי|החיסכון שלי|how much (have i|did i) save|сколько я сэкономил|كم وفّ?رت)/i,()=>go('home8','saved')],
    [/(צ['׳]?יי?נג['׳]?|להחליף (כסף|דולר|דולרים|יורו|אירו)|המרת מט|מט["״]ח|currency exchange|обмен валют|صراف)/i,()=>go('exch')],
    [/(כמה עולה (ה)?חשמל|צריכת חשמל|כמה עולה להפעיל|electricity cost|сколько стоит электричеств|كم تكلف الكهرباء)/i,()=>{openTool('worth');setTimeout(()=>{try{document.querySelector('#wmB button[data-w="power"]').click()}catch(e){}},150)}],
-   [/(תקציב אחד|כמה מטרות|one budget)/i,()=>go('multi')]];
+   [/(תקציב אחד|כמה מטרות|one budget)/i,()=>go('multi')],
+   [/(נחש את המחיר|משחק|guess the price|угадай цену|خمّ?ن السعر)/i,()=>go('game')],
+   [/(מתי (הכי )?(משתלם|כדאי|זול) לקנות|when to buy|когда (лучше )?покупать|متى (أ|ا)شتري)/i,()=>go('when')]];
   for(const [re,fn] of I)if(re.test(text)){fn();return}}
  {const W=/(האם|האם זה|זה|באמת|כדאי|שווה|משתלם)[^?]{0,40}(משתלם|כדאי|שווה)|is it (really )?worth|стоит ли|هل يستحق/i;if(W.test(text)&&!/מה משתלם|מה כדאי (לי )?עכשיו/.test(text)){const m=/תשלומ|installment|рассроч|تقسيط/i.test(text)?'pay':/מנוי|subscription|подписк|اشتراك/i.test(text)?'sub':/מארז|אריזה (גדולה|קטנה)|גדול או קטן|pack|упаков/i.test(text)?'pack':/לנסוע|רחוק|נסיעה|drive|ехать/i.test(text)?'trip':/להזמין|להכין|order|cook/i.test(text)?'food':/מבצע|1\+1|2\+1|הנחה|deal|акци|عرض/i.test(text)?'deal':'buy';openTool('worth');setTimeout(()=>{worthInit(m);if(m=='buy'&&$('wB'))$('wB').value=text.replace(/\?|האם|זה|באמת|משתלם|כדאי( לי)?|שווה|לקנות|עכשיו|או לחכות|לחכות/g,' ').replace(/\s+/g,' ').trim()},50);return}}
  if(/מה משתלם|משתלם (לי|סביבי)|מה כדאי (לי )?עכשיו|worth it (now|near)/i.test(text)){openTool('now');return}
@@ -3051,7 +3123,7 @@ const WORLDS=[['super','🛒','הסל והסופר','סל קניות, אירוע
 const TOOL_WORLD={t1:'super',t2:'super',t17:'super',t15:'super',t12:'super',t21:'buy',t0:'buy',t18:'buy',t4:'money',t16:'money',t3:'money',t24:'road',t22:'road',t8:'road',t13:'road',t19:'road',t11:'near',t23:'near',t10:'near',t14:'near',t20:'trip'};
 function worldsHTML(){return '<div class="wgrid" role="list">'+WORLDS.map(w=>'<button type="button" role="listitem" class="wtile" onclick="openWorld(\''+w[0]+'\')"><span class="wic" aria-hidden="true">'+w[1]+'</span><b>'+w[2]+'</b><small>'+w[3]+'</small></button>').join('')+'</div>'}
 window.openWorld=k=>{try{um('world:'+k)}catch(e){}go('tools');setTimeout(()=>{const h=$('w-'+k);if(h){h.scrollIntoView({block:'start',behavior:'smooth'});try{h.focus({preventScroll:true})}catch(e){}}},80)};
-function drawHome(){const el=$('homeX');if(!el)return;el.innerHTML=dailyHTML()}
+function drawHome(){const el=$('homeX');if(!el)return;el.innerHTML=(S.simple?gpHTML():'')+dailyHTML()}
 
 (()=>{const v=(LS.get('visits',0)||0)+1;LS.set('visits',v);if(v>3){const a=$('about');if(a)a.hidden=true}})();
 setTimeout(drawHome,0);
