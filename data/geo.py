@@ -456,4 +456,12 @@ if __name__ == '__main__':
             print('garages without the map failed', e)
     with open(f'{OUT}/meta.json', 'w', encoding='utf-8') as f:
         json.dump(meta, f, separators=(',', ':'))
+    # Licence notice for everyone who reuses these files (ODbL asks derived databases to say so).
+    with open(f'{OUT}/LICENSE.txt', 'w', encoding='utf-8') as f:
+        f.write('Map data in this folder (atm, fuel, chain, food, park, fun, pharm, carsvc, exch, places) is derived from '
+                'OpenStreetMap, (c) OpenStreetMap contributors, and is available under the Open Database License (ODbL) 1.0: '
+                'https://opendatacommons.org/licenses/odbl/1-0/ . Source extract: Geofabrik (https://download.geofabrik.de/).\n'
+                'Garages and test centres (garage) come from the Israel Ministry of Transport dataset on data.gov.il, '
+                'licensed CC BY: https://data.gov.il/dataset/musachim .\n'
+                'Park-and-ride data comes from data.gov.il (Ministry of Transport), CC BY.\n')
     print('meta', {k: (len(v) if isinstance(v, list) else v) for k, v in meta.items()})
