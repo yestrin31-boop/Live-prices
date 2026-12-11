@@ -23,3 +23,22 @@ for q in ('רכב', 'דגמי רכב', 'ריקול', 'צמיגים'):
         print('\n=== search', q, len(res))
         for p in res: print('  ', p.get('name'), '|', p.get('title'), '|', p.get('license_id'), '|', (p.get('organization') or {}).get('title'))
     except Exception as e: print('search fail', q, e)
+# Model catalogues (no plates, no owners): fields, size and a few sample rows.
+for pid in ('degem-rechev-wltp', 'degem-rechev', 'mehirim-rechev', 'tozeret-rechev'):
+    try:
+        p = requests.get(CK + 'package_show', params={'id': pid}, headers=UA, timeout=60).json().get('result') or {}
+        if not p: print('\n=== no package', pid); continue
+        print('\n=== catalogue', pid, '|', p.get('title'), '|', p.get('license_id'), '| modified', p.get('metadata_modified'))
+        for r in p.get('resources') or []:
+            if not r.get('datastore_active'): continue
+            d = requests.get(CK + 'datastore_search', params={'resource_id': r['id'], 'limit': 3}, headers=UA, timeout=60).json()['result']
+            print('  res', r['id'], r.get('name'), 'total', d.get('total'))
+            print('  fields', [f['id'] for f in d.get('fields', [])])
+            for row in d.get('records', []): print('  row', json.dumps(row, ensure_ascii=False)[:700])
+    except Exception as e: print('catalogue fail', pid, e)
+for q in ('דגם', 'WLTP', 'תוצר'):
+    try:
+        res = requests.get(CK + 'package_search', params={'q': q, 'rows': 20}, headers=UA, timeout=60).json()['result']['results']
+        print('\n=== search', q, len(res))
+        for p in res: print('  ', p.get('name'), '|', p.get('title'), '|', p.get('license_id'))
+    except Exception as e: print('search fail', q, e)
