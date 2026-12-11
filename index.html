@@ -1542,7 +1542,7 @@ async function rideCalc(){const o=$('rdOut');if(!o)return;const my=++RIDERUN;o.s
  o.innerHTML=wv(Object.assign(head,{why:b.why,c:b.c,cw:b.cw}))+'<ul class="walt rdl">'+rows.map(r=>'<li><b>'+r.ic+' '+r.n+'</b> <span class="rdp">'+rng(r)+'</span><br><small>'+r.why+'</small><br><small class="mut">'+tr('מקור')+': '+(r.url?'<a href="'+r.url+'" target="_blank" rel="noopener">'+tr(r.src)+'</a>':tr(r.src))+' · '+r.from+' · '+tr('ודאות')+': '+tr(r.c)+'</small></li>').join('')+'</ul>'+
   (skip.length?'<p class="fine">'+skip.join('<br>')+'</p>':'')+
   (RIDE_M=='month'?'<p class="bkh">'+tr('מנויי רכב שיתופי')+'</p><ul class="walt">'+RIDE_REF.month.map(m=>'<li><b>'+esc(m[0])+'</b> '+nis(m[2])+' · '+tr(m[1])+'</li>').join('')+'</ul><p class="fine">'+tr('לפי')+' '+tr(RIDE_REF.monthSrc)+'. '+tr('ייתכן שהמחיר השתנה.')+' <button type="button" class="lnk" onclick="openTool(\'worth\');worthInit(\'rent\')">'+tr('השוואה מול אחזקת רכב')+'</button></p>':'')+
-  '<div class="rdgo"><button type="button" onclick="openTool(\'park\')">🅿️ '+tr('חניה ליד היעד')+'</button><button type="button" onclick="openTool(\'fuel\')">⛽ '+tr('תחנות דלק')+'</button><button type="button" onclick="openTool(\'budget\')">💸 '+tr('התקציב שלי')+'</button><button type="button" onclick="openTool(\'abroad\')">✈️ '+tr('רכב בחו״ל')+'</button></div>'}
+  '<div class="rdgo"><button type="button" onclick="openTool(\'park\')">🅿️ '+tr('חניה ליד היעד')+'</button><button type="button" onclick="openTool(\'fuel\')">⛽ '+tr('תחנות דלק')+'</button><button type="button" onclick="openTool(\'budget\')">💸 '+tr('התקציב שלי')+'</button><button type="button" onclick="openTool(\'abroad\')">✈️ '+tr('רכב בחו״ל')+'</button></div>';addShare(o,'ride')}
 function rideChk(){const st=LS.get('rideChk',{}),el=$('rdChk');if(!el)return;el.innerHTML=RIDE_CK.map((t,k)=>'<label class="rdck"><input type="checkbox" data-k="'+k+'"'+(st[k]?' checked':'')+'> '+tr(t)+'</label>').join('')+'<button type="button" class="lnk" onclick="rideChkClear()">'+tr('נקה סימונים')+'</button>';
  el.querySelectorAll('input').forEach(c=>c.onchange=()=>{const s=LS.get('rideChk',{});s[c.dataset.k]=c.checked;LS.set('rideChk',s)})}
 function ridePhotos(){const inp=$('rdPh');if(!inp)return;inp.onchange=()=>{for(const f of inp.files){const u=URL.createObjectURL(f),t=new Date();RIDE_PH.push({u,t})}rideDrawPh()};rideDrawPh()}
@@ -1558,7 +1558,7 @@ function dForm(){const t=$('dT').value,f=$('dF');f.innerHTML=t=='pct'?'<label cl
 function dCalc(){const p=num('dP'),t=$('dT').value,a=num('d1'),b=num('d2'),o=$('dOut');let u=0,k=1;
  if(p&&a){if(t=='pct'&&a<100)u=p*(1-a/100);else if(t=='nm'&&b){u=p*a/(a+b);k=a+b}else if(t=='second'&&a<=100){u=(p+p*(1-a/100))/2;k=2}else if(t=='bundle'&&b){u=b/a;k=Math.round(a)}}
  if(!u){o.innerHTML='<p class="why">מלא את המחיר הרגיל ואת פרטי המבצע.</p>';try{trNode(o)}catch(e){}return}
- const sv=Math.round((1-u/p)*100);o.innerHTML='<div class="ures'+(sv>0?' win':'')+'"><b>מחיר ליחידה במבצע</b><span>'+u.toFixed(2)+' ₪</span><em>'+(sv>0?'חיסכון של '+sv+'%':'המבצע לא זול יותר מהמחיר הרגיל')+'</em></div>'+(k>1&&sv>0?'<p class="why">💡 משתלם רק אם תשתמש בכל '+k+' היחידות לפני שהן נגמרות או מתקלקלות.</p>':'');try{trNode(o)}catch(e){}}
+ const sv=Math.round((1-u/p)*100);o.innerHTML='<div class="ures'+(sv>0?' win':'')+'"><b>מחיר ליחידה במבצע</b><span>'+u.toFixed(2)+' ₪</span><em>'+(sv>0?'חיסכון של '+sv+'%':'המבצע לא זול יותר מהמחיר הרגיל')+'</em></div>'+(k>1&&sv>0?'<p class="why">💡 משתלם רק אם תשתמש בכל '+k+' היחידות לפני שהן נגמרות או מתקלקלות.</p>':'');addShare(o,'ride');try{trNode(o)}catch(e){}}
 
 /* ---------- ATMs near me: from the open map, all shown together, no AI ---------- */
 TLS_HTML.atm='<h1>🏧 כספומטים קרובים</h1><p class="upd">מהקרוב לרחוק, עם ניווט. כספומט של הבנק שלך בדרך כלל זול יותר. בכספומט פרטי (בתחנת דלק, בקיוסק או בקניון) ייתכן שתשלם עמלה על כל משיכה.</p><div class="frw"><select id="aB" aria-label="הבנק שלי" onchange="atmBank_(this.value)"><option value="">כל הכספומטים</option></select><button type="button" class="fsay" onclick="atmSay()">🔊 הקרא לי</button></div><div class="dbr" style="margin-top:8px"><input id="aTo" type="search" name="chipi_atm_to" autocomplete="off" enterkeyhint="search" placeholder="לאן נוסעים? כתובת או עיר" aria-label="לאן נוסעים? כתובת או עיר" onkeydown="if(event.key==\'Enter\'){event.preventDefault();atmRoute()}"><button type="button" onclick="atmRoute()">🗺️ בדרך</button></div><div id="aOut" role="status"></div><p class="upd" style="margin-top:12px">המידע מגיע מהמפה הפתוחה, ולא כל כספומט מסומן בה. גובה העמלה לא מופיע במפה, ולכן כתוב רק "ייתכן שיש עמלה".</p><p class="upd">⭐ בקרוב בפרימיום: כספומטים שמורים והתראה על כספומט תקול.</p><p class="osm">נתוני מפה: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (Geofabrik, ODbL) · כתובות: <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></p>';
@@ -1918,7 +1918,7 @@ async function budgetDraw(){const o=$('bgOut');if(!o)return;const A=Math.max(0,+
  opts.sort((a,b)=>{const ka=known(a[1]),kb=known(b[1]),fa=A>0&&ka<=A?0:1,fb=A>0&&kb<=A?0:1;return fa-fb||(A>0?kb-ka:ka-kb)});
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('עם')+' '+nis(A)+' '+tr('ל־')+n+' '+tr('אנשים')+'</b><small>'+tr('לכל אפשרות: מה מאומת, מה משוער, מה לא נכלל ומה לא ידוע.')+'</small></span></div>'+
   opts.map(([h,L,s2,go])=>{const k=r10(known(L)),unk=L.some(x=>x.k=='unk');return '<div class="fst"><span class="fic" aria-hidden="true">'+(k>A?'❌':unk?'⚠️':'✅')+'</span><span class="fnm"><b>'+h+'</b><small>'+s2+'</small>'+costBox(L,A)+'</span><button type="button" class="fgo2" onclick="'+go+'">'+tr('פתח')+'</button></div>'}).join('')+
-  '<p class="fine">🍽️ '+tr('מסעדות: עוד אין לנו מחירי מנות אמיתיים, ולכן הן לא מוצעות כאן. הן יופיעו כשמסעדות יפרסמו תפריטים בצ׳יפי.')+'</p>';try{trNode(o)}catch(e){}}
+  '<p class="fine">🍽️ '+tr('מסעדות: עוד אין לנו מחירי מנות אמיתיים, ולכן הן לא מוצעות כאן. הן יופיעו כשמסעדות יפרסמו תפריטים בצ׳יפי.')+'</p>';addShare(o,'budget');try{trNode(o)}catch(e){}}
 window.budgetDraw=budgetDraw;
 
 /* ===== How much will going out really cost? Fuel + parking + activity + food; unknown parts are shown as unknown ===== */
@@ -1939,7 +1939,7 @@ async function outDraw(){const o=$('otOut');if(!o)return;const dest=(($('otTo')|
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('סה״כ ידוע ≈')+' '+nis(r10(sum))+'</b><small>≈ '+nis(r10(sum/n))+' '+tr('לאדם')+(unk.length?' · '+tr('לא כולל:')+' '+unk.join(', '):'')+'</small></span></div>'+costBox(CB,B)+
   L.map(([ic,h,v,nt])=>'<div class="fst"><span class="fic" aria-hidden="true">'+ic+'</span><span class="fnm"><b>'+h+': '+v+'</b><small>'+nt+'</small></span></div>').join('')+
   '<p class="fine">'+tr('הכול הערכה. מרחק בקו אווירי, לא מסלול נסיעה. תחבורה ציבורית לא חושבה.')+'</p><p><button type="button" class="lnk" onclick="openTool(\'park\')">🅿️ '+tr('כל החניות')+'</button> · <button type="button" class="lnk" onclick="openTool(\'fun\')">🌳 '+tr('עוד מקומות')+'</button></p>';
- try{trNode(o)}catch(e){}}
+ addShare(o,'out');try{trNode(o)}catch(e){}}
 window.outDraw=outDraw;
 
 /* ===== Chipi abroad: official Bank of Israel rates, trip budget, spending log, compare with Israel ===== */
@@ -2045,7 +2045,7 @@ function tripCmpDraw(){const o=$('trCmp');if(!o)return;const t=tripGet(),C=(t.cm
  const L=C.map((c,i)=>({i,nm:c.nm||tr('יעד')+' '+(i+1),fl:+c.fl||0,ns:+c.ns||0,dd:+c.dd||0})).filter(x=>x.fl||x.ns||x.dd).map(x=>Object.assign(x,{tot:Math.round(x.fl+x.ns*n+x.dd*(n+1)*pax)}));
  if(L.length<2){r.innerHTML='<p class="fine">'+tr('ממלאים לפחות שני יעדים.')+'</p>';try{trNode(r)}catch(e){}return}
  const mx=Math.max(...L.map(x=>x.tot)),mn=Math.min(...L.map(x=>x.tot));L.sort((a,b)=>a.tot-b.tot);
- r.innerHTML='<p class="fine">'+tr('{n} לילות · {p} נוסעים').replace('{n}',n).replace('{p}',pax)+'</p>'+L.map(x=>'<div class="tcr'+(x.tot==mn?' win':'')+'"><b><bdi>'+esc(x.nm)+'</bdi>'+(x.tot==mn?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><span class="tcb" style="width:'+Math.max(8,Math.round(x.tot/mx*100))+'%"></span><small>'+nis(x.tot)+' · '+nis(Math.round(x.tot/pax))+' '+tr('לאדם')+'</small></div>').join('')+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(mx-mn))+'</p>':'')+'<p class="fine">'+tr('הסכומים הם מה שכתבת. המחיר הקובע הוא אצל הספק.')+'</p>';try{trNode(r)}catch(e){}}
+ r.innerHTML='<p class="fine">'+tr('{n} לילות · {p} נוסעים').replace('{n}',n).replace('{p}',pax)+'</p>'+L.map(x=>'<div class="tcr'+(x.tot==mn?' win':'')+'"><b><bdi>'+esc(x.nm)+'</bdi>'+(x.tot==mn?' · ✅ '+tr('הכי זול מבין מה שכתבת'):'')+'</b><span class="tcb" style="width:'+Math.max(8,Math.round(x.tot/mx*100))+'%"></span><small>'+nis(x.tot)+' · '+nis(Math.round(x.tot/pax))+' '+tr('לאדם')+'</small></div>').join('')+(L.length>1?'<p class="fine">💡 '+tr('ההפרש בין הזול ליקר: {d}.').replace('{d}',nis(mx-mn))+'</p>':'')+'<p class="fine">'+tr('הסכומים הם מה שכתבת. המחיר הקובע הוא אצל הספק.')+'</p>';addShare(r,'trip');try{trNode(r)}catch(e){}}
 window.tripCmpSet=el=>{const t=tripGet();t.cmp=(t.cmp||[{},{},{}]).slice(0,3);while(t.cmp.length<3)t.cmp.push({});const v=el.dataset.f=='nm'?el.value.trim().slice(0,30):Math.max(0,+el.value||0);t.cmp[+el.dataset.tc][el.dataset.f]=v;tripPut(t);clearTimeout(tripCmpSet.t);tripCmpSet.t=setTimeout(tripCmpDraw,250)};
 function tripInit(){try{TRIP_GO=0;tripForm();tripCkDraw();tripBudDraw();tripCmpDraw();abTab(LS.get('abTab','plan'))}catch(e){}}
 
@@ -3230,6 +3230,15 @@ async function spSuggest(q,max){const tq=spTrans(q);const toks=[...new Set(spTok
 window.spSuggest=spSuggest;
 window.spPick=code=>{const c=String(code);if(/^p\d\d$/.test(c)){const p=(R&&R._choose||[]).find(x=>x.code==c);ask(p?p.n:c)}else ask(c)};
 window.superLookup=superLookup;window.spFind=spFind;
+/* Share any result (owner, 11.12.2026): the visible text of the result, without buttons, plus a Chipi link marked by tool.
+   No personal data is added; what is shared is what the person sees, and only when they press. */
+window.resShare=async(id,tool)=>{const o=$(id);if(!o)return;const c=o.cloneNode(true);c.querySelectorAll('button,.plst,.lvb.busy,a.sec').forEach(e=>e.remove());c.querySelectorAll('div,p,li,h1,h2,h3,small,br,b').forEach(e=>e.append('\n'));
+ const lines=c.textContent.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,14);if(!lines.length)return;
+ const t=lines.join('\n')+'\n\n'+tr('מצ׳יפי')+' · '+tr('השוואת מחירים חינם')+'\n'+API_URL.replace(/\/$/,'')+'/?src=share_'+tool;
+ try{if(navigator.share){await navigator.share({text:t});return}}catch(e){if(e&&e.name=='AbortError')return}
+ try{await navigator.clipboard.writeText(t);toast(tr('הועתק. אפשר להדביק בוואטסאפ'))}catch(e){window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener')}};
+const addShare=(o,tool)=>{if(!o||o.querySelector('.rshare'))return;o.insertAdjacentHTML('beforeend','<p class="rshare"><button type="button" class="xbtn" onclick="resShare(\''+o.id+'\',\''+tool+'\')">📤 '+tr('שתף את התוצאה')+'</button></p>')};
+window.addShare=addShare;
 /* ===== Native ads: built, OFF (owner's decision; docs/ads.md has the rules and the steps to switch on) =====
    One ad at most per screen, never inside search results or between price rows, marked "מודעה", not personalised
    (requestNonPersonalizedAds), no pop-ups, video, full screen or countdowns, and the Google script is not even loaded

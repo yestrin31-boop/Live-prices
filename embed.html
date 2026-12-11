@@ -9,7 +9,7 @@
      Data: the chains' price files under the price-transparency law, from Chipi's public data files. No cookies,
      no tracking, no server call: the visitor's browser reads the static files. Usage:
      <iframe src="https://live-prices.chipiapp1.workers.dev/embed.html?b=7290000066318" width="320" height="260" style="border:0" loading="lazy" title="השוואת מחיר מצ׳יפי"></iframe>
-     ?b=<barcode>  or  ?q=<product name>  ·  &lang=en|ru|ar  ·  &theme=dark -->
+     ?b=<barcode>  or  ?q=<product name>  ·  ?w=fx[&c=USD,EUR]  ·  ?w=basket&b=<code>,<code>,…  ·  &lang=en|ru|ar  ·  &theme=dark -->
 <style>
 @font-face{font-family:'Rubik';font-weight:300 900;font-display:swap;src:url(fonts/rubik-hebrew-wght-normal.woff2) format('woff2');unicode-range:U+0590-05FF,U+20AA}
 @font-face{font-family:'Rubik';font-weight:300 900;font-display:swap;src:url(fonts/rubik-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F}
@@ -38,6 +38,22 @@ a.go{display:block;text-align:center;padding:9px;border-radius:12px;background:v
  const get=async p=>{for(const b of SP){try{const r=await fetch(b+p);if(r.ok)return await r.json()}catch(e){}}return null};
  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const nis=v=>(Math.round(v*10)/10).toLocaleString('he-IL')+' ₪',w=document.getElementById('w');
+
+ const W=P.get('w')||'';
+ /* ?w=fx : Bank of Israel representative rates (official, from the daily data file) */
+ if(W==='fx'){const f=await get('fx.json');const cur=(P.get('c')||'USD,EUR,GBP').split(',').map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z]{3}$/.test(x)).slice(0,6);
+  const NM={he:{USD:'דולר',EUR:'אירו',GBP:'לירה שטרלינג',JPY:'ין',CHF:'פרנק',CAD:'דולר קנדי',AUD:'דולר אוסטרלי'},en:{},ru:{},ar:{}}[L]||{};
+  if(!f||!f.rates){w.innerHTML='<small>'+T.none+'</small>';return}
+  w.innerHTML='<h1>'+({he:'שערי מטבע יציגים',en:'Representative exchange rates',ru:'Представительские курсы',ar:'أسعار الصرف التمثيلية'}[L]||'')+'</h1><small>'+({he:'בנק ישראל',en:'Bank of Israel',ru:'Банк Израиля',ar:'بنك إسرائيل'}[L]||'')+' · '+esc((f.date||'').split('-').reverse().join('.'))+'</small><ol>'+cur.filter(c=>f.rates[c]).map(c=>'<li><span>'+c+(NM[c]?' · '+NM[c]:'')+'</span><b>'+(+f.rates[c]).toFixed(f.rates[c]<0.1?4:3)+' ₪</b></li>').join('')+'</ol><small>'+({he:'השער היציג אינו השער שתקבל בפועל. בצ׳יינג׳ ובכרטיס יש עמלה.',en:'Not the rate you will actually get: exchange offices and cards charge fees.',ru:'Это не курс, который вы фактически получите: обменники и карты берут комиссию.',ar:'ليس السعر الذي ستحصل عليه فعليًا: الصرافة والبطاقات تأخذ عمولة.'}[L]||'')+'</small><p><a class="go" target="_blank" rel="noopener" href="https://live-prices.chipiapp1.workers.dev/?src=embed_fx">'+({he:'השוו הצעות צ׳יינג׳ בצ׳יפי',en:'Compare exchange offers in Chipi',ru:'Сравнить обмен в Чипи',ar:'قارن عروض الصرافة في تشيبي'}[L]||T.go)+' ›</a></p>';return}
+ /* ?w=basket&b=code,code,… : which chain sells this list cheapest (only chains that carry every item) */
+ if(W==='basket'){const codes=(P.get('b')||'').split(',').map(x=>x.replace(/\D/g,'').replace(/^0+/,'')).filter(Boolean).slice(0,15);const meta=await get('meta.json')||{};const chains=await get('chains.json')||{};
+  const items=(await Promise.all(codes.map(async c=>{const sh=await get(meta.p3?'p3/'+c.slice(-3).padStart(3,'_')+'.json':'p/'+c.slice(-2)+'.json');return sh&&sh[c]?Object.assign({code:c},sh[c]):null}))).filter(Boolean);
+  if(items.length<2){w.innerHTML='<small>'+T.none+'</small>';return}
+  /* a price far from the item's median is usually another pack under the same code (same rule as the app) */
+  const tot={};for(const it of items){const ps=Object.values(it.c||{}).map(v=>+(Array.isArray(v)?v[0]:v)).filter(x=>x>0).sort((a,b)=>a-b),md=ps[Math.floor(ps.length/2)];for(const [k,v] of Object.entries(it.c||{})){const pr=+(Array.isArray(v)?v[0]:v);if(pr>0&&!(ps.length>=4&&(pr<md*0.45||pr>md*2.5))){(tot[k]=tot[k]||{t:0,n:0});tot[k].t+=pr;tot[k].n++}}}
+  const L2=Object.entries(tot).filter(([k,x])=>x.n===items.length).map(([k,x])=>[chains[k]||k,x.t]).sort((a,b)=>a[1]-b[1]);
+  if(!L2.length){w.innerHTML='<small>'+({he:'אף רשת לא מוכרת את כל הסל.',en:'No chain sells the whole basket.',ru:'Ни одна сеть не продаёт всю корзину.',ar:'لا توجد سلسلة تبيع السلة كلها.'}[L]||'')+'</small>';return}
+  w.innerHTML='<h1>'+({he:'הסל',en:'The basket',ru:'Корзина',ar:'السلة'}[L]||'')+': '+items.map(x=>'<bdi>'+esc(x.n)+'</bdi>').join(' · ')+'</h1><ol>'+L2.slice(0,5).map((r,i)=>'<li><span><bdi>'+esc(r[0])+'</bdi>'+(i?'':' <span class="tag">'+T.from+'</span>')+'</span><b>'+nis(r[1])+'</b></li>').join('')+'</ol>'+(L2.length>1?'<small>'+({he:'ההפרש בין הזול ליקר',en:'Cheapest vs dearest',ru:'Разница',ar:'الفرق'}[L]||'')+': '+nis(L2[L2.length-1][1]-L2[0][1])+'</small><br>':'')+'<small>'+T.src+'</small><p><a class="go" target="_blank" rel="noopener" href="https://live-prices.chipiapp1.workers.dev/?src=embed_basket">'+T.go+' ›</a></p>';return}
  const b=(P.get('b')||'').replace(/\D/g,'').replace(/^0+/,''),q=(P.get('q')||'').trim().slice(0,60);
  let code=b;
  if(!code&&q){const t=q.toLowerCase().replace(/[ךםןףץ]/g,c=>'כמנפצ'['ךםןףץ'.indexOf(c)]).split(/\s+/).filter(x=>x.length>1);if(t.length){const ix=await get('i/'+t[0].slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');code=(ix&&ix[t[0]]||[])[0]||''}}

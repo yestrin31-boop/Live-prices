@@ -152,7 +152,11 @@ def wolt():
     return s, pick(files)
 
 
+MAX_FILES_PER_CHAIN = int(os.environ.get('MAX_FILES_PER_CHAIN', '6'))
+
+
 def collect():
+    named = set()
     data = {}      # code -> {'names': Counter, 'maker', 'size', 'w', 'p': {chainKey: [prices]}}
     chains = {}
     jobs = [('shufersal', None)] + [('cerberus', u) for u in CERBERUS] + [('bina', b) for b in BINA] + [('wolt', 'wolt')]
@@ -163,6 +167,9 @@ def collect():
         except Exception as e:
             log('skip', kind, user, e)
             continue
+        # one chain must not outvote the others: a few chains list every branch as its own sub-chain (Super Sapir: 32 files)
+        if kind != 'shufersal':   # Shufersal's job holds 9 separate sub-chains, each already limited
+            chosen = chosen[:MAX_FILES_PER_CHAIN]
         log(kind, user or '', 'stores', len(chosen))
         for sub, name, url in chosen:
             if kind == 'shufersal' and sub.lstrip('0') in SKIP_SUB:
@@ -193,7 +200,9 @@ def collect():
                         d['p'][key].append(it['price'])
                     continue
                 d = data.setdefault(it['code'], {'names': collections.Counter(), 'maker': '', 'size': '', 'w': it['w'], 'p': collections.defaultdict(list)})
-                d['names'][it['name']] += 1
+                if (it['code'], key) not in named:   # each chain votes once for a product's name, however many of its stores were read
+                    named.add((it['code'], key))
+                    d['names'][it['name']] += 1
                 d['maker'] = d['maker'] or it['maker']
                 d['size'] = d['size'] or it['size']
                 d['p'][key].append(it['price'])
