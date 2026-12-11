@@ -855,7 +855,7 @@ async function restoreSubs(){const sv=await dgs();if(!sv||!API_URL)return;try{co
 setTimeout(restoreSubs,3000);
 
 $('poX').onclick=()=>$('po').classList.remove('on');$('perM').onclick=()=>{perY=false;drawPlans()};$('perY').onclick=()=>{perY=true;drawPlans()};
-$('goPre').onclick=()=>{S.plan='pre';LS.set('set',S);drawPlans();drawSaved();toast('👑 ברוך הבא לפרימיום! (הדגמה)');setTimeout(()=>$('po').classList.remove('on'),900)};
+$('goPre').onclick=()=>{/* paid plans are off: never hand out a demo premium (round 13 audit) */if(!window.PLANS_ON){$('po').classList.remove('on');toast(tr('מסלולים בתשלום עדיין לא זמינים. כל מה שיש היום בצ׳יפי חינם.'));return}S.plan='pre';LS.set('set',S);drawPlans();drawSaved();toast('👑 ברוך הבא לפרימיום! (הדגמה)');setTimeout(()=>$('po').classList.remove('on'),900)};
 $('goFree').onclick=()=>{S.plan='free';LS.set('set',S);drawPlans();drawSaved();$('po').classList.remove('on')};
 
 function showSave(){$('saveChip').textContent='💚 '+T().saved+' '+nis(saving);$('saveChip').style.visibility=saving>0?'':'hidden';drawGifts();
