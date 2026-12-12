@@ -131,6 +131,20 @@ await T('H', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC
   else ok('H2. a rights notice still gets through after 400 spam notices from many networks', true, 'rights notice ' + legal);
   ok('H. one bot network cannot take the shared AI pool or the report pool; other users still answered', botOk <= 375 && userOk >= 250 && flOk <= 500 && userFl === 200,
     JSON.stringify({ botAnswered: botOk, usersAnswered: userOk + '/300', botReports: flOk, userReport: userFl, spend: (n(DB, day, 'spend') / 1e6).toFixed(3) })); });
+// H3. Round 18: 1,000 real established users behind ONE mobile carrier address block (CGNAT) are not blocked by the network
+//     share; a bot farm registering 2,500 new phones from one network gets 500 of them marked 'bulk' (never trusted later).
+await T('H3', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const yday = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
+  await call('/assist', { device: dev(1), msgs: [{ role: 'user', content: 'warm' }] }, '9.9.9.9');
+  const codes = await Promise.all(Array.from({ length: 1000 }, (_, i) => WMOD.__test.devCode(env, dev(800000 + i))));
+  const ins = DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)'); codes.forEach(c => ins.run(c, yday));
+  const cg = i => '31.154.' + (i >> 8 & 255) + '.' + (i & 255);
+  const users = await Promise.all(Array.from({ length: 1000 }, (_, i) => call('/assist', { device: dev(800000 + i), msgs: [{ role: 'user', content: 'q' + i }] }, cg(i))));
+  const okU = users.filter(r => r[0] === 200).length, why = {}; users.filter(r => r[0] !== 200).forEach(r => { const k = r[0] + ':' + (r[1] && (r[1].why || r[1].error)); why[k] = (why[k] || 0) + 1; });
+  for (let i = 0; i < 2500; i++) await WMOD.__test.seen(env, dev(900000 + i), '77.8.' + (i >> 8 & 255) + '.' + (i & 255));
+  const bulk = DB.sq.prepare("SELECT COUNT(*) n FROM devices WHERE first LIKE 'b%'").get().n;
+  ok('H3. 1,000 established users behind one carrier block all get answers (within the day budget); 2,500 new phones from one network: 500 marked bulk', okU >= 950 && bulk === 500,
+    JSON.stringify({ answered: okU + '/1000', refused: why, bulk, spend: (n(DB, day, 'spend') / 1e6).toFixed(3) })); });
 // G. CPU time per request (Cloudflare free plan: 10 ms of CPU per request). Measured in Node, so only an approximation of the real server.
 await T('G', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
   DB.sq.exec("CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO flags VALUES ('on:portal','1')").run();

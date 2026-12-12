@@ -201,4 +201,11 @@ ok('8. wrong method 405, a foreign site refused, a 200 KB field is cut short', m
   ok('11. auto-approval: a store whose site prices match goes live, one selling tobacco / pepper spray waits for the owner; the 3-day re-check pauses a store whose site no longer matches, and tells the owner',
     a1 === 'live' && a2 === 'pending' && ok1 && ok1.ok === G1.id && p1 && p1.paused === G1.id && st(G1.id) === 'paused' && TG.some(x => /הושהתה/.test(x)), JSON.stringify({ a1, a2, first: ok1, second: p1, tg: TG.length })); }
 
+// 12. Backup watchdog (round 18): no backup for 36 hours -> one Telegram message a day; after a backup, quiet.
+{ const DBw = mk(); TG = []; const envW = { DB: DBw, TG_TOKEN: 't', TG_CHAT: 'c', BACKUP_KEY: 'b'.repeat(30), ADMIN_KEY: 'k'.repeat(20) };
+  const w1 = await WMOD.__test.backupWatch(envW, true), w2 = await WMOD.__test.backupWatch(envW, true);
+  await mkCall(envW)('/admin', { action: 'backup' }, '51.0.0.1', { 'x-admin-key': 'b'.repeat(30) });
+  const w3 = await WMOD.__test.backupWatch(envW, true);
+  ok('12. backup watchdog: alerts once when no backup in 36 h, stays quiet after a backup', w1.alerted && w2.already && w3.ok && TG.filter(x => /גיבוי/.test(x)).length === 1, JSON.stringify({ w1, w2, w3, tg: TG.length })); }
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

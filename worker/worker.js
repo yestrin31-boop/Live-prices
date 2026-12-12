@@ -429,10 +429,16 @@ async function devCode(env, device) {
   if (!DEVK) DEVK = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-dev|' + (env.PLATE_KEY || env.ADMIN_KEY || env.ANTHROPIC_API_KEY || 'chipi')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return 'd' + [...new Uint8Array(await crypto.subtle.sign('HMAC', DEVK, new TextEncoder().encode(String(device))))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
 }
-async function seen(env, device) {
+async function seen(env, device, ip) {
   if (!env.DB || !device) return;
   try {
     const raw = String(device); device = await devCode(env, raw);
+    // Round 18: a wide network (an IPv4 /16) may bring at most 2,000 NEW phones a day. Phones beyond that are counted as
+    // 'bulk' (first = 'b' + day) and never become established, so a bot farm cannot make thousands of phones today and use
+    // them as trusted phones tomorrow. Real users behind a shared mobile address are not limited by this: it counts new
+    // installs, not people.
+    let firstVal = today();
+    if (ip) { try { const had = await env.DB.prepare('SELECT 1 FROM devices WHERE device = ?').bind(device).first(); if (!had && !(await netShare(env, 'reg', ip, 2000))) firstVal = 'b' + today(); } catch {} }
     // one-time move of a phone counted before the change: keep its first day, drop the plain id
     try { await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO devices (device, first) SELECT ?, first FROM devices WHERE device = ?").bind(device, raw),
@@ -442,7 +448,7 @@ async function seen(env, device) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS devices (device TEXT PRIMARY KEY, first TEXT NOT NULL)').run();
     await env.DB.batch([
       env.DB.prepare('INSERT OR IGNORE INTO active (day, device) VALUES (?, ?)').bind(today(), device),
-      env.DB.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').bind(device, today()),
+      env.DB.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').bind(device, firstVal),
     ]);
   } catch {}
 }
@@ -1707,7 +1713,7 @@ async function chipiLive(env, request, origin, ctx) {
     let per = sub ? sub.checks + Math.min(10, await usageN(env, prevMonth(), 'carry:' + devId)) : (Number(env.LIVE_PER_MONTH) || LIVE_PER_MONTH), nM = 0, nD = 0;
     const perDay = sub ? SUB_PER_DAY_MAX : LIVE_PER_DAY_MAX;
     if (devId) {
-      await seen(env, devId);
+      await seen(env, devId, request.headers.get('CF-Connecting-IP'));
       if (!sub) {
         const first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, devId)).first().catch(() => null);
         if (first && (Date.now() - Date.parse(first.first)) < 7 * 86400_000) per += LIVE_NEW_BONUS;
@@ -1885,7 +1891,7 @@ async function chipiAssist(env, request, origin) {
   try { b = await request.json(); } catch {}
   const device = cleanDev(b.device);
   if (!device) return json({ error: 'device' }, 400, origin);
-  await seen(env, device);
+  await seen(env, device, request.headers.get('CF-Connecting-IP'));
   const msgs = (Array.isArray(b.msgs) ? b.msgs : []).slice(-8)
     .map(m => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user', content: clean(m && m.content, 600) }))
     .filter(m => m.content);
@@ -2519,7 +2525,7 @@ async function chipiAdmin(env, request, origin) {
     source_quality: await (async () => { try { await qTables(env); const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10); return ((await env.DB.prepare('SELECT host, SUM(ok) ok, SUM(blocked) blocked, SUM(noprice) noprice, SUM(odd) odd, SUM(similar) similar FROM srcq WHERE day >= ? GROUP BY host ORDER BY (SUM(blocked) + SUM(noprice) + SUM(odd)) DESC LIMIT 30').bind(since).all()).results || []); } catch { return []; } })(),
     subscribers: { spend_usd: usd(v(m, 'spendpaid')), reserve_left_usd: usd(await subReserveLeft(env)), from_reserve_usd: usd(v(m, 'subres')), short: FEATURES.reduce((a, f) => a + v(m, 'subshort:' + f), 0), count: await one("SELECT COUNT(*) FROM subs WHERE expires > ? AND state IN ('ACTIVE','IN_GRACE_PERIOD','CANCELED')", Date.now()), billing_ready: !!(env.PLAY_SA && env.PLAY_PACKAGE) },
     tier: { req_today_est: v(d, 'req~') * TIER_SAMPLE, writes_today_est: v(d, 'dbw~') * TIER_SAMPLE, req_free: FREE_REQ_DAY, writes_free: FREE_WRITES_DAY, fixed_usd: usd(v(m, 'fixed')) },
-    safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
+    safety: { alerts_ready: !!(env.TG_TOKEN && env.TG_CHAT), two_step: !!env.ADMIN_TOTP, backup_ready: !!env.BACKUP_KEY, last_backup: await lastBackup(env), alerts_sent: [50, 75, 90].filter(x => v(m, 'alert:' + x) > 0) },
     free_rechecks: v(m, 'recheck:live'),
     free_direct: v(m, 'direct:live'),
     money_lock: Object.assign(moneyState(env), { blocked_today: await (async () => { let n = 0; for (const k of [...Object.keys(MONEY_VARS), 'unreadable']) n += await usageN(env, today(), 'lock:' + k); return n; })() }),
@@ -3310,6 +3316,18 @@ async function chipiStore(env, request, origin) {
 // Round 17: every live store's prices are checked again on its own site every 3 days (one store per run, 5 random products,
 // free). If the site no longer matches the catalogue (fewer than 60% of the read pages), the store is paused at once, its
 // products leave the results, and the owner gets a message. A store approved by hand is checked the same way.
+// Round 18: the owner is told (once a day, Telegram) when no backup was taken in the last 36 hours, so a backup that stopped
+// working is noticed within a day and a half. The admin page shows the time of the last backup too.
+async function lastBackup(env) { try { const r = await env.DB.prepare("SELECT MAX(t) t FROM audit WHERE action = 'backup'").first(); return (r && r.t) || 0; } catch { return 0; } }
+async function backupWatch(env, force) {
+  if (!force && new Date().getUTCHours() !== 8) return;
+  const last = await lastBackup(env);
+  if (Date.now() - last < 36 * 3600e3) return { ok: true, last };
+  const d = today(); await ensureUsage(env.DB); if ((await usageN(env, d, 'bkalert')) > 0) return { already: true };
+  await bump(env, d, 'bkalert', 1);
+  await notifyOwner(env, env.BACKUP_KEY ? 'צ׳יפי: לא נלקח גיבוי ב־36 השעות האחרונות. בדוק ב־GitHub › Actions › Daily backup מה נכשל.' : 'צ׳יפי: הגיבוי היומי לא פועל – BACKUP_KEY לא מוגדר ב־Cloudflare. ההוראות בדוח סבב 18.');
+  return { alerted: true, last };
+}
 async function portalRecheck(env) {
   if (await isOff(env, 'portal')) return;
   try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN rechk INTEGER').run(); } catch {}
@@ -3433,7 +3451,7 @@ async function dealFlag(env, request, origin) {
   if ((await usageN(env, today(), 'dfl:' + device)) >= 20 || (await usageN(env, today(), 'dfn:' + net)) >= 3) return json({ error: 'too many' }, 429, origin);
   await bump(env, today(), 'dfl:' + device, 1); await bump(env, today(), 'dfn:' + net, 1);
   let first = null; try { first = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, device)).first(); } catch {}
-  if (!first) await seen(env, device);   // first contact starts the 2-day clock
+  if (!first) await seen(env, device, ip);   // first contact starts the 2-day clock
   const aged = first && (Date.now() - Date.parse(first.first + 'T00:00:00Z')) >= FLAG_AGE_DAYS * 86400_000;
   await env.DB.prepare('INSERT OR IGNORE INTO deal_reports (id, device, net, why, t) VALUES (?, ?, ?, ?, ?)').bind(id, device, aged ? net : 'new:' + net, why, Date.now()).run();
   const n = await env.DB.prepare("SELECT COUNT(DISTINCT device) d, COUNT(DISTINCT net) nn FROM deal_reports WHERE id = ? AND t > ? AND net NOT LIKE 'new:%'").bind(id, Date.now() - 14 * 86400_000).first();
@@ -4100,7 +4118,18 @@ export default {
     // AI features answer 'off' while the money lock is closed for AI (no call, no cost, a clear message in the app).
     if ((fp === 'identify' || fp === 'assist') && !moneyOpen(env, 'anthropic')) return json({ error: 'off', feature: fp, why: 'ai paused' }, 503, origin);
     // Round 17 (bot test): AI questions from one network: at most 375 a day, about a quarter of what the day's AI money covers (~1,500). A quarter, not less: Israeli mobile networks put many real users behind few addresses (CGNAT)
-    if ((fp === 'identify' || fp === 'assist') && env.DB && !(await netShare(env, 'ai', request.headers.get('CF-Connecting-IP'), 375))) return json({ error: 'busy', why: 'too many questions from your network today' }, 429, origin);
+    // Round 18: the share per network applies only to NEW phones. A phone first seen before today (and not part of a bulk
+    // burst of new phones from one network) is established: it is limited by its own daily quota, never by the network it
+    // is on, so many real users behind one mobile carrier address are not blocked. New phones together may use at most
+    // half of the day's AI answers, so established users always keep at least half.
+    if ((fp === 'identify' || fp === 'assist') && env.DB) {
+      let dev = ''; try { const bb = await request.clone().json(); dev = cleanDev(bb && bb.device) || ''; } catch {}
+      let est = false; if (dev) { try { const r = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, dev)).first(); est = !!(r && /^\d{4}-\d{2}-\d{2}$/.test(r.first) && r.first < today()); } catch {} }
+      if (!est) {
+        if (!(await netShare(env, 'ai', request.headers.get('CF-Connecting-IP'), 375))) return json({ error: 'busy', why: 'too many questions from new phones on your network today' }, 429, origin);
+        if (!(await dayCeiling(env, 'ai~new', 750))) return json({ error: 'busy', why: 'new phones: try again tomorrow' }, 429, origin);
+      }
+    }
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);
@@ -4148,6 +4177,7 @@ export default {
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
       try { await portalRecheck(env); } catch (e) { console.log('recheck', e && e.message); }
+      try { await backupWatch(env); } catch (e) { console.log('backupwatch', e && e.message); }
       try { if (env.ADMITAD_CLIENT_ID && !(await isOff(env, 'src_admitad'))) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
       try { if (new Date().getUTCHours() === 6 && new Date().getUTCMinutes() < 15) await fxUpdate(env); } catch (e) { console.log('fx', e && e.message); }
       // Petrol: the Ministry publishes at the end of the month; check on days 1-6 of each month.
@@ -4167,4 +4197,4 @@ export default {
     })());
   },
 };
-export const __test = { portalRecheck, dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };
+export const __test = { seen, backupWatch, portalRecheck, dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };
