@@ -220,4 +220,22 @@ ok('8. wrong method 405, a foreign site refused, a 200 KB field is cut short', m
   const views = (DB.sq.prepare("SELECT SUM(n) n FROM usage WHERE who = ?").get('sv:' + S.id) || {}).n;
   ok('13. store page views counted (no visitor details); returning phones counted for the pilot', views === 3 && adm[1].users && adm[1].users.returning_today >= 1, JSON.stringify({ views, users: adm[1].users })); }
 
+// 14. Round 21: pilot questions are anonymous monthly counts, off until the owner turns them on; store page views now last 30 days
+{ globalThis.CHIPI_SOURCES_ON = false; WMOD.__test.resetFlags(); const cfg0 = await call('/pulse', { q: 'cfg' }, '50.21.0.1');
+  const off0 = await call('/pulse', { q: 'found', a: 'yes' }, '50.21.0.1');
+  await call('/admin', { action: 'flag', feature: 'pulse', off: false }, '50.20.0.1', { 'x-admin-key': 'k'.repeat(20) }); WMOD.__test.resetFlags();
+  const cfg1 = await call('/pulse', { q: 'cfg' }, '50.21.0.1');
+  const a1 = await call('/pulse', { q: 'found', a: 'yes' }, '50.21.0.1'), a2 = await call('/pulse', { q: 'pay', a: 'maybe' }, '50.21.0.2');
+  const bad = await call('/pulse', { q: 'found', a: '<script>' }, '50.21.0.1'), bad2 = await call('/pulse', { q: 'email', a: 'x@y.z' }, '50.21.0.1');
+  const rows = DB.sq.prepare("SELECT day, who, n FROM usage WHERE who LIKE 'pulse:%'").all(); globalThis.CHIPI_SOURCES_ON = true;
+  const adm = await call('/admin', {}, '50.20.0.1', { 'x-admin-key': 'k'.repeat(20) });
+  const d3 = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10), d40 = new Date(Date.now() - 40 * 86400e3).toISOString().slice(0, 10);
+  DB.sq.prepare('INSERT OR REPLACE INTO usage (day, who, n) VALUES (?, ?, 1)').run(d3, 'sv:999'); DB.sq.prepare('INSERT OR REPLACE INTO usage (day, who, n) VALUES (?, ?, 1)').run(d40, 'sv:998');
+  DB.sq.prepare('INSERT OR REPLACE INTO usage (day, who, n) VALUES (?, ?, 1)').run(d3, 'fb:1.2.3.4');
+  await WMOD.__test.cleanup(env);
+  const left = DB.sq.prepare("SELECT who FROM usage WHERE who IN ('sv:999','sv:998','fb:1.2.3.4')").all().map(r => r.who).sort().join(',');
+  const good = cfg0[1].on === false && off0[0] === 403 && cfg1[1].on === true && a1[0] === 200 && a2[0] === 200 && bad[0] === 400 && bad2[0] === 400
+    && rows.length === 2 && rows.every(r => r.day.length === 7) && adm[1].users.pulse['found:yes'] === 1 && left === 'sv:999';
+  ok('14. pilot questions: off by default, anonymous monthly counts only, bad answers refused; store views kept 30 days, address counters still 2 days', good, JSON.stringify({ cfg0, off0, cfg1, a1, bad, rows, pulse: adm[1].users.pulse, left })); }
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

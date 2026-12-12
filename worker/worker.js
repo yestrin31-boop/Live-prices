@@ -421,7 +421,7 @@ async function isOff(env, feature) {
 // Off until the owner switches them on: no documented commercial permission yet. src_cars: the plate registry on data.gov.il
 // is marked 'other-open' (not an explicit licence), so it stays off for the public until its terms are confirmed in writing.
 // src_admitad: the background Admitad sync waits for Admitad's written answer (owner decision, 11.12.2026).
-const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal', 'src_admitad']);
+const DEFAULT_OFF = new Set(['src_serper', 'src_brightdata', 'src_serpapi', 'live', 'abroad', 'src_cars', 'portal', 'src_admitad', 'pulse']);
 // Who used Chipi today (a random phone id, nothing personal), for the admin page.
 // The daily-users count keeps only a keyed code of the phone id, so it cannot be joined with price alerts or codes.
 let DEVK = null;
@@ -487,7 +487,9 @@ async function memPut(env, k, v) {
 async function cleanup(env) {
   if (!env.DB) return;
   const old = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
-  await env.DB.prepare('DELETE FROM usage WHERE length(day) = 10 AND day < ?').bind(old).run();
+  // round 21: store page views ('sv:') hold no address and must last 30 days (round 20 counted them, but this line deleted them after 2 days)
+  await env.DB.prepare("DELETE FROM usage WHERE length(day) = 10 AND day < ? AND who NOT LIKE 'sv:%'").bind(old).run();
+  await env.DB.prepare("DELETE FROM usage WHERE length(day) = 10 AND day < ? AND who LIKE 'sv:%'").bind(new Date(Date.now() - 31 * 86400_000).toISOString().slice(0, 10)).run();
   await env.DB.prepare('DELETE FROM usage WHERE length(day) = 7 AND day < ?').bind(new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 7)).run();
   try { await env.DB.prepare('DELETE FROM active WHERE day < ?').bind(new Date(Date.now() - 62 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
   try { await env.DB.prepare('DELETE FROM devices WHERE first < ?').bind(new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 10)).run(); } catch {}
@@ -2225,6 +2227,26 @@ async function addBranches(env, ctx, offers, lat, lng, osmEarly, sub) {
   offers.forEach(o => { o.nearest = o.branches && o.branches[0] || null; });
 }
 
+// ---------- Round 21, pilot questions: anonymous monthly counts only ----------
+// "Did you find it?", "How much did you save?", "Would you pay?". Nothing about the person is kept: no device code,
+// no text, no search words; only a counter per answer per month (usage table, kept 400 days like other monthly counts).
+// Off until the owner turns on "pulse" in the admin page (start of the pilot).
+const PULSE = { found: ['yes', 'no'], saved: ['none', 'lt20', '20to50', 'gt50'], pay: ['yes', 'maybe', 'no'] };
+async function chipiPulse(env, request, origin) {
+  if (!env.DB) return json({ on: false }, 200, origin);
+  const on = !(await isOff(env, 'pulse'));
+  let b = {};
+  try { b = await request.json(); } catch { return json({ error: 'bad request' }, 400, origin); }
+  const q = String(b.q || ''), a = String(b.a || '');
+  if (q === 'cfg') return json({ on }, 200, origin);   // the app asks once per visit whether to show the questions
+  if (!on) return json({ error: 'off' }, 403, origin);
+  if (!PULSE[q] || !PULSE[q].includes(a)) return json({ error: 'bad request' }, 400, origin);
+  if (!(await netShare(env, 'pulse', request.headers.get('CF-Connecting-IP'), 300))) return json({ error: 'limit' }, 429, origin);
+  if (!(await dayCeiling(env, 'pulse~all', 5000))) return json({ error: 'limit' }, 429, origin);
+  await bump(env, thisMonth(), 'pulse:' + q + ':' + a, 1);
+  return json({ ok: true }, 200, origin);
+}
+
 // ---------- Chipi app: ideas and feedback from users ----------
 async function chipiFeedback(env, request, origin) {
   if (!env.DB) return json({ error: 'db missing' }, 501, origin);
@@ -2438,7 +2460,7 @@ async function chipiAdmin(env, request, origin) {
     else await env.DB.prepare('DELETE FROM flags WHERE k = ?').bind('block:' + h).run();
     FLAGS = null; FLAGS_T = 0; note = (b.on ? 'blocked ' : 'unblocked ') + h;
   }
-  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|portal|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
+  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|portal|pulse|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     if (DEFAULT_OFF.has(b.feature)) await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('on:' + b.feature, b.off ? '0' : '1').run();
     FLAGS = null;
@@ -2544,6 +2566,7 @@ async function chipiAdmin(env, request, origin) {
       new_month: await one('SELECT COUNT(*) FROM devices WHERE first >= ?', m + '-01'),
       all: await one('SELECT COUNT(*) FROM devices'),
       // round 20, for the pilot: phones active today that were first seen on an earlier day (returning users)
+      pulse: await (async () => { try { return Object.fromEntries(((await env.DB.prepare("SELECT who, n FROM usage WHERE day = ? AND who LIKE 'pulse:%'").bind(thisMonth()).all()).results || []).map(r => [r.who.slice(6), r.n])); } catch { return {}; } })(),
       returning_today: await one("SELECT COUNT(*) FROM active a JOIN devices v ON v.device = a.device WHERE a.day = ? AND v.first < ? AND v.first NOT LIKE 'b%'", d, d),
       returning_week: await one("SELECT COUNT(DISTINCT a.device) FROM active a JOIN devices v ON v.device = a.device WHERE a.day >= ? AND v.first < a.day AND v.first NOT LIKE 'b%'", new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10)),
     },
@@ -4200,6 +4223,7 @@ export default {
     sampleReq(env);
     const path = new URL(request.url).pathname;
     if (path === '/feedback') return chipiFeedback(env, request, origin);
+    if (path === '/pulse') return chipiPulse(env, request, origin);
     if (path === '/identify') return chipiIdentify(env, request, origin);
     if (path === '/live') return chipiLive(env, request, origin, ctx);
     if (path === '/branches') return chipiBranches(env, request, origin, ctx);
@@ -4254,4 +4278,4 @@ export default {
     })());
   },
 };
-export const __test = { seen, backupWatch, portalRecheck, dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };
+export const __test = { cleanup, seen, backupWatch, portalRecheck, dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };
