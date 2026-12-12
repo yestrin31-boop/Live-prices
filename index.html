@@ -1590,16 +1590,17 @@ function atmBank(t){const s=[t.operator,t.brand,t.name,t['operator:he'],t['brand
 /* Daily map tiles for all of Israel (ATMs, fuel stations), built once a day on GitHub.
    They load in a moment and don't depend on the public map servers. null = no tiles, use the live map. */
 let GEOM=null;
+/* round 15 (free-limit test): map data falls back to the jsDelivr copy when GitHub refuses, like the price files */
 async function geoGet(kind,me,rk){try{const base=SPD+'geo/';
-  if(!GEOM){const r=await fetch(base+'meta.json',{cache:'no-cache'});if(!r.ok)return null;GEOM=await r.json()}
+  if(!GEOM){const r=await dataFetch(base+'meta.json',{cache:'no-cache'});if(!r.ok)return null;GEOM=await r.json()}
   const dl=rk/111,dn=rk/(111*Math.cos(me[0]*Math.PI/180));const all=await geoBox(kind,[me[0]-dl,me[1]-dn,me[0]+dl,me[1]+dn]);
   return all&&all.filter(x=>km(me[0],me[1],x.la,x.lo)<=rk)}catch(e){return null}}
 /* all places of one kind inside a box [south, west, north, east] */
-async function geoBox(kind,bx){try{const base=SPD+'geo/';if(!GEOM){const r=await fetch(base+'meta.json',{cache:'no-cache'});if(!r.ok)return null;GEOM=await r.json()}
+async function geoBox(kind,bx){try{const base=SPD+'geo/';if(!GEOM){const r=await dataFetch(base+'meta.json',{cache:'no-cache'});if(!r.ok)return null;GEOM=await r.json()}
   const have=new Set(GEOM[kind]||[]);if(!have.size)return null;const ks=[];
   for(let a=Math.floor(bx[0]*5);a<=Math.floor(bx[2]*5);a++)for(let b=Math.floor(bx[1]*5);b<=Math.floor(bx[3]*5);b++)if(have.has(a+'_'+b))ks.push(a+'_'+b);
   if(ks.length>60)ks.length=60;
-  const parts=await Promise.all(ks.map(k=>fetch(base+kind+'/'+k+'.json').then(r=>r.ok?r.json():[]).catch(()=>null)));
+  const parts=await Promise.all(ks.map(k=>dataFetch(base+kind+'/'+k+'.json').then(r=>r.ok?r.json():[]).catch(()=>null)));
   if(parts.some(x=>x===null))return null;return parts.flat()}catch(e){return null}}
 
 /* ---- food near me: from the daily OpenStreetMap extract (free). No prices are shown: the map has none. ---- */
@@ -3774,7 +3775,9 @@ async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{
  /* words of the search that the product does not have (round 11): "Detect", "לרכב", "אדוונס" – then it is only a similar product.
     Generic words (sizes, units, "של", pack words) and words the chains shorten are not counted. */
  try{const nm=spNorm(best.n+' '+(best.s||'')+' '+(best.m||'')),flat=nm.replace(/[\s.'׳&-]+/g,''),GEN=/^(של|עם|בלי|לא|את|גרם|גר|מל|מ״ל|ליטר|קג|יח|יחידות|מארז|חדש|מידה|שלב|לכל|גדול|קטן|the|and|for|with|new|pack|size|ml|kg)$/;
-  best._miss=[...new Set(spTok(String(q)))].filter(t=>t.length>=3&&!/^\d/.test(t)&&!GEN.test(t)&&!nm.includes(t)&&!flat.includes(t)&&!(t.length>=5&&flat.includes(t.slice(0,4))))}catch(e){best._miss=[]}return best}
+  /* round 15: words that mean the same thing as a word the product has are not missing (טיטולים = חיתולים, מזון = אוכל), and the chains' misspellings of a brand count as the brand */
+  const SAME=[/^(חיתול|טיטול)/,/^(מזונ|מזון|אוכל)$/,/^(philips|filips|פיליפס)$/,/^(מכונת|מכשיר)$/];const syn=t=>{if(/^(חיתול|טיטול)/.test(t)&&/פמפרס|האגיס|pampers|huggies|טיטולים|חיתולים/.test(nm))return true;const g=SAME.find(r=>r.test(t));return g?[...new Set(spTok(nm))].some(w=>g.test(w)):false};
+  best._miss=[...new Set(spTok(String(q)))].filter(t=>t.length>=3&&!/^\d/.test(t)&&!GEN.test(t)&&!nm.includes(t)&&!flat.includes(t)&&!(t.length>=5&&flat.includes(t.slice(0,4)))&&!syn(t))}catch(e){best._miss=[]}return best}
 
 /* price per 100 g / kg / litre / unit, from the size the chain published (e.g. "80 גרם", "1 ליטר", "12 יחידות"). Sold by weight: the price is per kg. */
 function unitPrice(p){if(p.w)return pr=>tr('מחיר לק״ג');const m=String(p.s||'').match(/([\d.]+)\s*(גרם|קילוגרם|מיליליטר|ליטר|יחידות|יח)/);if(!m)return null;const q=+m[1];if(!(q>0))return null;

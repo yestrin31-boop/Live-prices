@@ -1,0 +1,106 @@
+import { DatabaseSync } from 'node:sqlite';
+import { generateKeyPairSync, createHmac } from 'node:crypto';
+const mk = () => { const sq = new DatabaseSync(':memory:');
+  const DB = { sq, prepare(sql){ const o={a:[],bind(...a){this.a=a;return this},
+    async run(){ sq.prepare(sql).run(...this.a); return {} },
+    async first(){ const st=sq.prepare(sql); return (/RETURNING/i.test(sql)? st.all(...this.a)[0] : st.get(...this.a)) ?? null },
+    async all(){ return { results: sq.prepare(sql).all(...this.a) } } }; return o },
+    async batch(l){ for(const x of l) await x.run() } }; return DB; };
+const CACHE=new Map();globalThis.caches={default:{async match(k){const v=CACHE.get(k.url);return v?new Response(v):undefined},async put(k,r){CACHE.set(k.url,await r.text())}}};
+let AI = { calls: 0, mode: 'ok', ws: 4, inTok: 30000, outTok: 1500, delay: 20 }, TG = [], PAGES = 0, pageName = 'Test product 128GB', G = { ack: 0, state: 'SUBSCRIPTION_STATE_ACTIVE', product: 'chipi_basic_m' };
+globalThis.fetch = async (url, init) => {
+  url = String(url);
+  if (url.startsWith('https://api.admitad.com/')) { globalThis.ADM_CALLS = (globalThis.ADM_CALLS || []).concat(url);
+    if (url.endsWith('/token/')) return new Response(JSON.stringify({ access_token: 'tok', scope: 'advcampaigns websites advcampaigns_for_website', expires_in: 604800 }));
+    if (url.includes('/websites/v2/')) return new Response(JSON.stringify({ results: [{ id: 77, name: 'Chipi', kind: 'website', status: 'active' }] }));
+    const one = (id, extra) => Object.assign({ id, name: 'Shop ' + id, site_url: 'https://shop' + id + '.co.il/', regions: [{ region: id === 1 ? 'IL' : 'RU' }], categories: [{ name: 'Electronics' }], actions: [{ name: 'Sale', payment_size: '5%' }], currency: 'USD', ecpc: '0.1', cr: '1.2', allow_deeplink: true }, extra || {});
+    if (url.includes('/advcampaigns/website/77/')) return new Response(JSON.stringify({ results: [one(1, { connection_status: 'active', gotolink: 'https://ad.admitad.com/g/abc/', feeds_info: [Object.assign({ name: 'f' }, globalThis.ADM_FEED ? { xml_link: 'https://feeds.example/f.xml?code=SECRET', admitad_last_update: '2026-12-11T06:00:00' } : {})] })], _meta: { count: 1 } }));
+    return new Response(JSON.stringify({ results: [one(1), one(2)], _meta: { count: 2 } })); }
+  if (url.startsWith('https://api.brightdata.com/')) { globalThis.BD_CALLS = (globalThis.BD_CALLS || 0) + 1; globalThis.BD_BODY = JSON.parse(init.body);
+    return new Response(JSON.stringify({ shopping: [ { title: 'Logitech MX Master 3S', shop: 'KSP', link: 'https://ksp.co.il/item/1', price: '‏395.00 ‏₪' }, { title: 'Logitech MX Master 3S', shop: 'desertcart.ae', link: 'https://desertcart.ae/x', price: '‏300 ‏₪' } ] })); }
+  if (url.startsWith('https://serpapi.com/')) { globalThis.SERPAPI_CALLS = (globalThis.SERPAPI_CALLS || 0) + 1;
+    return new Response(JSON.stringify({ shopping_results: [ { title: 'Logitech MX Master 3S', source: 'KSP', product_link: 'https://www.google.com/shopping/product/1', price: '₪395.00' }, { title: 'עכבר Logitech MX Master 3S', source: 'Bug', product_link: 'https://www.google.com/shopping/product/2', price: '₪405.00' } ] })); }
+  if (url.startsWith('https://google.serper.dev/')) { globalThis.SERPER_CALLS = (globalThis.SERPER_CALLS || 0) + 1; if (globalThis.SERPER_STATUS) return new Response('{"message":"Not enough credits"}', { status: globalThis.SERPER_STATUS });
+    return new Response(JSON.stringify({ shopping: [
+      { title: 'Logitech MX Master 3S Performance Wireless Mouse', source: 'KSP', link: 'https://ksp.co.il/web/item/1', price: '₪399.00' },
+      { title: 'עכבר Logitech MX Master 3S שחור', source: 'IVORY - אייבורי', link: 'https://www.ivory.co.il/item/2', price: '₪419.00' },
+      { title: 'Logitech MX Master 3S', source: 'eBay', link: 'https://www.ebay.com/itm/3', price: '₪310.00' },
+      { title: 'נרתיק לעכבר Logitech MX Master 3S', source: 'Bug', link: 'https://www.bug.co.il/4', price: '₪49.00' },
+      { title: 'Logitech MX Master 3', source: 'Old Shop', link: 'https://oldshop.co.il/5', price: '₪250.00' } ] })); }
+  if (url.includes('/v1/organizations/cost_report')) return new Response(JSON.stringify({ data: [{ results: [{ amount: String(globalThis.BILL_CENTS || 0), currency: 'USD' }] }], has_more: false }));
+  if (url.startsWith('https://api.anthropic.com')) {
+    AI.calls++; await new Promise(r => setTimeout(r, AI.delay));
+    if (AI.mode === 'throw') throw new Error('timeout');
+    if (AI.mode === '529') return new Response('{"type":"error","error":{"type":"overloaded_error"}}', { status: 529 });
+    if (AI.mode === '500') return new Response('{"type":"error","error":{"type":"api_error"}}', { status: 500 });
+    const body = JSON.parse(init.body);
+    const text = body.tools ? JSON.stringify({ offers: Array.from({ length: AI.offers || 1 }, (_, k) => ({ store: 'Shop' + k, url: 'https://shop' + k + (AI.blocked ? 'blk' : '') + '.co.il/p/' + AI.calls, price: 100, match: 'exact' })) }) : 'hello';
+    const big = AI.mode === 'big';
+    return new Response(JSON.stringify({ content: [{ type: 'text', text }], stop_reason: 'end_turn',
+      usage: { input_tokens: body.tools ? (big ? 190000 : AI.inTok) : 2000, output_tokens: body.tools ? AI.outTok : 300, server_tool_use: { web_search_requests: body.tools ? Math.min(AI.ws, body.tools[0].max_uses) : 0 } } }), { status: 200 });
+  }
+  if (url.startsWith('https://data.gov.il/api/3/action/datastore_search')) { globalThis.CAR_GETS = (globalThis.CAR_GETS || 0) + 1;
+    const plate = JSON.parse(new URL(url).searchParams.get('filters')).mispar_rechev;
+    return new Response(JSON.stringify({ success: true, result: { records: plate === 1234567 ? [{ mispar_rechev: 1234567, tozeret_nm: 'טויוטה יפן', kinuy_mishari: 'COROLLA', shnat_yitzur: 2019, sug_delek_nm: 'בנזין', zmig_kidmi: '205/55R16', zmig_ahori: '205/55R16', mivchan_acharon_dt: '2026-03-01T00:00:00', tokef_dt: '2027-03-01T00:00:00', baalut: 'פרטי' }] : [] } })); }
+  if (url.startsWith('https://feeds.example/')) { globalThis.FEED_GETS = (globalThis.FEED_GETS || 0) + 1;
+    const offers = Array.from({ length: 25 }, (_, k) => '<offer id="' + k + '" available="' + (k % 5 ? 'true' : 'false') + '"><url>https://ad.admitad.com/g/abc/?ulp=' + encodeURIComponent('https://shop1.co.il/p/' + k) + '</url><price>' + (100 + k) + '</price><currencyId>ILS</currencyId><name>Item ' + k + '</name>' + (k % 2 ? '<barcode>72900000000' + (10 + k) + '</barcode>' : '') + '</offer>').join('');
+    return new Response('<?xml version="1.0"?><yml_catalog><shop><offers>' + offers + '</offers></shop></yml_catalog>'); }
+  if (url.startsWith('https://api.telegram.org')) { TG.push(JSON.parse(init.body).text); return new Response('{"ok":true}'); }
+  if (url.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'gtok', expires_in: 3600 }));
+  if (url.includes('androidpublisher')) {
+    if (url.includes(':acknowledge')) { G.ack++; return new Response('{}'); }
+    if (url.includes('FAKE')) return new Response('{"error":{}}', { status: 404 });
+    return new Response(JSON.stringify({ subscriptionState: G.state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', lineItems: [{ productId: G.product, expiryTime: new Date(Date.now() + 30 * 86400000).toISOString() }] }));
+  }
+  if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
+  if (url.endsWith('/chipi-verify.txt')) return globalThis.VERIFY ? new Response(globalThis.VERIFY) : new Response('', { status: 404 });
+  if (url.includes('/wp-json/wc/store/v1/products')) { if (!globalThis.WOO) return new Response('<html>no</html>', { headers: { 'content-type': 'text/html' } });
+    return new Response(JSON.stringify([{ name: 'Woo Lamp 40W', permalink: url.split('/wp-json')[0] + '/p/lamp', is_in_stock: true, is_purchasable: true, prices: { price: String(Math.round(5000 + Math.random() * 3000)), currency_code: 'ILS', currency_minor_unit: 2 } }]), { headers: { 'content-type': 'application/json' } }); }
+  if (url.includes('blk.co.il')) return new Response('Forbidden', { status: 403 });
+  PAGES++;
+  return new Response(`<html><head><title>T</title><script type="application/ld+json">{"@type":"Product","name":"${pageName}","offers":{"price":"100","priceCurrency":"ILS","availability":"https://schema.org/InStock"}}</script></head><body>₪100 יבואן רשמי אחריות 2 שנים</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+};
+globalThis.CHIPI_SOURCES_ON = true; globalThis.CHIPI_MONEY_OPEN = true;   // tests exercise the switched-off sources too; one test below checks the default
+const WMOD = await import(process.env.WORKER_MJS || '/tmp/wt3/w.mjs'); const w = WMOD.default;
+const O = 'https://yestrin31-boop.github.io';
+const mkCall = (env) => async (path, body, ip = '1.1.1.1', headers = {}) => {
+  const r = await w.fetch(new Request('https://x' + path, { method: 'POST', headers: { Origin: O, 'content-type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) }), env, { waitUntil() {} });
+  let j = null; try { j = await r.json(); } catch {} return [r.status, j];
+};
+const n = (DB, k, who) => { try { return (DB.sq.prepare('SELECT n FROM usage WHERE day=? AND who=?').get(k, who) || { n: 0 }).n; } catch { return 0; } };
+const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
+const dev = (i) => ('dev' + String(i).padStart(10, '0'));
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
+const reset = () => { AI.mode = 'ok'; AI.calls = 0; CACHE.clear(); if (WMOD.__test && WMOD.__test.resetFlags) WMOD.__test.resetFlags(); };
+const sub = (DB, device, plan = 'basic', yearly = 0) => { DB.sq.exec('CREATE TABLE IF NOT EXISTS subs (tok TEXT PRIMARY KEY, device TEXT NOT NULL, plan TEXT NOT NULL, yearly INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL, test INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL, moves INTEGER NOT NULL DEFAULT 0, raw TEXT)'); DB.sq.prepare('INSERT INTO subs VALUES (?,?,?,?,?,?,0,?,0,NULL)').run('t' + device, device, plan, yearly, Date.now() + 86400000 * 20, 'ACTIVE', Date.now()); };
+
+// ===== Round 15: load and abuse at scale on the real worker code (paid providers are mocked, so nothing is charged) =====
+// Run: cp worker/worker.js /tmp/w.mjs && WORKER_MJS=/tmp/w.mjs node tests/load.mjs
+const T = async (name, fn) => { const t0 = Date.now(); const r = await fn(); console.log('  time ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); return r; };
+// A. 10,000 AI questions at once from 10,000 phones and 2,000 networks: the day's AI money must stay under $0.75
+await T('A', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const R = await Promise.all(Array.from({ length: 10000 }, (_, i) => call('/assist', { device: dev(100000 + i), msgs: [{ role: 'user', content: 'q' + i }] }, '11.' + (i % 2000 >> 8) + '.' + (i % 256) + '.' + (i % 7))));
+  const st = {}; R.forEach(r => st[r[0]] = (st[r[0]] || 0) + 1);
+  ok('A. 10,000 parallel AI questions: day spend ≤ $0.75', n(DB, day, 'spend') <= 750000, 'spend $' + (n(DB, day, 'spend') / 1e6).toFixed(3) + ', AI calls ' + AI.calls + ', statuses ' + JSON.stringify(st)); });
+// B. One abuser: 5,000 questions from one phone and one network
+await T('B', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const R = await Promise.all(Array.from({ length: 5000 }, (_, i) => call('/assist', { device: dev(7), msgs: [{ role: 'user', content: 'x' + i }] }, '66.6.6.6')));
+  const okN = R.filter(r => r[0] === 200).length;
+  ok('B. one abuser, 5,000 requests: only a handful answered, the rest refused', okN <= 60 && AI.calls <= 60, 'answered ' + okN + ', AI calls ' + AI.calls + ', spend $' + (n(DB, day, 'spend') / 1e6).toFixed(4)); });
+// C. 20,000 parallel free requests (deals) with no paid service: all answered, nothing spent
+await T('C', async () => { reset(); const DB = mk(); const env = { DB }; const call = mkCall(env);
+  const R = await Promise.all(Array.from({ length: 20000 }, (_, i) => call('/deals', {}, '12.' + (i >> 16 & 255) + '.' + (i >> 8 & 255) + '.' + (i & 255))));
+  const st = {}; R.forEach(r => st[r[0]] = (st[r[0]] || 0) + 1);
+  ok('C. 20,000 parallel free requests: none fail with a server error, nothing spent', !Object.keys(st).some(s => +s >= 500) && n(DB, day, 'spend') === 0 && AI.calls === 0, JSON.stringify(st)); });
+// D. The month: 31 days of full abuse never pass the month's cap ($20 = under 100 ILS with VAT, fees and a 4.0 dollar)
+await T('D', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))");
+  DB.sq.prepare("INSERT OR REPLACE INTO usage VALUES (?, 'spend', ?)").run(month, 19900000);
+  await Promise.all(Array.from({ length: 3000 }, (_, i) => call('/assist', { device: dev(200000 + i), msgs: [{ role: 'user', content: 'm' + i }] }, '13.0.' + (i >> 8) + '.' + (i & 255))));
+  ok('D. month nearly used ($19.90): parallel load cannot pass $20', n(DB, month, 'spend') <= 20000000, 'month $' + (n(DB, month, 'spend') / 1e6).toFixed(3) + ', AI calls ' + AI.calls); });
+// E. No AI key at all (the owner deleted unused keys): free features still answer, AI answers 'off'
+await T('E', async () => { reset(); const DB = mk(); const env = { DB }; const call = mkCall(env);
+  const d = await call('/deals', {}, '14.0.0.1'), f = await call('/fx', {}, '14.0.0.2'), a = await call('/assist', { device: dev(9), msgs: [{ role: 'user', content: 'hi' }] }, '14.0.0.3'), fg = await call('/forget', { device: dev(9) }, '14.0.0.4');
+  ok('E. without an AI key: deals, rates and the right to be forgotten still work; AI says off', d[0] === 200 && !(f[1] && f[1].error === 'server key missing') && fg[0] < 500 && a[0] === 503 && AI.calls === 0, `deals ${d[0]} fx ${f[0]} forget ${fg[0]} assist ${a[0]}`); });
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

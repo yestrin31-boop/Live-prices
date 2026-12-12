@@ -98,6 +98,7 @@ List up to 5 offers, cheapest first. Use only prices you actually saw in the sea
 // After the call, the reservation is corrected to the real cost. No database, or a switch off: no AI at all.
 async function callClaude(env, body, opt) {
   const o = opt || {};
+  if (!env.ANTHROPIC_API_KEY) return { ok: false, status: 503, data: null, text: 'ai not set up', budget: true, locked: true };
   const feature = o.feature || body.__f || 'other';
   delete body.__f;
   // Money lock: no AI call at all unless the owner opened 'ai' (checked before any reservation, so nothing is counted).
@@ -3955,7 +3956,9 @@ export default {
     // Notices (rights, takedown, wrong or old information) must reach the owner even when the AI key is missing.
     if (new URL(request.url).pathname === '/notice') return addNotice(env, request, origin);
     if (new URL(request.url).pathname === '/car') return carLookup(env, request, origin);
-    if (!env.ANTHROPIC_API_KEY) return json({ error: 'server key missing' }, 500, origin);
+    // Round 15 (load test): a missing AI key used to break every free feature after this line (deals, rates, places, the right
+    // to be forgotten). The owner is told to delete unused keys, so without the key only the AI features answer 'off'.
+    if (!env.ANTHROPIC_API_KEY && /^\/(identify|assist)$/.test(new URL(request.url).pathname)) return json({ error: 'off', why: 'ai not set up' }, 503, origin);
 
     sampleReq(env);
     const path = new URL(request.url).pathname;
