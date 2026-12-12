@@ -1,0 +1,3 @@
+Map data in this folder (atm, fuel, chain, food, park, fun, pharm, carsvc, exch, places) is derived from OpenStreetMap, (c) OpenStreetMap contributors, and is available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/ . Source extract: Geofabrik (https://download.geofabrik.de/).
+Garages and test centres (garage) come from the Israel Ministry of Transport dataset on data.gov.il, licensed CC BY: https://data.gov.il/dataset/musachim .
+Park-and-ride data comes from data.gov.il (Ministry of Transport), CC BY.
