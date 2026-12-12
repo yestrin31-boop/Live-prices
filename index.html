@@ -19,13 +19,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>צ׳יפי – איפה זול יותר: השוואת מחירים בסופר ובעוד</title>
 <!-- round 19: what Google and a shared link (WhatsApp, Facebook, Telegram) show; it must match what the app does today -->
-<meta name="description" content="משווים מחירים ב־28 רשתות המזון לפי הקבצים שהן מפרסמות בחוק: ברקוד, כתיבה או קול. הסל שלי היום, מבצעים אמיתיים, רשימת קניות, דלק ובתי מרקחת לידך. חינם ובלי הרשמה.">
+<meta name="description" content="משווים מחירים בעשרות רשתות המזון לפי הקבצים שהן מפרסמות בחוק: ברקוד, כתיבה או קול. הסל שלי היום, מבצעים אמיתיים, רשימת קניות, דלק ובתי מרקחת לידך. חינם ובלי הרשמה.">
 <link rel="canonical" href="https://live-prices.chipiapp1.workers.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="צ׳יפי">
 <meta property="og:locale" content="he_IL">
 <meta property="og:title" content="צ׳יפי – איפה זול יותר">
-<meta property="og:description" content="משווים מחירים ב־28 רשתות המזון לפי הקבצים שהן מפרסמות בחוק: ברקוד, כתיבה או קול. הסל שלי היום, מבצעים אמיתיים, רשימת קניות, דלק ובתי מרקחת לידך. חינם ובלי הרשמה.">
+<meta property="og:description" content="משווים מחירים בעשרות רשתות המזון לפי הקבצים שהן מפרסמות בחוק: ברקוד, כתיבה או קול. הסל שלי היום, מבצעים אמיתיים, רשימת קניות, דלק ובתי מרקחת לידך. חינם ובלי הרשמה.">
 <meta property="og:url" content="https://live-prices.chipiapp1.workers.dev/">
 <meta property="og:image" content="https://live-prices.chipiapp1.workers.dev/icon-512.png">
 <meta name="twitter:card" content="summary">
@@ -3649,7 +3649,7 @@ window.openSaved=i=>openRes(saved[i].data);window.unsave=i=>{if(!saved[i])return
 
 document.addEventListener('keydown',e=>{if(e.key!='Escape')return;for(const id of ['tls','lgs','rps','shs','bks','sss','bls','bud','mdt'])if($(id)&&$(id).classList.contains('on')){$(id).classList.remove('on');return}if($('rs').classList.contains('on'))closeRes()});
 /* round 11: the screens say only what works today (no promise of shipping, importer and warranty abroad, which needs a paid search that is off) */
-const OB=[['▮▮▯','ברקוד, כתיבה או קול','הדרך הכי מדויקת: סורקים את הברקוד, ורואים את אותו מוצר בדיוק.'],['🛒','רואים איפה הסל זול יותר','מחירים מ־28 רשתות, מהקבצים שהן מפרסמות לפי חוק. שומרים סל, ו"הסל שלי היום" מראה מה התייקר ומה הוזל.'],['🏠','עוזר כל יום','מה אוכלים הערב, סידורים במסלול אחד, הבית שלי, חופשה וצ׳יינג׳ – והאתגר היומי.'],['🆓','חינם, בלי הרשמה','בלי כרטיס אשראי. צ׳יפי משווה ומפנה – לא מוכר ולא גובה.'],['👋','בוא נכיר','']];
+const OB=[['▮▮▯','ברקוד, כתיבה או קול','הדרך הכי מדויקת: סורקים את הברקוד, ורואים את אותו מוצר בדיוק.'],['🛒','רואים איפה הסל זול יותר','מחירים מעשרות רשתות, מהקבצים שהן מפרסמות לפי חוק. שומרים סל, ו"הסל שלי היום" מראה מה התייקר ומה הוזל.'],['🏠','עוזר כל יום','מה אוכלים הערב, סידורים במסלול אחד, הבית שלי, חופשה וצ׳יינג׳ – והאתגר היומי.'],['🆓','חינם, בלי הרשמה','בלי כרטיס אשראי. צ׳יפי משווה ומפנה – לא מוכר ולא גובה.'],['👋','בוא נכיר','']];
 let obI=0,obLang='he',obSimple=false;
 function obDraw(){const o=OB[obI];$('obArt').innerHTML='<div class="ring">'+o[0]+'</div>';
  let t='<h2>'+o[1]+'</h2>'+(o[2]?'<p>'+o[2]+'</p>':'');
