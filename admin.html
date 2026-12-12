@@ -32,8 +32,8 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
 <div class="card" id="login">
  <h2>כניסה</h2>
  <p class="mut">המפתח הוא הערך של ADMIN_KEY שהגדרת ב־Cloudflare. הוא נשמר רק בלשונית הזו, ונמחק כשסוגרים אותה. אחרי 10 ניסיונות שגויים ביום הכניסה נחסמת עד מחר.</p>
- <div class="row"><input id="key" type="password" autocomplete="off" placeholder="מפתח ניהול" aria-label="מפתח ניהול" style="flex:1"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="קוד מהאפליקציה" aria-label="קוד אימות בן 6 ספרות" style="width:150px"><button onclick="login()">כניסה</button></div>
- <p class="mut">הקוד בן 6 הספרות נדרש רק אם הגדרת ADMIN_TOTP (כניסה דו־שלבית). הוא מתחלף כל 30 שניות.</p>
+ <div class="row"><input id="key" type="password" autocomplete="off" placeholder="מפתח ניהול" aria-label="מפתח ניהול" style="flex:1"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="קוד מהאפליקציה" aria-label="קוד אימות בן 6 ספרות, או קוד שחזור" style="width:170px"><button onclick="login()">כניסה</button></div>
+ <p class="mut">הקוד בן 6 הספרות נדרש רק אם הגדרת ADMIN_TOTP (כניסה דו־שלבית). מקלידים אותו פעם אחת, והכניסה נשמרת בלשונית הזו 8 שעות. אם הטלפון אבד: מקלידים באותו שדה אחד מקודי השחזור (12 תווים). כל קוד שחזור עובד פעם אחת, ותקבל על כך התראה.</p>
  <p id="lerr" class="err" role="alert"></p>
 </div>
 
@@ -44,6 +44,8 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
  <div class="card"><h2>הוצאה על AI (דולר)</h2><div class="tiles" id="spend"></div><p class="mut" id="spendNote"></p></div>
  <div class="card"><h2>כסף החודש</h2><div class="tiles" id="money"></div><p class="mut" id="billNote"></p></div>
  <div class="card"><h2>בטיחות</h2><div id="safe"></div><div class="row" style="margin-top:8px"><button class="sec" onclick="load({action:'testalert'})">שליחת התראת בדיקה</button><button class="sec" onclick="backup()">הורדת גיבוי</button></div><p id="note" class="mut" role="status"></p></div>
+ <div class="card"><h2>🔐 כניסה דו־שלבית: הכנה</h2><p class="mut">הכול נוצר כאן בדפדפן שלך ולא נשלח לשום מקום. שום דבר לא משתנה עד שתעתיק את הערכים ל־Cloudflare בעצמך.</p>
+  <button class="sec" onclick="mfaMake()">יצירת מפתח וקודי שחזור חדשים</button><div id="mfaOut" class="mut" style="margin-top:8px"></div></div>
  <div class="card"><h2>מנויים</h2><div class="tiles" id="subs"></div><p class="mut">כל מנוי משתמש רק בחלק ממה שהוא שילם (אחרי מע״מ ועמלת Google). אם בדיקות התייקרו, ממשיכים מעתודה שנוצרה רק מהעודף של החודש הקודם. התקציב שלך לא משמש למנויים. אם גם העתודה נגמרה, המנוי מקבל מקורות חינמיים והבדיקה לא נספרת.</p></div>
  <div class="card"><h2>חנויות שביקשו להצטרף</h2><p class="mut">חנות מופיעה בצ׳יפי רק אחרי שהוכיחה בעלות על האתר ואחרי שאישרת. בדוק את דוח הקטלוג: כמה מוצרים תקינים, ואם המחירים באתר תואמים לקטלוג.</p><div id="stores"></div>
 <h3>מחיר בנזין 95 (לחישוב דלק משוער)</h3><div id="fuelAdm"></div><h3>מבצעים לבדיקה</h3><div id="dealsAdm"></div></div>
@@ -85,10 +87,11 @@ const API='https://live-prices.chipiapp1.workers.dev/admin';
 const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר',src_serper:'מקור: Serper (Google Shopping)',src_brightdata:'מקור: Bright Data',src_serpapi:'מקור: SerpApi',src_admitad:'מקור: סנכרון Admitad',src_feeds:'מקור: פידים של שותפים',src_stores:'מקור: קטלוגי עסקים (כולל פידים)',src_cars:'מקור: מאגר הרכב של משרד התחבורה',portal:'הצטרפות עסקים לפורטל'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let KEY='',CODE='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}
+let KEY='',CODE='',SES='';try{KEY=sessionStorage.getItem('chipi_admin')||'';SES=sessionStorage.getItem('chipi_ses')||''}catch(e){}
 async function call(body){
- const r=await fetch(API,{method:'POST',headers:{'content-type':'application/json','x-admin-key':KEY,'x-admin-code':CODE},body:JSON.stringify(body||{})});
+ const r=await fetch(API,{method:'POST',headers:Object.assign({'content-type':'application/json','x-admin-key':KEY},SES?{'x-admin-session':SES}:CODE.replace(/\D/g,'').length==6&&CODE.length<=7?{'x-admin-code':CODE}:CODE?{'x-admin-recovery':CODE}:{}),body:JSON.stringify(body||{})});
  const j=await r.json().catch(()=>({}));
+ if(r.status==401&&j.error=='code'&&SES){SES='';try{sessionStorage.removeItem('chipi_ses')}catch(e){}}
  if(r.status==401)throw new Error(j.error=='code'?'קוד האימות שגוי או שפג תוקפו. הקלד את הקוד הנוכחי מהאפליקציה.':j.error=='setup'?'השרת לא רואה ADMIN_KEY (או שהוא קצר מ־16 תווים). צריך להגדיר אותו ב־Workers ← live-prices ← Settings ← Variables and Secrets (לא תחת Build), כ־Secret, ואז Deploy.':'השרת רואה ADMIN_KEY, אבל המפתח שהוקלד לא תואם לו. בדוק אותיות גדולות/קטנות ורווחים, או הגדר אותו מחדש.');
  if(r.status==429)throw new Error('יותר מדי ניסיונות שגויים היום מהרשת הזו. נסה מחר או מרשת אחרת.');
  if(!r.ok)throw new Error('שגיאה '+r.status+(j.error?': '+j.error:''));
@@ -139,8 +142,23 @@ function draw(d){
  $('fb').innerHTML=(d.feedback_latest||[]).length?d.feedback_latest.map(x=>'<p>'+'★'.repeat(+x.stars||0)+' '+esc(x.text)+' <small>('+esc(x.lang)+', '+esc(String(x.created_at).slice(0,10))+')</small></p>').join(''):'אין עדיין.';
 }
 async function load(body){try{draw(await call(body));$('login').hidden=true;$('app').hidden=false}catch(e){$('lerr').textContent=e.message;$('login').hidden=false;$('app').hidden=true}}
-function login(){KEY=$('key').value.trim();CODE=$('code').value.trim();$('key').value='';$('code').value='';try{sessionStorage.setItem('chipi_admin',KEY)}catch(e){}load()}
-function logout(){KEY='';try{sessionStorage.removeItem('chipi_admin')}catch(e){}$('app').hidden=true;$('login').hidden=false}
+async function login(){KEY=$('key').value.trim();CODE=$('code').value.trim();SES='';$('key').value='';$('code').value='';try{sessionStorage.setItem('chipi_admin',KEY);sessionStorage.removeItem('chipi_ses')}catch(e){}
+ if(CODE){try{const j=await call({action:'session'});SES=j.session||'';try{sessionStorage.setItem('chipi_ses',SES)}catch(e){}if(j.recovery)alert('נכנסת עם קוד שחזור. הוא לא יעבוד שוב. נשארו '+j.recovery_left+' קודים. מומלץ ליצור קודים חדשים (בכרטיס "כניסה דו־שלבית").')}catch(e){$('lerr').textContent=e.message;return}CODE=''}
+ load()}
+/* round 17: two-step setup, made in this browser only */
+let MFA=null;
+function b32(bytes){const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits='',o='';bytes.forEach(x=>bits+=x.toString(2).padStart(8,'0'));for(let i=0;i+5<=bits.length;i+=5)o+=A[parseInt(bits.slice(i,i+5),2)];return o}
+async function hex(buf){return [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function totpNow(sec,step){const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits='';for(const c of sec)bits+=A.indexOf(c).toString(2).padStart(5,'0');const k=new Uint8Array(Math.floor(bits.length/8)).map((_,i)=>parseInt(bits.slice(i*8,i*8+8),2));const key=await crypto.subtle.importKey('raw',k,{name:'HMAC',hash:'SHA-1'},false,['sign']);const m=new ArrayBuffer(8);new DataView(m).setUint32(4,step);const h=new Uint8Array(await crypto.subtle.sign('HMAC',key,m));const o=h[19]&15;return String((((h[o]&127)<<24)|(h[o+1]<<16)|(h[o+2]<<8)|h[o+3])%1e6).padStart(6,'0')}
+async function mfaMake(){const r=crypto.getRandomValues(new Uint8Array(20)),sec=b32(r);const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const codes=[];for(let i=0;i<10;i++){const x=crypto.getRandomValues(new Uint8Array(12));let c='';x.forEach(v=>c+=A[v%32]);codes.push(c.slice(0,4)+'-'+c.slice(4,8)+'-'+c.slice(8,12))}
+ const hs=[];for(const c of codes)hs.push(await hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.replace(/-/g,'')))));MFA={sec,codes,hs};
+ $('mfaOut').innerHTML='<ol><li>באפליקציית האימות (Google Authenticator, Microsoft Authenticator): "הוספה" › "הזנת מפתח הגדרה". שם: Chipi admin. מפתח:<br><code dir="ltr" style="user-select:all;font-size:1.1em">'+esc(sec.match(/.{1,4}/g).join(' '))+'</code></li>'
+ +'<li>בדיקה: הקלד את הקוד שהאפליקציה מציגה: <input id="mfaTry" inputmode="numeric" maxlength="6" style="width:110px"> <button class="sec" onclick="mfaCheck()">בדיקה</button> <span id="mfaRes" role="status"></span></li>'
+ +'<li>קודי שחזור. שמור אותם במקום אחר מהטלפון (מודפסים, או במנהל סיסמאות). כל אחד עובד פעם אחת:<pre dir="ltr" style="user-select:all">'+esc(codes.join('\n'))+'</pre></li>'
+ +'<li>ב־Cloudflare › Workers › live-prices › Settings › Variables and Secrets › Add › סוג Secret:<br>ADMIN_TOTP = המפתח מסעיף 1<br>ADMIN_RECOVERY = <code dir="ltr" style="user-select:all;word-break:break-all">'+esc(hs.join(','))+'</code><br>(זה רק "טביעת אצבע" של הקודים; הקודים עצמם לא נשמרים בשרת.) ואז Deploy.</li>'
+ +'<li>פתח את הלוח בלשונית חדשה והיכנס עם הקוד מהאפליקציה, לפני שאתה סוגר את הלשונית הזו.</li></ol>'}
+async function mfaCheck(){if(!MFA)return;const v=$('mfaTry').value.trim(),st=Math.floor(Date.now()/30000);let ok=false;for(const w of [-1,0,1])if(await totpNow(MFA.sec,st+w)===v)ok=true;$('mfaRes').textContent=ok?'✅ תקין: האפליקציה מוגדרת נכון':'❌ לא תואם. בדוק שהשעה בטלפון נכונה ושהקלדת את המפתח במלואו'}
+function logout(){KEY='';SES='';CODE='';try{sessionStorage.removeItem('chipi_admin');sessionStorage.removeItem('chipi_ses')}catch(e){}$('app').hidden=true;$('login').hidden=false}
 function flag(f,off){if(off&&f=='all'&&!confirm('לכבות את כל הפונקציות שעולות כסף?'))return;load({action:'flag',feature:f,off})}
 function grow(){const v=+$('gv').value;if(!(v>=0))return;load({action:'grow',usd:v});$('gv').value=''}
 async function backup(){try{const d=await call({action:'backup'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='chipi-backup-'+d.at.slice(0,10)+'.json';a.click()}catch(e){$('note').textContent=e.message}}

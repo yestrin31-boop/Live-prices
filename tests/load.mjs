@@ -115,6 +115,22 @@ await T('F', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC
   const cnt = t => { try { return DB.sq.prepare('SELECT COUNT(*) n FROM ' + t).get().n; } catch { return 0; } };
   const R = { stores: cnt('stores'), notices: cnt('notices'), feedback: cnt('feedback'), reports: cnt('user_reports'), watches: cnt('watches') };
   ok('F. 3,000 bots with 3,000 addresses each: stores, notices and feedback stay under a daily ceiling', R.stores <= 100 && R.notices <= 300 && R.feedback <= 500 && R.reports <= 2000 && R.watches <= 2000, JSON.stringify(R)); });
+// H. Round 17: one bot network (a /16, 3,000 addresses, 3,000 phones) tries to take the whole day's shared pools; real users from other networks must still get through
+await T('H', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const bip = i => '77.7.' + (i >> 8 & 255) + '.' + (i & 255);
+  const bot = await Promise.all(Array.from({ length: 3000 }, (_, i) => call('/assist', { device: dev(300000 + i), msgs: [{ role: 'user', content: 'b' + i }] }, bip(i))));
+  const botOk = bot.filter(r => r[0] === 200).length;
+  const users = await Promise.all(Array.from({ length: 300 }, (_, i) => call('/assist', { device: dev(400000 + i), msgs: [{ role: 'user', content: 'u' + i }] }, (20 + (i % 150)) + '.' + (i % 200) + '.1.' + (i % 9 + 1))));
+  const userOk = users.filter(r => r[0] === 200).length;
+  const fl = []; for (let i = 0; i < 700; i++) fl.push((await call('/flag', { device: dev(500000 + i), r: 'price', q: 'x' + i, url: 'https://a.co.il/' + i }, bip(i)))[0]);
+  const flOk = fl.filter(x => x === 200).length;
+  const userFl = (await call('/flag', { device: dev(600001), r: 'price', q: 'y', url: 'https://a.co.il/y' }, '31.1.1.1'))[0];
+  for (let i = 0; i < 400; i++) await call('/notice', { device: dev(700000 + i), kind: 'other', text: 'spam notice number ' + i + ' with some words', ms: 9000 }, (100 + (i % 100)) + '.' + i % 250 + '.9.9');
+  const legal = (await call('/notice', { device: dev(700999), kind: 'rights', text: 'this page uses my photo without permission', ms: 9000 }, '45.1.1.1'))[0];
+  if (legal !== 200) { ok('H2. a rights notice still gets through after 400 spam notices from many networks', false, String(legal)); }
+  else ok('H2. a rights notice still gets through after 400 spam notices from many networks', true, 'rights notice ' + legal);
+  ok('H. one bot network cannot take the shared AI pool or the report pool; other users still answered', botOk <= 375 && userOk >= 250 && flOk <= 500 && userFl === 200,
+    JSON.stringify({ botAnswered: botOk, usersAnswered: userOk + '/300', botReports: flOk, userReport: userFl, spend: (n(DB, day, 'spend') / 1e6).toFixed(3) })); });
 // G. CPU time per request (Cloudflare free plan: 10 ms of CPU per request). Measured in Node, so only an approximation of the real server.
 await T('G', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
   DB.sq.exec("CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO flags VALUES ('on:portal','1')").run();

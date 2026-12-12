@@ -19,6 +19,8 @@ jobs:
       - run: cp worker/worker.js /tmp/w.mjs && WORKER_MJS=/tmp/w.mjs node tests/server.mjs
       - run: WORKER_MJS=/tmp/w.mjs node tests/reports.mjs
       - run: WORKER_MJS=/tmp/w.mjs node tests/deals.mjs
+      - run: WORKER_MJS=/tmp/w.mjs node tests/attack.mjs
+      - run: WORKER_MJS=/tmp/w.mjs node tests/load.mjs
       - name: Sources gate (every outside address must be checked and approved first)
         run: python3 tests/sources_gate.py
       - name: Owner's protections are still in place (money lock, standing rules)

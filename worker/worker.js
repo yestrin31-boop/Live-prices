@@ -394,6 +394,10 @@ async function budgetOk(env, forAssist) {
 let FLAGS = null, FLAGS_T = 0;
 // Round 16 (bot test): a ceiling per day for everyone together, for endpoints that add rows. Bots that change their internet
 // address and phone ID every time pass the per-address limits; this keeps them from filling the free database writes.
+// Round 17: one network (an IPv4 /16 or an IPv6 /48, roughly one provider's block) may take only a share of a pool everyone shares,
+// so one bot, even with many addresses inside its network, cannot use up the day for all other users.
+function netOf(ip) { ip = String(ip || ''); if (/^n[0-9a-f]+\./.test(ip) && ip.includes('.h')) return ip.split('.')[0]; if (ip.includes(':')) return ip.split(':').slice(0, 3).join(':'); const p = ip.split('.'); return p.length === 4 ? p[0] + '.' + p[1] : ip; }
+async function netShare(env, kind, ip, max) { try { await ensureUsage(env.DB); const r = await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1 RETURNING n").bind(today(), 'net~' + kind + ':' + netOf(ip)).first(); return !r || r.n <= max; } catch { return true; } }
 async function dayCeiling(env, key, max) { try { await ensureUsage(env.DB); const r = await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1 RETURNING n").bind(today(), key).first(); return !r || r.n <= max; } catch { return true; } }
 async function isOff(env, feature) {
   const f = String(feature || '').toUpperCase();
@@ -916,7 +920,10 @@ async function addNotice(env, request, origin) {
   await noticeTable(env); await ensureUsage(env.DB);
   if (await usageN(env, d, who) >= 5 || await usageN(env, d, net) >= 10) return json({ error: 'too many' }, 429, origin);
   await bump(env, d, net, 1);
-  if (await usageN(env, d, 'notice:all') >= 300) return json({ error: 'busy' }, 429, origin);
+  // Round 17: one wide network may send at most 60 notices a day, and rights / takedown notices keep 50 places of their own,
+  // so a bot cannot block the channel the law expects to stay open for rights holders
+  if (!(await netShare(env, 'notice', ip, 60))) return json({ error: 'too many' }, 429, origin);
+  if (await usageN(env, d, 'notice:all') >= (/^(rights|takedown)$/.test(kind) ? 350 : 300)) return json({ error: 'busy' }, 429, origin);
   await bump(env, d, who, 1); await bump(env, d, 'notice:all', 1);
   const r = await env.DB.prepare('INSERT INTO notices (kind, url, text, contact, lang, device, t) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id').bind(kind, url, text, clean(b.contact, 120), clean(b.lang, 5), device, Date.now()).first();
   if (/^(rights|takedown)$/.test(kind)) await notifyOwner(env, 'צ׳יפי: התקבלה פנייה ' + (kind === 'rights' ? 'על הפרת זכויות' : 'לבקשת הסרת תוכן') + ' (#' + (r && r.id) + '). הפרטים בלוח הניהול, בפניות.').catch(() => {});
@@ -933,6 +940,7 @@ async function addFlag(env, request, origin) {
   if (!FLAG_KINDS.test(kind) || !q || !device) return json({ error: 'missing fields' }, 400, origin);
   let host = ''; const url = /^https:\/\//.test(String(b.url || '')) ? String(b.url).slice(0, 300) : '';
   try { host = url ? new URL(url).hostname.replace(/^www\./, '') : ''; } catch {}
+  if (!(await netShare(env, 'flag', request.headers.get('CF-Connecting-IP'), 500))) return json({ error: 'busy', why: 'too many reports from your network today' }, 429, origin);
   if (!(await dayCeiling(env, 'flag~all', 2000))) return json({ error: 'busy', why: 'too many reports today' }, 429, origin);
   await flagTable(env);
   const pk = prodKey(q), now = Date.now();
@@ -1012,7 +1020,7 @@ function cors(origin) {
   return {
     'Access-Control-Allow-Origin': ok ? origin : ALLOWED_ORIGINS[0],
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, x-admin-code',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, x-admin-code, x-admin-session, x-admin-recovery',
     'Vary': 'Origin',
     'Access-Control-Expose-Headers': 'x-chipi-eco',
   };
@@ -1930,6 +1938,7 @@ async function chipiWatch(env, request, origin) {
     const ipk = 'watchip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
     const nIp = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipk).first()) || { n: 0 }).n;
     if (nIp >= 20) return json({ error: 'limit', why: 'ip' }, 429, origin);
+    if (!(await netShare(env, 'watch', request.headers.get('CF-Connecting-IP'), 500))) return json({ error: 'limit', why: 'network' }, 429, origin);
     if (!(await dayCeiling(env, 'watch~all', 2000))) return json({ error: 'limit', why: 'busy today' }, 429, origin);
     await bump(env, today(), ipk, 1);
   }
@@ -2225,6 +2234,7 @@ async function chipiFeedback(env, request, origin) {
   const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, ip).first();
   if (row && row.n >= 10) return json({ error: 'limit' }, 429, origin);
   // Round 16 (bot test): a ceiling for everyone together, so bots with changing addresses cannot fill the database
+  if (!(await netShare(env, 'fb', request.headers.get('CF-Connecting-IP'), 75))) return json({ error: 'limit' }, 429, origin);
   const all = await env.DB.prepare("SELECT n FROM usage WHERE day = ? AND who = 'fb~all'").bind(day).first();
   if (all && all.n >= 300) return json({ error: 'limit', why: 'busy today' }, 429, origin);
   await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'fb~all', 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1").bind(day).run();
@@ -2364,7 +2374,25 @@ async function chipiAdmin(env, request, origin) {
   // so this tells an outsider nothing useful, and it does not count as a wrong attempt.
   if (AK.length < 16) return json({ error: 'setup' }, 401, origin);
   if (!sameText(key.trim(), AK)) { await bump(env, today(), ipKey, 1); return json({ error: 'not allowed' }, 401, origin); }
-  if (env.ADMIN_TOTP && !(await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code')))) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
+  // Two-step login (round 17). A 6-digit code is good for about a minute, so after it is checked once the page gets a
+  // signed session for 8 hours (the admin key is still needed with it). Lost phone: a one-time recovery code, whose
+  // SHA-256 is in ADMIN_RECOVERY (comma-separated, set by the owner in Cloudflare). Each recovery code works once,
+  // and every use sends the owner a Telegram alert.
+  let viaRecovery = false;
+  if (env.ADMIN_TOTP) {
+    const sess = request.headers.get('x-admin-session') || '', rec = String(request.headers.get('x-admin-recovery') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let pass = (sess && await adminSessionOk(AK, sess)) || await totpOk(env.ADMIN_TOTP, request.headers.get('x-admin-code'));
+    if (!pass && rec.length >= 12 && env.ADMIN_RECOVERY) {
+      const hh = await sha256hex(rec), list = String(env.ADMIN_RECOVERY).toLowerCase().split(/[\s,]+/).filter(x => /^[0-9a-f]{64}$/.test(x));
+      if (list.some(x => sameText(x, hh)) && (await usageN(env, 'used', 'rec:' + hh.slice(0, 20))) === 0) {
+        await bump(env, 'used', 'rec:' + hh.slice(0, 20), 1); pass = true; viaRecovery = true;
+        const usedN = (await env.DB.prepare("SELECT COUNT(*) n FROM usage WHERE day = 'used' AND who LIKE 'rec:%'").first()).n;
+        await notifyOwner(env, 'צ׳יפי: נכנסו ללוח הבקרה עם קוד שחזור חד־פעמי. אם זה לא אתה, החלף מיד את ADMIN_KEY ואת ADMIN_TOTP ב־Cloudflare. קודי שחזור שנשארו: ' + Math.max(0, list.length - usedN) + '.');
+      }
+    }
+    if (!pass) { await bump(env, today(), ipKey, 1); return json({ error: 'code' }, 401, origin); }
+  }
+  if (b.action === 'session') return json({ session: env.ADMIN_TOTP ? await adminSession(AK) : '', recovery: viaRecovery, recovery_left: env.ADMIN_RECOVERY ? String(env.ADMIN_RECOVERY).split(/[\s,]+/).filter(x => /^[0-9a-fA-F]{64}$/.test(x)).length - (await env.DB.prepare("SELECT COUNT(*) n FROM usage WHERE day = 'used' AND who LIKE 'rec:%'").first()).n : null }, 200, origin);
   // Access record (security): every authorised admin action is written with its time and the monthly IP code, kept
   // two years. Visitor request logs stay off; this records who touched the data, not who used the app.
   try {
@@ -2963,7 +2991,9 @@ async function limitedText(url, maxBytes, ms) {
 const normName = (t) => String(t || '').toLowerCase().replace(/[םןץףך]/g, c => FINALS[c]).replace(/["״'׳]/g, '').replace(/[^0-9a-z֐-׿Ѐ-ӿ؀-ۿ]+/g, ' ').trim();
 // One product row from any source, checked and cleaned. Returns [row] or [null, reason].
 function portalRow(r, host) {
-  const name = clean(r.name || r.title, 160), price = toNum(r.price || r.sale_price);
+  // Round 17 (attack test): a name starting like a spreadsheet formula (=, +, -, @) loses those signs, so a catalog exported to
+  // Excel later cannot run a formula; a price written with a minus sign is refused (it was read as a positive number before).
+  const name = clean(String(r.name || r.title || '').replace(/^[\s=+@\-]+/, ''), 160), price = /^\s*-/.test(String(r.price ?? '')) || /^\s*-/.test(String(r.sale_price ?? '')) ? NaN : toNum(r.price || r.sale_price);
   let url = String(r.url || r.link || '').trim().replace(/&amp;/g, '&');
   // an affiliate feed's link wraps the shop's page (ulp=...): keep the shop's own page; the partner link is added on the way out
   try { const u = new URL(url), ulp = u.searchParams.get('ulp'); if (ulp && !sameSite(url, host) && sameSite(ulp, host)) url = ulp; } catch {}
@@ -3075,11 +3105,18 @@ async function saveItems(env, s, rows, kind, feed) {
   } catch {}
   return report;
 }
+async function cappedText(request, max) {
+  if (!request.body) return '';
+  const rd = request.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > max) { try { await rd.cancel(); } catch {} return null; } parts.push(value); }
+  const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } return new TextDecoder().decode(all);
+}
 async function chipiStore(env, request, origin) {
   if (!env.DB) return json({ error: 'db' }, 503, origin);
   const len = Number(request.headers.get('content-length') || 0);
   if (len > PORTAL_MAX_BYTES) return json({ error: 'too big' }, 413, origin);
-  let b = {}; try { b = JSON.parse((await request.text()).slice(0, PORTAL_MAX_BYTES)); } catch { return json({ error: 'bad request' }, 400, origin); }
+  // Round 17 (attack test): a body sent without a length (chunked) is read only up to the limit, never whole into memory
+  let b = {}; try { const t = await cappedText(request, PORTAL_MAX_BYTES); if (t === null) return json({ error: 'too big' }, 413, origin); b = JSON.parse(t); } catch { return json({ error: 'bad request' }, 400, origin); }
   await portalTables(env); await ensureUsage(env.DB);
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown', d = today();
   // New business sign-ups stay closed until the owner opens them (staged launch); existing accounts keep working.
@@ -3087,6 +3124,7 @@ async function chipiStore(env, request, origin) {
   if (b.action === 'join') {
     if ((await usageN(env, d, 'sj:' + ip)) >= PORTAL_JOIN_PER_IP) return json({ error: 'too many', why: 'limit per day' }, 429, origin);
     // Round 16 (bot test): bots that change their address every time could add thousands of stores; at most this many new sign-ups a day for everyone
+    if (!(await netShare(env, 'join', ip, 10))) return json({ error: 'too many', why: 'limit per network' }, 429, origin);
     if ((await usageN(env, d, 'sj~all')) >= PORTAL_JOIN_DAY) return json({ error: 'too many', why: 'sign-ups are full for today, please try tomorrow' }, 429, origin);
     await bump(env, d, 'sj~all', 1);
     const site = publicSite(String(b.site || '')), name = clean(b.name, 60), email = clean(b.email, 100);
@@ -3846,6 +3884,10 @@ async function spendAlert(env) {
 }
 
 // ---------- Admin two-step login: a 6-digit code from an authenticator app ----------
+async function sha256hex(t) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(t))))].map(x => x.toString(16).padStart(2, '0')).join(''); }
+async function adminSig(AK, exp) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('chipi-admin-session|' + AK), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(String(exp))))].map(x => x.toString(16).padStart(2, '0')).join(''); }
+async function adminSession(AK) { const exp = Date.now() + 8 * 3600e3; return exp + '.' + await adminSig(AK, exp); }
+async function adminSessionOk(AK, s) { const [exp, sig] = String(s).split('.'); if (!/^\d{13}$/.test(exp || '') || +exp < Date.now() || +exp > Date.now() + 8 * 3600e3 + 6e4) return false; return sameText(sig, await adminSig(AK, exp)); }
 // The owner puts a random base32 secret in Cloudflare as ADMIN_TOTP (secret) and adds the same secret to Google Authenticator.
 async function totpOk(secret, code) {
   const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -3875,6 +3917,11 @@ async function backupData(env) {
   await take('devices', 'SELECT * FROM devices');
   await take('feedback', 'SELECT * FROM feedback');
   await take('prices', 'SELECT * FROM prices WHERE t > ' + (Date.now() - 90 * 86400_000));
+  // Round 17 (restore test): business accounts and catalogs, legal notices, user reports, agreement evidence and the access
+  // record were not in the backup, so losing the database would have lost them. Store keys are kept only as their hash.
+  // The old 'reports' table (privacy incident evidence, with locations) is NOT copied: it stays where it is, untouched.
+  for (const t of ['stores', 'store_deals', 'notices', 'user_reports', 'audit', 'adm_programs', 'adm_feeds', 'partners', 'deal_codes', 'deal_reports']) await take(t, 'SELECT * FROM ' + t + ' LIMIT 50000');
+  await take('store_items', 'SELECT * FROM store_items LIMIT 200000');
   return out;
 }
 
@@ -3928,7 +3975,10 @@ async function ipCode(env, ip) {
   // the network (the first three parts of an IPv4 address, or of an IPv6 address), the last part a code of the address.
   const net = ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.');
   const n = await hx('net|' + net, 6);
-  return 'n' + n.slice(0, 4) + '.' + n.slice(4, 8) + '.' + n.slice(8, 12) + '.h' + await hx('ip|' + ip, 5);
+  // Round 17: the first part is a code of the wider network (IPv4 /16, IPv6 /32), so one provider block can be given a fair share of shared pools
+  const wide = ip.includes(':') ? ip.split(':').slice(0, 2).join(':') : ip.split('.').slice(0, 2).join('.');
+  const w = await hx('wide|' + wide, 2);
+  return 'n' + w + '.' + n.slice(0, 4) + '.' + n.slice(4, 12) + '.h' + await hx('ip|' + ip, 5);
 }
 export default {
   async fetch(request, env, ctx) {
@@ -3977,6 +4027,8 @@ export default {
     if (fp && await isOff(env, fp)) return json({ error: 'off', feature: fp }, 503, origin);
     // AI features answer 'off' while the money lock is closed for AI (no call, no cost, a clear message in the app).
     if ((fp === 'identify' || fp === 'assist') && !moneyOpen(env, 'anthropic')) return json({ error: 'off', feature: fp, why: 'ai paused' }, 503, origin);
+    // Round 17 (bot test): AI questions from one network: at most 375 a day, about a quarter of what the day's AI money covers (~1,500). A quarter, not less: Israeli mobile networks put many real users behind few addresses (CGNAT)
+    if ((fp === 'identify' || fp === 'assist') && env.DB && !(await netShare(env, 'ai', request.headers.get('CF-Connecting-IP'), 375))) return json({ error: 'busy', why: 'too many questions from your network today' }, 429, origin);
     if (new URL(request.url).pathname === '/admin') return chipiAdmin(env, request, origin);
     if (new URL(request.url).pathname === '/osm') return env.OSM_LIVE === '1' ? osmProxy(request, origin, ctx) : json({ error: 'off', why: 'map data comes from the daily extract' }, 503, origin);
     if (new URL(request.url).pathname === '/route') return chipiRoute(env, request, origin);

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { generateKeyPairSync, createHmac } from 'node:crypto';
+import { generateKeyPairSync, createHmac, createHash } from 'node:crypto';
 const mk = () => { const sq = new DatabaseSync(':memory:');
   const DB = { sq, prepare(sql){ const o={a:[],bind(...a){this.a=a;return this},
     async run(){ sq.prepare(sql).run(...this.a); return {} },
@@ -252,7 +252,21 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
   const noCode = await call('/admin', {}, '19.0.0.1', { 'x-admin-key': 'k'.repeat(20) });
   const bad = await call('/admin', {}, '19.0.0.2', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': '000000' === code ? '111111' : '000000' });
   const good = await call('/admin', {}, '19.0.0.3', { 'x-admin-key': 'k'.repeat(20), 'x-admin-code': code });
-  ok('two-step: key alone or a wrong code refused, key + right code accepted', noCode[0] === 401 && bad[0] === 401 && good[0] === 200 && good[1].safety.two_step); }
+  ok('two-step: key alone or a wrong code refused, key + right code accepted', noCode[0] === 401 && bad[0] === 401 && good[0] === 200 && good[1].safety.two_step);
+  // round 17: a session after one good code (the code expires, the page keeps working); a forged or expired session refused;
+  // one-time recovery codes (only their SHA-256 in the setting) work once each and alert the owner
+  const K = { 'x-admin-key': 'k'.repeat(20) };
+  const ses = await call('/admin', { action: 'session' }, '19.0.0.4', Object.assign({ 'x-admin-code': code }, K));
+  const withSes = await call('/admin', {}, '19.0.0.5', Object.assign({ 'x-admin-session': ses[1].session }, K));
+  const exp = String(Date.now() - 1000); const forged = await call('/admin', {}, '19.0.0.6', Object.assign({ 'x-admin-session': exp + '.' + 'a'.repeat(64) }, K));
+  const wrongKey = await call('/admin', {}, '19.0.0.7', { 'x-admin-key': 'z'.repeat(20), 'x-admin-session': ses[1].session });
+  ok('two-step: one good code gives an 8-hour session; a forged session or a session without the key is refused', ses[0] === 200 && /^\d{13}\.[0-9a-f]{64}$/.test(ses[1].session) && withSes[0] === 200 && forged[0] === 401 && wrongKey[0] === 401, JSON.stringify([ses[0], withSes[0], forged[0], wrongKey[0]]));
+  const codes = ['ABCD-EFGH-JKLM', 'QRST-UVWX-YZ23'], hs = codes.map(c => createHash('sha256').update(c.replace(/-/g, '')).digest('hex'));
+  TG = []; const env2 = Object.assign({}, env, { ADMIN_RECOVERY: hs.join(','), TG_TOKEN: 't', TG_CHAT: 'c' }); const call2 = mkCall(env2);
+  const r1 = await call2('/admin', { action: 'session' }, '19.0.1.1', Object.assign({ 'x-admin-recovery': 'abcd efgh jklm' }, K));
+  const r2 = await call2('/admin', { action: 'session' }, '19.0.1.2', Object.assign({ 'x-admin-recovery': 'ABCD-EFGH-JKLM' }, K));
+  const r3 = await call2('/admin', {}, '19.0.1.3', Object.assign({ 'x-admin-recovery': 'NOPE-NOPE-NOPE' }, K));
+  ok('two-step recovery: a recovery code works once (then refused), a wrong one refused, the owner gets an alert', r1[0] === 200 && r1[1].recovery === true && r1[1].recovery_left === 1 && r2[0] === 401 && r3[0] === 401 && TG.some(t => /קוד שחזור/.test(t)), JSON.stringify([r1, r2[0], r3[0], TG.length])); }
 // 13b. A store that advertises on Admitad does not go live through the direct portal without explicit confirmation (non-circumvention)
 { const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x', ADMIN_KEY: 'k'.repeat(20) }; const call = mkCall(env); const H = { 'x-admin-key': 'k'.repeat(20) };
   await call('/admin', {}, '21.0.0.1', H);
