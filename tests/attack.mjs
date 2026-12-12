@@ -165,4 +165,40 @@ ok('8. wrong method 405, a foreign site refused, a 200 KB field is cut short', m
     const post = Object.fromEntries(Object.keys(pre).map(k => [k, cnt2(k)])); const again = Object.keys(pre).filter(k => pre[k] !== post[k]);
   ok('9. restore drill: all tables back with the same row counts, a store logs in with its old key, its products are found, running restore twice adds nothing', same && st2[0] === 200 && hit && !again.length, JSON.stringify({ want, got, login: st2[0], found: hit, again })); }
 
+// 10. Big catalogue in parts (round 17): 1,000 products in 7 parts of up to 150; then 900 in 6 parts removes the missing 100;
+//     parts out of order or too big are refused; the parts count as one upload of the day; CPU per part measured (Node, approximate)
+{ const C = await join('bigcat.co.il', '50.8.0.1');
+  const mkRows = (k, n0 = 0) => Array.from({ length: k }, (_, i) => ({ name: 'מברגה נטענת ' + (n0 + i) + ' 18V', price: 200 + i, url: 'https://www.bigcat.co.il/p/' + (n0 + i), sku: 'B' + (n0 + i) }));
+  const send = async (rows, batch) => { const of = Math.ceil(rows.length / 150), out = [], cpu = []; for (let n = 0; n < of; n++) { const c0 = process.cpuUsage(); out.push(await call('/store', { action: 'upload', id: C.id, key: C.key, rows: rows.slice(n * 150, n * 150 + 150), part: { batch, n, of } }, '50.8.0.1')); const c = process.cpuUsage(c0); cpu.push((c.user + c.system) / 1000); } return [out, cpu]; };
+  const [r1, cpu1] = await send(mkRows(1000), 'batchone1');
+  const n1 = DB.sq.prepare('SELECT COUNT(*) n FROM store_items WHERE sid = ?').get(C.id).n;
+  const [r2] = await send(mkRows(900), 'batchtwo22');
+  const n2 = DB.sq.prepare('SELECT COUNT(*) n FROM store_items WHERE sid = ?').get(C.id).n, last = r2[r2.length - 1][1].report;
+  const fts = DB.sq.prepare("SELECT COUNT(*) n FROM store_fts2 WHERE sid = ?").get(C.id).n;
+  const skip = await call('/store', { action: 'upload', id: C.id, key: C.key, rows: mkRows(10), part: { batch: 'batchthree3', n: 1, of: 3 } }, '50.8.0.1');
+  const huge = await call('/store', { action: 'upload', id: C.id, key: C.key, rows: mkRows(151), part: { batch: 'batchfour44', n: 0, of: 2 } }, '50.8.0.1');
+  const ups = DB.sq.prepare("SELECT n FROM usage WHERE who = ?").get('sup:' + C.id).n;
+  const st = JSON.parse(DB.sq.prepare('SELECT report FROM stores WHERE id = ?').get(C.id).report);
+  ok('10. a 1,000-product catalogue in 7 parts is saved whole; a later 900-product upload removes the other 100 (index kept in step); wrong order and over-size parts refused; counted as uploads, not parts',
+    r1.every(x => x[0] === 200) && n1 === 1000 && n2 === 900 && last.removed === 100 && fts === 900 && st.ok === 900 && skip[0] === 400 && huge[0] === 400 && ups <= 4,
+    JSON.stringify({ n1, n2, removed: last.removed, fts, skip: skip[1].why, huge: huge[1].why, uploadsCounted: ups, cpuPerPartMs: cpu1.map(x => +x.toFixed(1)) })); }
+
+// 11. Auto-approval guard rails and the 3-day re-check (round 17). Test pages always show price 100.
+{ const H = { 'x-admin-key': 'k'.repeat(20) }; await call('/admin', { action: 'portal_auto', on: true }, '50.9.0.1', H);
+  await call('/admin', { action: 'flag', feature: 'portal_auto', off: false }, '50.9.0.1', H);
+  DB.sq.prepare("INSERT INTO flags (k, v) VALUES ('portal_auto', '1') ON CONFLICT(k) DO UPDATE SET v = '1'").run();
+  const G1 = await join('goodprice.co.il', '50.9.1.1'), G2 = await join('riskygoods.co.il', '50.9.2.1');
+  const rows = (host, extra = []) => Array.from({ length: 6 }, (_, i) => ({ name: 'מוצר בדיקה ' + i, price: 100, url: 'https://www.' + host + '/p/' + i, sku: 'G' + i })).concat(extra);
+  await call('/store', { action: 'upload', id: G1.id, key: G1.key, kind: 'manual', rows: rows('goodprice.co.il') }, '50.9.1.1');
+  await call('/store', { action: 'upload', id: G2.id, key: G2.key, kind: 'manual', rows: rows('riskygoods.co.il', [{ name: 'סיגריות אלקטרוניות טעם מנטה', price: 100, url: 'https://www.riskygoods.co.il/p/v', sku: 'V' }, { name: 'תרסיס גז מדמיע pepper spray', price: 100, url: 'https://www.riskygoods.co.il/p/w', sku: 'W' }]) }, '50.9.2.1');
+  const st = id => DB.sq.prepare('SELECT status FROM stores WHERE id = ?').get(id).status;
+  const a1 = st(G1.id), a2 = st(G2.id);
+  TG = [];
+  const envT = Object.assign({}, env, { TG_TOKEN: 't', TG_CHAT: 'c' });
+  const ok1 = await WMOD.__test.portalRecheck(envT);
+  DB.sq.prepare("UPDATE store_items SET price = 250 WHERE sid = ?").run(G1.id); DB.sq.prepare("UPDATE stores SET rechk = 0 WHERE id = ?").run(G1.id);
+  const p1 = await WMOD.__test.portalRecheck(envT);
+  ok('11. auto-approval: a store whose site prices match goes live, one selling tobacco / pepper spray waits for the owner; the 3-day re-check pauses a store whose site no longer matches, and tells the owner',
+    a1 === 'live' && a2 === 'pending' && ok1 && ok1.ok === G1.id && p1 && p1.paused === G1.id && st(G1.id) === 'paused' && TG.some(x => /הושהתה/.test(x)), JSON.stringify({ a1, a2, first: ok1, second: p1, tg: TG.length })); }
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

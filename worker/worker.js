@@ -2953,19 +2953,22 @@ async function portalTables(env) {
   try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN fresh INTEGER').run(); } catch {}   // last successful read of the catalogue
   // Search index: one row per product word list, so a search reads only matching rows instead of every product.
   try {
-    await env.DB.prepare("CREATE VIRTUAL TABLE IF NOT EXISTS store_fts USING fts5(nm, sid UNINDEXED, sku UNINDEXED, tokenize = 'unicode61')").run();
-    const a = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM store_fts) f, (SELECT COUNT(*) FROM store_items) i').first();
-    if (a && a.i > 0 && a.f === 0) await env.DB.prepare('INSERT INTO store_fts (nm, sid, sku) SELECT nm, sid, sku FROM store_items').run();
+    // Round 17: the index row has the same rowid as its product, so changing or removing one product touches one index row.
+    // (The first index, store_fts, found rows by store and code with a full scan: 5,000 changed products read ~25 million
+    // rows, five times the free daily D1 reads. It is no longer written or read; it is only an index, rebuilt from products.)
+    await env.DB.prepare("CREATE VIRTUAL TABLE IF NOT EXISTS store_fts2 USING fts5(nm, sid UNINDEXED, sku UNINDEXED, tokenize = 'unicode61')").run();
+    const a = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM store_fts2) f, (SELECT COUNT(*) FROM store_items) i').first();
+    if (a && a.i > 0 && a.f === 0) await env.DB.prepare('INSERT INTO store_fts2 (rowid, nm, sid, sku) SELECT rowid, nm, sid, sku FROM store_items').run();
     FTS_OK = true;
   } catch { FTS_OK = false; }
 }
 let FTS_OK = false;
-const ftsDel = (env, sid, sku) => env.DB.prepare('DELETE FROM store_fts WHERE sid = ? AND sku = ?').bind(sid, sku);
-const ftsAdd = (env, sid, sku, nm) => env.DB.prepare('INSERT INTO store_fts (nm, sid, sku) VALUES (?, ?, ?)').bind(nm, sid, sku);
+const ftsDel = (env, sid, sku) => env.DB.prepare('DELETE FROM store_fts2 WHERE rowid = (SELECT rowid FROM store_items WHERE sid = ? AND sku = ?)').bind(sid, sku);   // before the product row is deleted
+const ftsAdd = (env, sid, sku, nm) => env.DB.prepare('INSERT INTO store_fts2 (rowid, nm, sid, sku) SELECT rowid, ?, sid, sku FROM store_items WHERE sid = ? AND sku = ?').bind(nm, sid, sku);   // after the product row is written
 // Remove a whole catalogue (store paused, feed switched off, store deleted): products and their index rows.
 async function dropItems(env, sid) {
+  if (FTS_OK) try { await env.DB.prepare('DELETE FROM store_fts2 WHERE rowid IN (SELECT rowid FROM store_items WHERE sid = ?)').bind(sid).run(); } catch {}
   await env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(sid).run();
-  if (FTS_OK) try { await env.DB.prepare('DELETE FROM store_fts WHERE sid = ?').bind(sid).run(); } catch {}
 }
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 // A public https web site only: no IP addresses, no local or internal names, a normal domain.
@@ -3021,7 +3024,7 @@ function parseCsv(t) {
   const lines = []; let row = [], cell = '', q = false;
   for (let i = 0; i < t.length; i++) { const c = t[i];
     if (q) { if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
-    if (c === '"') q = true; else if (c === ',' || c === ';' || c === '\t') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); lines.push(row); row = []; cell = ''; if (lines.length > PORTAL_MAX_ITEMS + 1) break; } else if (c !== '\r') cell += c; }
+    if (c === '"' && cell === '') q = true; else if (c === ',' || c === ';' || c === '\t') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); lines.push(row); row = []; cell = ''; if (lines.length > PORTAL_MAX_ITEMS + 1) break; } else if (c !== '\r') cell += c; }
   if (cell || row.length) { row.push(cell); lines.push(row); }
   if (lines.length < 2) return [];
   const head = lines[0].map(h => h.trim().toLowerCase());
@@ -3067,15 +3070,20 @@ async function storeAuth(env, b) {
   if (!s || !sameText(s.keyhash, await sha(key))) return null;
   return s;
 }
-async function saveItems(env, s, rows, kind, feed) {
+async function saveItems(env, s, rows, kind, feed, part) {
+  // part (round 17): one slice of a big catalogue (see 'upload' with part). Only this slice's products are read and written;
+  // products missing from the whole catalogue are removed when the last slice arrives (portalFinish).
   const items = [], why = {};
-  const seen = new Set();
+  const seen = new Set(part && part.prev ? part.prev : []);
   for (const r of rows.slice(0, PORTAL_MAX_ITEMS)) { const [it, reason] = portalRow(r, s.host); if (!it) { why[reason] = (why[reason] || 0) + 1; continue; } if (seen.has(it.sku)) { why['duplicate'] = (why['duplicate'] || 0) + 1; continue; } seen.add(it.sku); items.push(it); }
-  const sample = items.length ? await priceSample(items, env) : { checked: 0, read: 0, same: 0 };
+  const sample = items.length && (!part || part.n === 0) ? await priceSample(items, env) : { checked: 0, read: 0, same: 0 };
   const t = Date.now();
   // Only what changed is written: new and changed products, and products that left the catalogue. An unchanged product
   // costs no write; the store's "fresh" time says when its whole catalogue was last read successfully.
-  const old = new Map(((await env.DB.prepare('SELECT sku, name, nm, price, url, stock, ship, deal FROM store_items WHERE sid = ?').bind(s.id).all()).results || []).map(r => [r.sku, r]));
+  let oldRows = [];
+  if (part) { const skus = items.map(x => x.sku); for (let k = 0; k < skus.length; k += 90) { const sl = skus.slice(k, k + 90); oldRows = oldRows.concat(((await env.DB.prepare('SELECT sku, name, nm, price, url, stock, ship, deal FROM store_items WHERE sid = ? AND sku IN (' + sl.map(() => '?').join(',') + ')').bind(s.id, ...sl).all()).results) || []); } }
+  else oldRows = ((await env.DB.prepare('SELECT sku, name, nm, price, url, stock, ship, deal FROM store_items WHERE sid = ?').bind(s.id).all()).results || []);
+  const old = new Map(oldRows.map(r => [r.sku, r]));
   const same = (a, b) => a && a.name === b.name && a.nm === b.nm && +a.price === +b.price && a.url === b.url && (a.stock || '') === (b.stock || '') && (a.ship ?? null) === (b.ship ?? null) && (a.deal || '') === (b.deal || '');
   const ops = []; let added = 0, changed = 0, removed = 0;
   for (const it of items) {
@@ -3086,24 +3094,64 @@ async function saveItems(env, s, rows, kind, feed) {
       .bind(s.id, it.sku, it.name, it.nm, it.price, it.url, it.stock, it.ship, it.deal, t));
     if (FTS_OK && (!was || was.nm !== it.nm)) { if (was) ops.push(ftsDel(env, s.id, it.sku)); ops.push(ftsAdd(env, s.id, it.sku, it.nm)); }
   }
-  for (const sku of old.keys()) { removed++; ops.push(env.DB.prepare('DELETE FROM store_items WHERE sid = ? AND sku = ?').bind(s.id, sku)); if (FTS_OK) ops.push(ftsDel(env, s.id, sku)); }
+  if (!part) for (const sku of old.keys()) { removed++; if (FTS_OK) ops.push(ftsDel(env, s.id, sku)); ops.push(env.DB.prepare('DELETE FROM store_items WHERE sid = ? AND sku = ?').bind(s.id, sku)); }
   for (let i = 0; i < ops.length; i += 50) await env.DB.batch(ops.slice(i, i + 50));
   const report = { ok: items.length, added, changed, removed, dropped: why, sample, at: t, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
+  if (part) return Object.assign(report, { skus: items.map(x => x.sku) });
   await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ?, fresh = ? WHERE id = ?').bind(kind, feed || null, JSON.stringify(report), items.length, t, t, s.id).run();
-  // Round 16: automatic approval, so stores can join with no work for the owner. OFF unless the owner sets flag 'portal_auto' = '1'.
-  // Only a store that proved it owns its site, whose prices were read on its own pages (at least 3) and matched (80% or more),
-  // that is not an affiliate advertiser held for the owner, and that was not paused or blocked by the owner. The owner is told,
-  // and can pause it on the admin page. Ranking stays by price only; approval never changes a store's place.
+  await autoApprove(env, s, sample, items.length, report);
+  return report;
+}
+// Round 16: automatic approval, so stores can join with no work for the owner. OFF unless the owner sets flag 'portal_auto' = '1'.
+// Only a store that proved it owns its site, whose prices were read on its own pages (at least 3) and matched (80% or more),
+// that is not an affiliate advertiser held for the owner, and that was not paused or blocked by the owner. The owner is told,
+// and can pause it on the admin page. Ranking stays by price only; approval never changes a store's place.
+const RISKY_GOODS = /מרשם|רק עם מרשם|prescription|קנאביס|cannabis|\bCBD\b|THC|הימור|קזינו|casino|betting|אקדח|רובה|תחמושת|ammunition|firearm|pistol|סכין קפיצית|אלה טלסקופית|גז מדמיע|pepper spray|טייזר|taser|ויאגרה|viagra|סטרואיד|steroid/i;
+async function autoApprove(env, s, sample, count, report) {
   try {
     const auto = await env.DB.prepare("SELECT v FROM flags WHERE k = 'portal_auto'").first().catch(() => null);
     let adm = null; try { const h = String(s.host || '').replace(/^www\./, ''); adm = await env.DB.prepare("SELECT id FROM adm_programs WHERE REPLACE(host, 'www.', '') = ? OR ? LIKE '%.' || REPLACE(host, 'www.', '') LIMIT 1").bind(h, h).first(); } catch {}
-    if (auto && auto.v === '1' && s.verified && s.status === 'pending' && !adm && sample.read >= 3 && sample.same >= sample.read * 0.8 && items.length >= 1) {
+    // Round 17, stricter: at least 3 products, at least 5 of its pages read when it has 5 or more products, and no product of a
+    // kind that needs the owner's eyes (tobacco, prescription medicine, weapons, gambling, cannabis): those always wait.
+    let risky = false; try { const nm = ((await env.DB.prepare('SELECT name FROM store_items WHERE sid = ? LIMIT 5000').bind(s.id).all()).results || []).map(r => r.name).join(' | '); risky = isTobacco(nm) || RISKY_GOODS.test(nm); } catch {}
+    if (risky) report.auto_wait = 'goods that need the owner to look';
+    if (auto && auto.v === '1' && s.verified && s.status === 'pending' && !adm && !risky && count >= 3 && sample.read >= (count >= 5 ? 5 : 3) && sample.same >= sample.read * 0.8) {
       await env.DB.prepare("UPDATE stores SET status = 'live' WHERE id = ? AND status = 'pending' AND verified = 1").bind(s.id).run();
       report.auto = 'live';
-      try { await notifyOwner(env, 'צ׳יפי: חנות אושרה אוטומטית (' + clean(s.host, 60) + '), ' + items.length + ' מוצרים, ' + sample.same + '/' + sample.read + ' מחירים תואמים לאתר. אפשר להשהות בעמוד הניהול.'); } catch {}
+      try { await notifyOwner(env, 'צ׳יפי: חנות אושרה אוטומטית (' + clean(s.host, 60) + '), ' + count + ' מוצרים, ' + sample.same + '/' + sample.read + ' מחירים תואמים לאתר. אפשר להשהות בעמוד הניהול.'); } catch {}
     }
   } catch {}
-  return report;
+}
+// Round 17: a big catalogue in slices of up to PORTAL_PART rows (one request stays within the free plan's CPU time).
+// The slices of one upload share a batch code and arrive in order (n = 0, 1, …, of - 1). The list of product codes seen so
+// far is kept per batch; after the last slice, products not in any slice are removed and the store's report is written.
+const PORTAL_PART = 150;
+async function uploadPart(env, s, rows, kind, p) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS upload_parts (sid TEXT NOT NULL, batch TEXT NOT NULL, n INTEGER NOT NULL, skus TEXT NOT NULL, rep TEXT, t INTEGER NOT NULL, PRIMARY KEY (sid, batch, n))').run();
+  const batch = String(p.batch || ''), n = Math.floor(+p.n), of = Math.floor(+p.of);
+  if (!/^[a-z0-9]{8,40}$/.test(batch) || !(n >= 0 && of >= 1 && n < of && of <= Math.ceil(PORTAL_MAX_ITEMS / PORTAL_PART))) return { error: 'part', why: 'batch, n, of' };
+  if (rows.length > PORTAL_PART) return { error: 'part', why: 'at most ' + PORTAL_PART + ' rows in one part' };
+  const prev = ((await env.DB.prepare('SELECT n, skus, rep, t FROM upload_parts WHERE sid = ? AND batch = ? ORDER BY n').bind(s.id, batch).all()).results) || [];
+  if (prev.length !== n) return { error: 'part', why: 'parts must arrive in order', next: prev.length };
+  if (n > 0 && Date.now() - prev[0].t > 2 * 3600e3) return { error: 'part', why: 'this upload is too old, start again' };
+  const prevSkus = prev.flatMap(r => JSON.parse(r.skus));
+  const rep = await saveItems(env, s, rows, kind, '', { n, prev: prevSkus });
+  await env.DB.prepare('INSERT INTO upload_parts (sid, batch, n, skus, rep, t) VALUES (?, ?, ?, ?, ?, ?)').bind(s.id, batch, n, JSON.stringify(rep.skus), JSON.stringify({ added: rep.added, changed: rep.changed, ok: rep.ok, dropped: rep.dropped, sample: rep.sample }), Date.now()).run();
+  if (n < of - 1) return { ok: true, part: n, of, report: { ok: rep.ok, added: rep.added, changed: rep.changed, dropped: rep.dropped } };
+  // last part: remove what the whole catalogue no longer has, and write the store's report
+  const all = new Set(prevSkus.concat(rep.skus));
+  const have = ((await env.DB.prepare('SELECT sku FROM store_items WHERE sid = ?').bind(s.id).all()).results || []).map(r => r.sku);
+  const ops = []; let removed = 0;
+  for (const sku of have) if (!all.has(sku)) { removed++; if (FTS_OK) ops.push(ftsDel(env, s.id, sku)); ops.push(env.DB.prepare('DELETE FROM store_items WHERE sid = ? AND sku = ?').bind(s.id, sku)); }
+  for (let i = 0; i < ops.length; i += 50) await env.DB.batch(ops.slice(i, i + 50));
+  const reps = prev.map(r => JSON.parse(r.rep || '{}')).concat([rep]), t = Date.now();
+  const dropped = {}; reps.forEach(r => Object.entries(r.dropped || {}).forEach(([k, v]) => { dropped[k] = (dropped[k] || 0) + v; }));
+  const sample = reps[0].sample || { checked: 0, read: 0, same: 0 };
+  const report = { ok: all.size, added: reps.reduce((a, r) => a + (r.added || 0), 0), changed: reps.reduce((a, r) => a + (r.changed || 0), 0), removed, dropped, sample, at: t, parts: of, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
+  await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ?, fresh = ? WHERE id = ?').bind(kind, null, JSON.stringify(report), all.size, t, t, s.id).run();
+  await env.DB.prepare('DELETE FROM upload_parts WHERE sid = ? AND (batch = ? OR t < ?)').bind(s.id, batch, t - 86400e3).run();   // working notes of this upload only
+  await autoApprove(env, s, sample, all.size, report);
+  return { ok: true, part: n, of, report };
 }
 async function cappedText(request, max) {
   if (!request.body) return '';
@@ -3156,8 +3204,8 @@ async function chipiStore(env, request, origin) {
       env.DB.prepare('DELETE FROM deal_codes WHERE sid = ?').bind(s.id),
       env.DB.prepare('DELETE FROM deal_reports WHERE id IN (SELECT id FROM store_deals WHERE sid = ?)').bind(s.id),
       env.DB.prepare('DELETE FROM store_deals WHERE sid = ?').bind(s.id),
+      ...(FTS_OK ? [env.DB.prepare('DELETE FROM store_fts2 WHERE rowid IN (SELECT rowid FROM store_items WHERE sid = ?)').bind(s.id)] : []),
       env.DB.prepare('DELETE FROM store_items WHERE sid = ?').bind(s.id),
-      ...(FTS_OK ? [env.DB.prepare('DELETE FROM store_fts WHERE sid = ?').bind(s.id)] : []),
       env.DB.prepare('DELETE FROM stores WHERE id = ?').bind(s.id),
     ]);
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
@@ -3235,8 +3283,13 @@ async function chipiStore(env, request, origin) {
   }
   if (b.action === 'upload' || b.action === 'connect') {
     if (!s.verified) return json({ error: 'verify first' }, 403, origin);
-    if ((await usageN(env, d, 'sup:' + s.id)) >= PORTAL_UPLOADS_PER_DAY) return json({ error: 'too many', why: 'uploads per day' }, 429, origin);
-    await bump(env, d, 'sup:' + s.id, 1);
+    const isPart = b.action === 'upload' && b.part && typeof b.part === 'object';
+    // a catalogue sent in parts counts as one upload (its first part); every part still needs the store's key
+    if (!isPart || +b.part.n === 0) {
+      if ((await usageN(env, d, 'sup:' + s.id)) >= PORTAL_UPLOADS_PER_DAY) return json({ error: 'too many', why: 'uploads per day' }, 429, origin);
+      await bump(env, d, 'sup:' + s.id, 1);
+    } else if ((await usageN(env, d, 'spart:' + s.id)) >= 40 * PORTAL_UPLOADS_PER_DAY) return json({ error: 'too many', why: 'parts per day' }, 429, origin);
+    if (isPart) { await bump(env, d, 'spart:' + s.id, 1); const rows = Array.isArray(b.rows) ? b.rows.map(r => (r && typeof r === 'object') ? r : {}) : []; const r = await uploadPart(env, s, rows, b.kind === 'manual' ? 'manual' : 'file', b.part); return json(r, r.error ? 400 : 200, origin); }
     let rows = [], kind = '', feed = '';
     try {
       if (b.action === 'upload' && Array.isArray(b.rows)) { rows = b.rows.slice(0, PORTAL_MAX_ITEMS).map(r => (r && typeof r === 'object') ? r : {}); kind = b.kind === 'manual' ? 'manual' : 'file'; }
@@ -3253,6 +3306,25 @@ async function chipiStore(env, request, origin) {
     return json({ ok: true, report }, 200, origin);
   }
   return json({ error: 'what' }, 400, origin);
+}
+// Round 17: every live store's prices are checked again on its own site every 3 days (one store per run, 5 random products,
+// free). If the site no longer matches the catalogue (fewer than 60% of the read pages), the store is paused at once, its
+// products leave the results, and the owner gets a message. A store approved by hand is checked the same way.
+async function portalRecheck(env) {
+  if (await isOff(env, 'portal')) return;
+  try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN rechk INTEGER').run(); } catch {}
+  const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND (rechk IS NULL OR rechk < ?) ORDER BY rechk LIMIT 1").bind(Date.now() - 3 * 86400e3).first();
+  if (!s) return;
+  const items = ((await env.DB.prepare('SELECT sku, name, price, url FROM store_items WHERE sid = ? ORDER BY RANDOM() LIMIT 5').bind(s.id).all()).results) || [];
+  const smp = items.length ? await priceSample(items, env) : { checked: 0, read: 0, same: 0 };
+  await env.DB.prepare('UPDATE stores SET rechk = ? WHERE id = ?').bind(Date.now(), s.id).run();
+  if (smp.read >= 3 && smp.same < smp.read * 0.6) {
+    await env.DB.prepare("UPDATE stores SET status = 'paused' WHERE id = ? AND status = 'live'").bind(s.id).run();
+    try { const r = JSON.parse(s.report || '{}'); r.recheck = Object.assign({ at: Date.now(), paused: true }, smp); await env.DB.prepare('UPDATE stores SET report = ? WHERE id = ?').bind(JSON.stringify(r), s.id).run(); } catch {}
+    try { await notifyOwner(env, 'צ׳יפי: חנות הושהתה אוטומטית (' + clean(s.host, 60) + '): בבדיקה חוזרת רק ' + smp.same + ' מתוך ' + smp.read + ' מחירים באתר תאמו לקטלוג. המוצרים שלה לא מוצגים עד שתאשר שוב.'); } catch {}
+    return { paused: s.id, smp };
+  }
+  return { ok: s.id, smp };
 }
 // Daily: approved stores with a feed or a platform connection are read again, one store per run, when a day has passed.
 async function portalSync(env) {
@@ -3280,7 +3352,7 @@ async function portalSearch(env, q, he) {
     if (FTS_OK) {
       // the index finds products that have all the words (as whole words or word beginnings); only those rows are read
       const m = words.map(w => '"' + w.replace(/"/g, '') + '"*').join(' AND ');
-      try { r = await env.DB.prepare('SELECT i.*, s.name sname, s.host FROM store_fts f JOIN store_items i ON i.sid = f.sid AND i.sku = f.sku JOIN stores s ON s.id = i.sid WHERE store_fts MATCH ? AND ' + live + ' LIMIT 30').bind(m, since).all(); } catch { r = { results: [] }; }
+      try { r = await env.DB.prepare('SELECT i.*, s.name sname, s.host FROM store_fts2 f JOIN store_items i ON i.rowid = f.rowid JOIN stores s ON s.id = i.sid WHERE store_fts2 MATCH ? AND ' + live + ' LIMIT 30').bind(m, since).all(); } catch { r = { results: [] }; }
     }
     // small catalogues: also the old substring search (finds a word inside a longer word), only while it stays cheap
     if (!(r.results || []).length) {
@@ -4075,6 +4147,7 @@ export default {
       await dataReady();
       try { await freeTierWatch(env); } catch (e) { console.log('tier', e && e.message); }
       try { await portalSync(env); } catch (e) { console.log('portal', e && e.message); }
+      try { await portalRecheck(env); } catch (e) { console.log('recheck', e && e.message); }
       try { if (env.ADMITAD_CLIENT_ID && !(await isOff(env, 'src_admitad'))) await admitadStep(env); } catch (e) { console.log('admitad', e && e.message); }
       try { if (new Date().getUTCHours() === 6 && new Date().getUTCMinutes() < 15) await fxUpdate(env); } catch (e) { console.log('fx', e && e.message); }
       // Petrol: the Ministry publishes at the end of the month; check on days 1-6 of each month.
@@ -4094,4 +4167,4 @@ export default {
     })());
   },
 };
-export const __test = { dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };
+export const __test = { portalRecheck, dropBlocked, isOff, devCode, moneyKind, moneyOpen, moneyState, resetFlags: () => { FLAGS = null; } };

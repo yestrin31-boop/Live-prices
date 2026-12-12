@@ -155,14 +155,29 @@ for(let i=0;i<3;i++)addRow();
 function loadXlsx(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 const KEYS={name:['name','title','שם','מוצר','שם מוצר'],price:['price','מחיר'],url:['url','link','קישור'],sku:['sku','id','מקט','מק"ט'],barcode:['barcode','gtin','ean','ברקוד'],stock:['stock','availability','מלאי'],ship:['ship','shipping','משלוח'],deal:['deal','sale','מבצע']};
 function mapRow(o){const r={};const ks=Object.keys(o);for(const [k,al] of Object.entries(KEYS)){const f=ks.find(x=>al.some(a=>String(x).trim().toLowerCase()===a||String(x).trim().toLowerCase().includes(a)));if(f!=null)r[k]=String(o[f]??'').trim()}return r}
+/* round 17: the file is read here, in the browser, and sent in parts of up to 150 products, so a big catalogue stays within the
+   server's free limits. The parts of one upload count as one update of the day. */
+function csvRows(t){const L=[];let row=[],cell='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'&&t[i+1]=='"'){cell+='"';i++}else if(ch=='"')q=false;else cell+=ch;continue}
+ if(ch=='"'&&cell=='')q=true;else if(ch==','||ch==';'||ch=='\t'){row.push(cell);cell=''}else if(ch=='\n'){row.push(cell);L.push(row);row=[];cell='';if(L.length>5001)break}else if(ch!='\r')cell+=ch}
+ if(cell||row.length){row.push(cell);L.push(row)}if(L.length<2)return[];const head=L[0].map(h=>h.trim());return L.slice(1).filter(l=>l.some(x=>x.trim())).map(l=>mapRow(Object.fromEntries(head.map((h,i)=>[h,l[i]||'']))))}
+function xmlRows(t){const d=new DOMParser().parseFromString(t,'application/xml');if(d.querySelector('parsererror'))return[];const out=[];const g=(el,names)=>{for(const n of names){const x=el.getElementsByTagName(n)[0];if(x&&x.textContent.trim())return x.textContent.trim()}return''};
+ for(const el of d.querySelectorAll('item,entry,product,offer')){const link=g(el,['g:link','link','url'])||(el.querySelector('link[href]')||{getAttribute(){return''}}).getAttribute('href');
+  out.push({name:g(el,['g:title','title','name']),price:g(el,['g:price','price']),sale_price:g(el,['g:sale_price','sale_price']),url:link,sku:g(el,['g:id','id','sku']),gtin:g(el,['g:gtin','gtin','barcode']),brand:g(el,['g:brand','brand','vendor']),model:g(el,['g:mpn','mpn','model']),availability:g(el,['g:availability','availability','stock']),ship:g(el,['shipping_price','g:shipping_price'])});if(out.length>=5000)break}return out}
+async function sendRows(c,rows,kind){if(rows.length<=150)return api({action:'upload',id:c.id,key:c.key,kind,rows});
+ const of=Math.ceil(rows.length/150),batch=[...crypto.getRandomValues(new Uint8Array(10))].map(x=>'abcdefghijklmnopqrstuvwxyz0123456789'[x%36]).join('');let j;
+ for(let n=0;n<of;n++){say('smsg',msg('שולח חלק '+(n+1)+' מתוך '+of+'…','Sending part '+(n+1)+' of '+of+'…'));
+  for(let tries=0;tries<3;tries++){j=await api({action:'upload',id:c.id,key:c.key,kind,rows:rows.slice(n*150,n*150+150),part:{batch,n,of}});if(j.ok||j._s==400||j._s==429||j._s==401||j._s==403)break;await new Promise(r=>setTimeout(r,1500*(tries+1)))}
+  if(!j.ok)return j}
+ return j}
 async function send(){const c=creds();if(!c)return;$('sendBtn').disabled=true;say('smsg',msg('בודק… זה יכול לקחת עד דקה','Checking… this can take up to a minute'));let j;
  try{
  if(M=='file'){const f=$('ff').files[0];if(!f){say('smsg',msg('בחרו קובץ','Choose a file'),1);return}if(f.size>5e6){say('smsg',msg('הקובץ גדול מ־5MB','The file is over 5 MB'),1);return}
-  if(/\.xlsx?$/i.test(f.name)){await loadXlsx();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}).slice(0,5000).map(mapRow);j=await api({action:'upload',id:c.id,key:c.key,kind:'file',rows})}
-  else{const t=await f.text();j=await api(/\.xml$/i.test(f.name)||/^\s*</.test(t)?{action:'upload',id:c.id,key:c.key,xml:t}:{action:'upload',id:c.id,key:c.key,csv:t})}}
+  let rows;if(/\.xlsx?$/i.test(f.name)){await loadXlsx();const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}).slice(0,5000).map(mapRow)}
+  else{const t=await f.text();rows=(/\.xml$/i.test(f.name)||/^\s*</.test(t)?xmlRows(t):csvRows(t)).slice(0,5000)}
+  j=await sendRows(c,rows,'file')}
  else if(M=='feed')j=await api({action:'connect',via:'feed',feed:$('fu').value.trim(),id:c.id,key:c.key});
  else if(M=='woo'||M=='shopify')j=await api({action:'connect',via:M,id:c.id,key:c.key});
- else{const rows=[...$('mt').querySelectorAll('tr')].map(tr=>{const v=[...tr.querySelectorAll('input')].map(i=>i.value.trim());return{name:v[0],price:v[1],url:v[2],deal:v[3]}}).filter(r=>r.name);j=await api({action:'upload',kind:'manual',id:c.id,key:c.key,rows})}
+ else{const rows=[...$('mt').querySelectorAll('tr')].map(tr=>{const v=[...tr.querySelectorAll('input')].map(i=>i.value.trim());return{name:v[0],price:v[1],url:v[2],deal:v[3]}}).filter(r=>r.name);j=await sendRows(c,rows,'manual')}
  }catch(e){j={error:'read'}}finally{$('sendBtn').disabled=false}
  if(!j.ok){say('smsg',j._s==429?msg('הגעתם למספר העדכונים להיום. נסו מחר.','Too many updates today. Try tomorrow.'):msg('לא הצלחנו לקרוא את הקטלוג. בדקו את הקובץ או הקישור.','We could not read the catalog. Check the file or link.'),1);return}
  const R=j.report;const dr=Object.entries(R.dropped||{});say('smsg',msg('✓ התקבל','✓ Received'));

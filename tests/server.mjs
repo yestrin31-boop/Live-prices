@@ -201,7 +201,7 @@ if ((await import('fs')).existsSync('/root/.chipi/tok')) { reset(); const DB = m
     const u1 = await call('/store', { action: 'upload', id, key, kind: 'manual', rows }, '20.0.0.2');
     const u2 = await call('/store', { action: 'upload', id, key, kind: 'manual', rows }, '20.0.0.2');
     const u3 = await call('/store', { action: 'upload', id, key, kind: 'manual', rows: [Object.assign({}, rows[0], { price: 279 })] }, '20.0.0.2');
-    const fts = DB.sq.prepare('SELECT COUNT(*) n FROM store_fts WHERE sid = ?').get(id).n, items = DB.sq.prepare('SELECT price FROM store_items WHERE sid = ?').all(id);
+    const fts = DB.sq.prepare('SELECT COUNT(*) n FROM store_fts2 WHERE sid = ?').get(id).n, items = DB.sq.prepare('SELECT price FROM store_items WHERE sid = ?').all(id);
     const r1 = u1[1].report || {}, r2 = u2[1].report || {}, r3 = u3[1].report || {};
     ok('portal: only changes are written (same catalogue twice = no writes; a price change and a removed product = 2), search index kept in step',
       r1.added === 1 && r2.added === 0 && r2.changed === 0 && r2.removed === 0 && r3.changed === 1 && r3.removed === 1 && fts === 1 && items.length === 1 && items[0].price === 279, JSON.stringify([r1, r2, r3, fts, items])); }
