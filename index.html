@@ -3754,7 +3754,8 @@ async function spFix(t,ctx,alone){if(t.length<3||/\d/.test(t)||SP_KNOWN.has(t))r
  if(/^[הובלמשכ][א-ת]{2,}$/.test(t)){const u=t.slice(1),iu=await spIx(u);if(iu[u])return [u]}
  /* a fixed word must sit with another word of the search in at least one real product ("מקלדת Logitech" is not "מקלות") */
  const fit=l=>alone||l.some(c=>ctx.has(c));
- if(t.length>=4){let best=null,bn=0;for(const sh of [...new Set([t.slice(0,2),t[0]+t[2]])]){const I=sh===t.slice(0,2)?ix:await spIx(sh);
+ /* round 18: a 3-letter word ("אום", "טחן", "נענ") is fixed too, but only when it sits with another word of the search */
+ if(t.length>=4||(t.length===3&&!alone&&ctx.size)){let best=null,bn=0;for(const sh of [...new Set([t.slice(0,2),t[0]+t[2]])]){const I=sh===t.slice(0,2)?ix:await spIx(sh);
    for(const k in I){if(k.length>=t.length-1&&k.length<=t.length+1&&I[k].length>bn&&spEd1(t,k)&&fit(I[k])){best=k;bn=I[k].length}}}if(best)return [best]}
  if(t.length>=5){let sp=null;for(let i=2;i<=t.length-2;i++){const a=t.slice(0,i),b=t.slice(i);if(!(ix[a]||SP_KNOWN.has(a)))continue;const ib=await spIx(b);
    if(!(ib[b]||SP_KNOWN.has(b)))continue;const A=ix[a]||[],B=new Set(ib[b]||[]);if(A.length&&B.size&&!A.some(c=>B.has(c)))continue;
@@ -3778,18 +3779,20 @@ function spTrans(q){const M=spLex();let t=spArN(String(q||'').toLowerCase()).rep
   if(w.length>=5&&!/[א-ת\d]/.test(w)){const c=[...M.keys()].filter(k=>!k.includes(' ')&&Math.abs(k.length-w.length)<=1&&spEd1(w,k));if(c.length===1||c.length>1&&new Set(c.map(k=>M.get(k))).size===1)return M.get(c[0])}return null};
  for(let i=0;i<ws.length;){let done=false;for(let n=3;n>=1;n--){if(i+n>ws.length)continue;const k=ws.slice(i,i+n).join(' ');const v=n>1?(M.get(k)||M.get(k.split(' ').map(w=>w.replace(/^ال(?=[\u0600-\u06ff]{3,})/,'')).join(' '))):look(k);if(v){out.push(v);hit++;i+=n;done=true;break}}if(!done){out.push(ws[i]);i++}}
  return {q:out.join(' '),hit}}
-async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{q,hit:0}:spTrans(q);q=tq.q;let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);
+async function spFind(q,barcode,loose,off){off=off||0;const q0=String(q||'');let nAll=0;const tq=barcode?{q,hit:0}:spTrans(q);q=tq.q;let toks=[...new Set(spTok(String(q).replace(PACK_W,' ')))].slice(0,8);
  if(!barcode&&toks.length){const has=await Promise.all(toks.map(async t=>((await spIx(t))[t])||null));/* products that have another word of the search, for the check above */
-  toks=[...new Set((await Promise.all(toks.map((t,i)=>spFix(t,new Set(has.filter((l,j)=>j!==i&&l&&!/\d/.test(toks[j])).flat()),toks.length===1&&!/\d/.test(q)).catch(()=>[t])))).flat())].slice(0,8)}
+  toks=[...new Set((await Promise.all(toks.map((t,i)=>spFix(t,new Set(has.filter((l,j)=>j!==i&&l&&!/\d/.test(toks[j])).flat()),toks.filter(x=>!/\d/.test(x)).length===1&&(!/\d/.test(q)||/\d\s*(ק"?ג|קילו|גר|גרם|ליטר|מ"?ל|יח)/.test(q))).catch(()=>[t])))).flat())].slice(0,8)}
  /* single letters at the end of a cut name ("ריטר חלב עם פ") tell two products apart: used only to order the results */
  const ql=spNorm(q).split(/[^א-תa-z0-9]+/).filter(w=>w.length===1&&/[א-ת]/.test(w));/* pack words are not in the chains' product names; the pack is matched by its size (6*330) below */
  let codes=[];
  if(barcode){codes=[String(barcode).replace(/^0+/,'')]}
  else{if(!toks.length)return null;const one=toks.length<2&&!loose&&!/\d/.test(q)&&!(tq.hit||SP_GROC.has(toks[0]))&&!(PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q));/* one word with a number ("חלב 3%", "קוטג 5%") is a real search */
-  const sc=new Map();let nGone=0;await Promise.all(toks.map(async t=>{const ix=await spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');if((!ix[t]&&/^\d+(\.\d+)?$/.test(t))||(toks.length>1&&SP_SOFT.has(t)))nGone++;(ix[t]||[]).forEach(c=>sc.set(c,(sc.get(c)||0)+1))}));
+  /* round 18: one word no product has (a typo the index could not fix) is not required, when two other words are known */
+  const known=await Promise.all(toks.map(async t=>!!((await spIx(t))[t]))),UNK1=known.filter(x=>!x).length===1&&toks.filter((t,i)=>known[i]&&!/^\d/.test(t)).length>=2;
+  const sc=new Map();let nGone=0;await Promise.all(toks.map(async t=>{const ix=await spGet('i/'+t.slice(0,2).replace(/[^0-9a-zא-ת]/g,'_')+'.json');if((!ix[t]&&/^\d+(\.\d+)?$/.test(t))||(toks.length>1&&SP_SOFT.has(t))||(!ix[t]&&UNK1&&/[א-תa-z]/.test(t)))nGone++;(ix[t]||[]).forEach(c=>sc.set(c,(sc.get(c)||0)+1))}));
   /* a very common number ("500") is left out of the index: it is checked below by the numbers in the name, not counted here */
   const nT=toks.length-nGone;
-  const pk0=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);const need=loose?nT:one||nT<2?1:pk0?Math.max(1,nT-1):Math.max(2,Math.ceil(nT*0.6));/* a pack search may miss a generic word ('בירה') that the pack's name leaves out; the pack check below keeps it honest */codes=[...sc.entries()].filter(e=>e[1]>=need&&(!one||/^p\d\d$/.test(e[0]))).sort((a,b)=>b[1]-a[1]).slice(0,loose?40:30).map(e=>e[0])}
+  const pk0=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);const need=loose?nT:one||nT<2?1:pk0?Math.max(1,nT-1):Math.max(2,Math.ceil(nT*0.6));/* a pack search may miss a generic word ('בירה') that the pack's name leaves out; the pack check below keeps it honest */codes=[...sc.entries()].filter(e=>e[1]>=need&&(!one||/^p\d\d$/.test(e[0]))).sort((a,b)=>b[1]-a[1]);nAll=codes.length;codes=codes.slice(off,off+(loose?40:30)).map(e=>e[0])}
  if(!codes.length)return null;
  /* a search must have at least one word: numbers alone ("16", "1.5") match anything */
  if(!barcode&&!toks.some(t=>/[a-zא-ת]/.test(t)))return null;
@@ -3798,7 +3801,7 @@ async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{
  if(!cand.length)return null;
  /* best match: most words of the search in the name or size, fewest extra words; for a short list line, the product most chains sell */
  const nums=t=>(String(t||'').replace(/(\d),(\d)/g,'$1.$2').match(/\d+(?:\.\d+)?/g)||[]).map(Number),qn=nums(q);
- const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)+(ql.length?ql.filter(l=>spNorm(c.n).split(/[^א-תa-z0-9]+/).includes(l)).length*0.3:0)});
+ const qs=new Set(toks),qPack=PACK.test(q)||/\d\s*[*×x]\s*\d/.test(q);cand.forEach(c=>{const nt=spTok(c.n),st=spTok(c.s),mt=spTok(c.m||''),cn=nums(c.n+' '+c.s);let hit=0;qs.forEach(t=>{if(nt.includes(t)||st.includes(t))hit++;else if(mt.includes(t))hit+=0.8;else if(t.length>=3&&!/\d/.test(t)&&nt.some(w=>w.length>=3&&spEd1(t,w)))hit+=0.7/* round 18: a word one letter off (a typo the index could not fix) */});c._sc=hit-0.4*nt.filter(t=>!qs.has(t)).length+qn.filter(n=>cn.includes(n)).length*0.8-qn.filter(n=>!cn.includes(n)).length*1.5+(nt[0]&&nt[0]==toks[0]?1.5:0)-(PACK.test(c.n)&&!qPack?2:0)-(/\d\s*[*×x]\s*\d/.test(c.n)&&!qPack&&qn.length?2.5:0)+(loose?Object.keys(c.c||{}).length*0.15:Object.keys(c.c||{}).length*0.06)-((c.n.match(SP_VAR)||[]).filter(w=>!String(q).includes(w)).length*1.2)+(ql.length?ql.filter(l=>spNorm(c.n).split(/[^א-תa-z0-9]+/).includes(l)).length*0.3:0)});
  /* round 17: a product whose whole name is exactly the search wins over the same name with extra words */{const fl=x=>spTok(x).join(' ');const fq=fl(q);cand.forEach(c=>{if(fq&&fl(c.n)==fq)c._sc+=1.2})}
  cand.sort((a,b)=>b._sc-a._sc);let best=cand[0];
  /* round 17 (search failures): a size or a numbered variant that contradicts the search is never the answer when a product without
@@ -3807,7 +3810,7 @@ async function spFind(q,barcode,loose){const q0=String(q||'');const tq=barcode?{
     if(/^(ליטר|ל|l)$/.test(u))return {d:'v',v:v*1000};if(/^(מ|ml|מיליליטר)/.test(u))return {d:'v',v};if(/^(ק|kg|קילו)/.test(u))return {d:'w',v:v*1000};return {d:'w',v}};
   const KN=s=>{const o={};String(s||'').replace(/(עוצמה|מידה|שלב|גודל|size|stage)\s*(\d+)/gi,(_,k,n)=>{o[k.toLowerCase()]=n});return o};
   const qq=QU(q),qk=KN(q);const conf=c=>{const t=c.n+' '+(c.s||'');const cq=QU(t);if(qq&&cq&&qq.d==cq.d&&Math.abs(cq.v-qq.v)>qq.v*0.03)return true;const ck=KN(t);return Object.keys(qk).some(k=>ck[k]&&ck[k]!==qk[k])};
-  if(conf(best)){const alt=cand.find(c=>c!==best&&!conf(c)&&c._sc>=best._sc-3);if(alt)best=alt;else best._conf=1}}/* a pack was asked for (six-pack, 6 bottles...): take the best-matching pack; a single unit is never shown as the pack's price */if(qPack&&!barcode&&!PACK.test(best.n+' '+(best.s||''))){const pb=cand.find(c=>PACK.test(c.n+' '+(c.s||''))&&c._sc>=1);if(!pb)return null;best=pb}if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5))return null;
+  if(conf(best)){const alt=cand.find(c=>c!==best&&!conf(c)&&c._sc>=best._sc-3);if(alt)best=alt;else best._conf=1}}/* a pack was asked for (six-pack, 6 bottles...): take the best-matching pack; a single unit is never shown as the pack's price */if(qPack&&!barcode&&!PACK.test(best.n+' '+(best.s||''))){const pb=cand.find(c=>PACK.test(c.n+' '+(c.s||''))&&c._sc>=1);if(!pb)return null;best=pb}if(!barcode&&!loose&&!/^p\d\d$/.test(best.code)&&best._sc<Math.max(1.5,toks.length*0.5)){/* round 18: many products share the words ("חיטה": 313): look at the next 30, twice at most, before giving up */if(off<60&&nAll>off+30)return spFind(q0,barcode,loose,off+30);return null}
  /* a brand or model written in Latin letters must be in the found product ("Acana" is not "Bonzo", "Oral-B Pro 3" is not a
     no-name toothbrush). Product names in the files are often cut at about 20 characters, so a cut model ("AF1") may match "AF101". */
  if(!barcode&&!loose){const ql=String(q).toLowerCase(),lat=(q0.toLowerCase().match(/[a-z][a-z0-9-]{2,}/g)||[]).filter(w=>(ql.includes(w)||SP_BRAND[w])&&!/^(gb|tb|mah|ml|mm|cm|kg|pro|max|mini|plus|ultra|new|set|pack|the|and|for|with)$/.test(w));
