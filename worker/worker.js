@@ -4174,7 +4174,10 @@ export default {
       let dev = ''; try { const bb = await request.clone().json(); dev = cleanDev(bb && bb.device) || ''; } catch {}
       let est = false; if (dev) { try { const r = await env.DB.prepare('SELECT first FROM devices WHERE device = ?').bind(await devCode(env, dev)).first(); est = !!(r && /^\d{4}-\d{2}-\d{2}$/.test(r.first) && r.first < today()); } catch {} }
       if (!est) {
-        if (!(await netShare(env, 'ai', request.headers.get('CF-Connecting-IP'), 375))) return json({ error: 'busy', why: 'too many questions from new phones on your network today' }, 429, origin);
+        // Round 19: one network's new phones may use up to two thirds of the new-phones pool (500 of 750), up from 375: many new
+        // users behind one mobile carrier address on a launch day get more answers, and new users on other networks still keep
+        // 250. A bot network and a busy carrier look the same by address, so this is a balance, not a perfect answer.
+        if (!(await netShare(env, 'ai', request.headers.get('CF-Connecting-IP'), 500))) return json({ error: 'busy', why: 'too many questions from new phones on your network today' }, 429, origin);
         if (!(await dayCeiling(env, 'ai~new', 750))) return json({ error: 'busy', why: 'new phones: try again tomorrow' }, 429, origin);
       }
     }
