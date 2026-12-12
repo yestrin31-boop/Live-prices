@@ -2373,6 +2373,8 @@ async function chipiAdmin(env, request, origin) {
   let b = {};
   try { b = await request.json(); } catch {}
   // The daily backup job has its own key and can only read the backup.
+  // Round 18: the daily feed pipeline (GitHub Actions, free) has its own key, FEED_KEY, that can do only the feed actions below.
+  if (/^feed(s|part|skus|del|done)$/.test(String(b.action || '')) && env.FEED_KEY && env.FEED_KEY.length >= 24 && sameText(key, env.FEED_KEY)) return json(await feedApi(env, b), 200, origin);
   if (b.action === 'backup' && env.BACKUP_KEY && env.BACKUP_KEY.length >= 24 && sameText(key, env.BACKUP_KEY)) { try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS audit (t INTEGER NOT NULL, action TEXT, ip TEXT)').run(); await env.DB.prepare('INSERT INTO audit (t, action, ip) VALUES (?, ?, ?)').bind(Date.now(), 'backup', request.headers.get('CF-Connecting-IP') || '').run(); } catch {} return json(await backupData(env), 200, origin); }
   // A secret pasted in the dashboard can carry a space or line break at the end: compare without it.
   const AK = String(env.ADMIN_KEY || '').trim();
@@ -3348,12 +3350,58 @@ async function portalRecheck(env) {
 async function portalSync(env) {
   if (await isOff(env, 'src_stores') || await isOff(env, 'portal')) return;
   await portalTables(env);
-  const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5).first();
+  // a feed of more than PORTAL_PART products is read by the daily pipeline (feedApi) when FEED_KEY is set: one request cannot hold it
+  const s = await env.DB.prepare("SELECT * FROM stores WHERE status = 'live' AND kind IN ('feed','woo','shopify') AND (updated IS NULL OR updated < ?) AND NOT (? AND kind = 'feed' AND COALESCE(items, 0) > ?) ORDER BY updated LIMIT 1").bind(Date.now() - 864e5, env.FEED_KEY ? 1 : 0, PORTAL_PART).first();
   if (!s) return;
   let rows = [];
   try { if (s.kind === 'feed') { const r = await limitedText(s.feed, PORTAL_MAX_BYTES, 15000); rows = /<(item|product|entry|offer)[\s>]/i.test(r.text) ? parseXmlFeed(r.text) : parseCsv(r.text); } else rows = await platformRows(s.kind, s.site); } catch { rows = []; }
   if (rows.length) await saveItems(env, s, rows, s.kind, s.feed);
   else await env.DB.prepare('UPDATE stores SET updated = ? WHERE id = ?').bind(Date.now(), s.id).run();
+}
+// ---------- Round 18: big catalogues (up to 100,000 products) through a free daily pipeline ----------
+// A worker request on the free plan has about 10 ms of CPU, so a big feed cannot be read in one request. A GitHub Actions job
+// (tools/feeds.py, free) downloads and parses each live store's feed, and sends it here 100 products at a time; it asks for the
+// codes the store has and removes the ones the feed no longer has. The database's free plan allows 100,000 written rows a day:
+// the catalogues may use at most FEED_WRITES_DAY of them (a product and its search entry are 2), so a first import of 100,000
+// products takes a few days, and a later day writes only what changed. Nothing here costs money.
+const FEED_MAX = 100000, FEED_PART = 100, FEED_WRITES_DAY = 40000;
+async function feedApi(env, b) {
+  await portalTables(env); await ensureUsage(env.DB);
+  const d = today();
+  if (b.action === 'feeds') {
+    const r = await env.DB.prepare("SELECT id, host, feed, items FROM stores WHERE status = 'live' AND kind = 'feed' AND feed IS NOT NULL ORDER BY updated LIMIT 20").all();
+    return { stores: r.results || [], writes_left: Math.max(0, FEED_WRITES_DAY - await usageN(env, d, 'feedw')) };
+  }
+  const s = await env.DB.prepare("SELECT * FROM stores WHERE id = ? AND status = 'live'").bind(String(b.id || '')).first();
+  if (!s) return { error: 'store' };
+  if (b.action === 'feedskus') {
+    const r = await env.DB.prepare('SELECT sku FROM store_items WHERE sid = ? AND sku > ? ORDER BY sku LIMIT 5000').bind(s.id, String(b.after || '')).all();
+    return { skus: (r.results || []).map(x => x.sku) };
+  }
+  if ((await usageN(env, d, 'feedw')) >= FEED_WRITES_DAY) return { error: 'budget', why: 'the day\'s share of database writes is used; continue tomorrow' };
+  if (b.action === 'feedpart') {
+    const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, FEED_PART).map(r => (r && typeof r === 'object') ? r : {});
+    // the store's count from its last finished run, not COUNT(*): counting 100,000 rows on every part would read 100 million rows a day
+    const have = +s.items || 0;
+    if (have >= FEED_MAX + FEED_PART) return { error: 'full', why: 'at most ' + FEED_MAX + ' products' };   // a full store can still update its products
+    const rep = await saveItems(env, s, rows, 'feed', s.feed, { n: b.first ? 0 : 1, prev: [] });
+    await bump(env, d, 'feedw', 2 * (rep.added + rep.changed));
+    return { ok: rep.ok, added: rep.added, changed: rep.changed, dropped: rep.dropped, skus: rep.skus, sample: b.first ? rep.sample : undefined };   // skus: exactly as stored, so the pipeline removes only what the feed no longer has
+  }
+  if (b.action === 'feeddel') {
+    const skus = (Array.isArray(b.skus) ? b.skus : []).slice(0, 500).map(x => String(x).slice(0, 64));
+    const ops = []; for (const sku of skus) { if (FTS_OK) ops.push(ftsDel(env, s.id, sku)); ops.push(env.DB.prepare('DELETE FROM store_items WHERE sid = ? AND sku = ?').bind(s.id, sku)); }
+    for (let i = 0; i < ops.length; i += 50) await env.DB.batch(ops.slice(i, i + 50));
+    await bump(env, d, 'feedw', 2 * skus.length);
+    return { removed: skus.length };
+  }
+  if (b.action === 'feeddone') {
+    const n = (await env.DB.prepare('SELECT COUNT(*) n FROM store_items WHERE sid = ?').bind(s.id).first()).n, t = Date.now();
+    const rep = Object.assign({}, b.report && typeof b.report === 'object' ? { added: +b.report.added || 0, changed: +b.report.changed || 0, removed: +b.report.removed || 0, sample: b.report.sample || null } : {}, { ok: n, at: t, via: 'pipeline' });
+    await env.DB.prepare('UPDATE stores SET report = ?, items = ?, updated = ?, fresh = ? WHERE id = ?').bind(JSON.stringify(rep), n, t, t, s.id).run();
+    return { ok: true, items: n };
+  }
+  return { error: 'action' };
 }
 // In a price check: products from approved stores' catalogs, same model and same kind of product only.
 async function portalSearch(env, q, he) {

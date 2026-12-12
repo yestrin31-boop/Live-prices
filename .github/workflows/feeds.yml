@@ -1,0 +1,21 @@
+# Round 18: big store catalogues (up to 100,000 products) are read here once a day, for free, and sent to the worker
+# 100 products at a time (tools/feeds.py). Needs the repository secret FEED_KEY (the same value as the FEED_KEY secret
+# in Cloudflare, 24+ characters). Without it the job only prints that it has nothing to do. Nothing here costs money.
+# Note: GitHub's machines are abroad; a store whose site blocks visits from outside Israel cannot be read from here.
+name: Daily store feeds
+on:
+  schedule:
+    - cron: '40 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  feeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the feeds and send them
+        env:
+          FEED_KEY: ${{ secrets.FEED_KEY }}
+        run: python3 tools/feeds.py
