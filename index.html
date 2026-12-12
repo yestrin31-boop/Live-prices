@@ -2655,6 +2655,8 @@ async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מ
  try{const W=wl();if(W.length)mine.push(card('🔔',W.length+' '+tr('מוצרים במעקב מחיר'),tr('נבדק פעם ביום. נודיע כשהמחיר יורד.'),"go('saved')",tr('פתח')))}catch(e){}
  try{const md=MDT.map(x=>({x,n:mdtNext(x)})).filter(z=>z.n<=14).sort((a,b)=>a.n-b.n)[0];if(md)mine.push(card(MDTY[md.x.ty][0],tr(MDTY[md.x.ty][2])+' '+esc(md.x.who),tr(mdtWhen(md.n))+' · '+tr('רעיונות למתנה לפי תקציב'),'openDates()',tr('פתח')))}catch(e){}
  try{const H=hmSoon().slice(0,2);for(const z of H)mine.push(card(z.r.k=='ret'?'↩️':z.r.k=='war'?'🛡️':'🔧',esc(z.x.n),z.r.txt,"openTool('home8');setTimeout(()=>hmTab('buy'),100)",tr('פתח')))}catch(e){}
+ /* round 21 (owner: show the daily challenge, progress and next reward on the home screens without bothering price-only users): only for people who already played */
+ try{const xp=gmXP();if(xp>0){const g=GMR?null:LS.get('game',{}),n=g&&g.d==gmDay()&&g.a?g.a.length:0,L=gmLv(xp),nx=GM_LV[L+1];mine.push(card('🎯',tr('האתגר היומי:')+' '+Math.min(n,5)+'/5 '+tr('היום'),(nx?tr('עוד {n} נקודות לדרגה „{l}”').replace('{n}',nx[0]-xp).replace('{l}',tr(nx[1])):tr('הגעת לדרגה הגבוהה ביותר'))+(gmStreak()>1?' · 🔥 '+gmStreak()+' '+tr('ימים ברצף'):''),"openTool('game')",n>=5?tr('פתח'):tr('לשחק')))}}catch(e){}
  try{const bt=budCalc().tot;if(bt)mine.push(card('💰',tr('ההוצאות הקבועות שלך:')+' '+nis(bt)+' '+tr('בחודש'),tr('איפה אפשר לחסוך'),'openBud()',tr('פתח')))}catch(e){}
  o.innerHTML='<div class="mood">'+chipi('happy',52)+'<span><b>'+tr('החיסכון שלך היום:')+' '+nis(sv(day0.getTime()))+'</b><small>'+tr('ב־7 ימים:')+' '+nis(sv(now-7*864e5))+' · '+tr('סה״כ:')+' '+nis(sv(0))+'</small></span></div>'+
   (mine.length?'<h3>'+tr('שלך')+'</h3>'+mine.join('')+'<h3>'+tr('היום לידך')+'</h3>':'<p class="why">'+tr('💡 שמור סל קבוע, מוצר במעקב או תאריך חשוב, והם יופיעו כאן.')+'</p>')+
@@ -2665,6 +2667,7 @@ async function nowDraw(){const o=$('nwOut');if(!o)return;busy(o,'✨ בודק מ
   (cheap?card('🍳',tr('ארוחת הערב הזולה היום:')+' ≈ '+nis(cheap===lent?lent.total:pasta.total)+' '+tr('לאדם'),tr(cheap===lent?'מרק עדשים':'פסטה ברוטב עגבניות')+' · '+tr('לפי מחירי הסופר של היום, הערכה'),"openTool('home')"):'')+
   (pl&&pl.length?card('🌳',tr('מקום חינם קרוב:')+' <bdi data-noi18n>'+esc(pl[0].name)+'</bdi>',(pl[0].d<1?Math.round(pl[0].d*100)*10+' '+tr('מ׳'):pl[0].d.toFixed(1)+' '+tr('ק״מ'))+' · '+tr('בדרך כלל חינם (לא מאומת)'),"openTool('fun')"):'')+
   '<h3>'+tr('עוד דרכים לחסוך')+'</h3>'+
+  (gmXP()>0?'':card('🎯',tr('האתגר היומי של צ׳יפי'),tr('5 שאלות ביום על מחירים וחיסכון, עם תלבושות ודרגות'),"openTool('game')",tr('לשחק')))+
   card('🧩',tr('תקציב אחד, כמה מטרות'),tr('קניות, דלק, מתנה ובילוי בתוכנית אחת'),"openTool('multi')")+
   card('💸',tr('מה אפשר לעשות עם התקציב שלי?'),tr('אפשרויות לפי סכום ומספר אנשים'),"openTool('budget')")+
   card('🎯',tr('בול בשבילך'),tr('על האש, יום הולדת, דייט, יום משפחתי, קניות לשבוע'),"openTool('plan')")+
