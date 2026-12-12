@@ -392,6 +392,9 @@ async function budgetOk(env, forAssist) {
 // Emergency switches: per feature or all at once ("all"). Set in the admin page (kept in the database)
 // or as a Cloudflare variable OFF_<FEATURE>=1 (works even when the database is down). No app update needed.
 let FLAGS = null, FLAGS_T = 0;
+// Round 16 (bot test): a ceiling per day for everyone together, for endpoints that add rows. Bots that change their internet
+// address and phone ID every time pass the per-address limits; this keeps them from filling the free database writes.
+async function dayCeiling(env, key, max) { try { await ensureUsage(env.DB); const r = await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1 RETURNING n").bind(today(), key).first(); return !r || r.n <= max; } catch { return true; } }
 async function isOff(env, feature) {
   const f = String(feature || '').toUpperCase();
   if (env.OFF_ALL === '1' || env['OFF_' + f] === '1') return true;
@@ -930,6 +933,7 @@ async function addFlag(env, request, origin) {
   if (!FLAG_KINDS.test(kind) || !q || !device) return json({ error: 'missing fields' }, 400, origin);
   let host = ''; const url = /^https:\/\//.test(String(b.url || '')) ? String(b.url).slice(0, 300) : '';
   try { host = url ? new URL(url).hostname.replace(/^www\./, '') : ''; } catch {}
+  if (!(await dayCeiling(env, 'flag~all', 2000))) return json({ error: 'busy', why: 'too many reports today' }, 429, origin);
   await flagTable(env);
   const pk = prodKey(q), now = Date.now();
   const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_reports WHERE device = ? AND t > ?').bind(device, now - 3600_000).first();
@@ -1926,6 +1930,7 @@ async function chipiWatch(env, request, origin) {
     const ipk = 'watchip:' + (request.headers.get('CF-Connecting-IP') || 'unknown');
     const nIp = ((await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(today(), ipk).first()) || { n: 0 }).n;
     if (nIp >= 20) return json({ error: 'limit', why: 'ip' }, 429, origin);
+    if (!(await dayCeiling(env, 'watch~all', 2000))) return json({ error: 'limit', why: 'busy today' }, 429, origin);
     await bump(env, today(), ipk, 1);
   }
   if (b.action === 'remove') {
@@ -2219,6 +2224,10 @@ async function chipiFeedback(env, request, origin) {
   const ip = 'fb:' + (request.headers.get('CF-Connecting-IP') || 'unknown'), day = new Date().toISOString().slice(0, 10);
   const row = await env.DB.prepare('SELECT n FROM usage WHERE day = ? AND who = ?').bind(day, ip).first();
   if (row && row.n >= 10) return json({ error: 'limit' }, 429, origin);
+  // Round 16 (bot test): a ceiling for everyone together, so bots with changing addresses cannot fill the database
+  const all = await env.DB.prepare("SELECT n FROM usage WHERE day = ? AND who = 'fb~all'").bind(day).first();
+  if (all && all.n >= 300) return json({ error: 'limit', why: 'busy today' }, 429, origin);
+  await env.DB.prepare("INSERT INTO usage (day, who, n) VALUES (?, 'fb~all', 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1").bind(day).run();
   await env.DB.batch([
     env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1').bind(day, ip),
     env.DB.prepare('INSERT INTO feedback (text, stars, lang, created_at) VALUES (?, ?, ?, ?)').bind(text, stars, lang, new Date().toISOString()),
@@ -2393,7 +2402,7 @@ async function chipiAdmin(env, request, origin) {
     else await env.DB.prepare('DELETE FROM flags WHERE k = ?').bind('block:' + h).run();
     FLAGS = null; FLAGS_T = 0; note = (b.on ? 'blocked ' : 'unblocked ') + h;
   }
-  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
+  if (b.action === 'flag' && /^(all|live|identify|assist|abroad|branches|route|osm|watch|portal|src_(serper|brightdata|serpapi|admitad|feeds|stores|cars))$/.test(String(b.feature || ''))) {
     await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('off:' + b.feature, b.off ? '1' : '0').run();
     if (DEFAULT_OFF.has(b.feature)) await env.DB.prepare('INSERT INTO flags (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('on:' + b.feature, b.off ? '0' : '1').run();
     FLAGS = null;
@@ -2425,6 +2434,8 @@ async function chipiAdmin(env, request, origin) {
     try { await caches.default.delete(new Request('https://chipi.cache/deals-now')); } catch {}
   }
   if (/^(partner_|network_set$|notice_set$|legal_set$|terms_check$|feed_set$)/.test(String(b.action || ''))) { const r = await partnerAdmin(env, b); if (r) note = r; }
+  // Round 16: the owner's switch for automatic store approval (off by default)
+  if (b.action === 'portal_auto') { await env.DB.prepare('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run(); await env.DB.prepare("INSERT INTO flags (k, v) VALUES ('portal_auto', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(b.on === true ? '1' : '0').run(); }
   if (b.action === 'fixed') {
     const usdIn = Math.max(0, Math.min(MONTHLY_BUDGET_USD, Number(b.usd) || 0));
     await env.DB.prepare('INSERT INTO usage (day, who, n) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET n = excluded.n').bind(thisMonth(), 'fixed', Math.round(usdIn * 1e6)).run();
@@ -2899,7 +2910,7 @@ async function freeTierWatch(env) {
 // results stay sorted by price only. Protections: the site must be a public https address (no IPs, no local names),
 // ownership is proven with a code on the store's own site, every product link must be on that site, a sample of prices
 // is compared with the store's real pages, sizes and counts are limited, and joining is limited per internet address.
-const PORTAL_MAX_ITEMS = 5000, PORTAL_MAX_BYTES = 5_000_000, PORTAL_JOIN_PER_IP = 5, PORTAL_UPLOADS_PER_DAY = 6;
+const PORTAL_JOIN_DAY = 50, PORTAL_MAX_ITEMS = 5000, PORTAL_MAX_BYTES = 5_000_000, PORTAL_JOIN_PER_IP = 5, PORTAL_UPLOADS_PER_DAY = 6;
 let PT_READY = null;
 async function portalTables(env) {
   if (PT_READY === env.DB) return; PT_READY = env.DB;
@@ -3049,6 +3060,19 @@ async function saveItems(env, s, rows, kind, feed) {
   for (let i = 0; i < ops.length; i += 50) await env.DB.batch(ops.slice(i, i + 50));
   const report = { ok: items.length, added, changed, removed, dropped: why, sample, at: t, warn: sample.read >= 3 && sample.same < sample.read * 0.6 ? 'prices on the site differ from the catalog' : '' };
   await env.DB.prepare('UPDATE stores SET kind = ?, feed = ?, report = ?, items = ?, updated = ?, fresh = ? WHERE id = ?').bind(kind, feed || null, JSON.stringify(report), items.length, t, t, s.id).run();
+  // Round 16: automatic approval, so stores can join with no work for the owner. OFF unless the owner sets flag 'portal_auto' = '1'.
+  // Only a store that proved it owns its site, whose prices were read on its own pages (at least 3) and matched (80% or more),
+  // that is not an affiliate advertiser held for the owner, and that was not paused or blocked by the owner. The owner is told,
+  // and can pause it on the admin page. Ranking stays by price only; approval never changes a store's place.
+  try {
+    const auto = await env.DB.prepare("SELECT v FROM flags WHERE k = 'portal_auto'").first().catch(() => null);
+    let adm = null; try { const h = String(s.host || '').replace(/^www\./, ''); adm = await env.DB.prepare("SELECT id FROM adm_programs WHERE REPLACE(host, 'www.', '') = ? OR ? LIKE '%.' || REPLACE(host, 'www.', '') LIMIT 1").bind(h, h).first(); } catch {}
+    if (auto && auto.v === '1' && s.verified && s.status === 'pending' && !adm && sample.read >= 3 && sample.same >= sample.read * 0.8 && items.length >= 1) {
+      await env.DB.prepare("UPDATE stores SET status = 'live' WHERE id = ? AND status = 'pending' AND verified = 1").bind(s.id).run();
+      report.auto = 'live';
+      try { await notifyOwner(env, 'צ׳יפי: חנות אושרה אוטומטית (' + clean(s.host, 60) + '), ' + items.length + ' מוצרים, ' + sample.same + '/' + sample.read + ' מחירים תואמים לאתר. אפשר להשהות בעמוד הניהול.'); } catch {}
+    }
+  } catch {}
   return report;
 }
 async function chipiStore(env, request, origin) {
@@ -3062,6 +3086,9 @@ async function chipiStore(env, request, origin) {
   if (b.action === 'join' && await isOff(env, 'portal')) return json({ error: 'off', why: 'business sign-up is not open yet' }, 503, origin);
   if (b.action === 'join') {
     if ((await usageN(env, d, 'sj:' + ip)) >= PORTAL_JOIN_PER_IP) return json({ error: 'too many', why: 'limit per day' }, 429, origin);
+    // Round 16 (bot test): bots that change their address every time could add thousands of stores; at most this many new sign-ups a day for everyone
+    if ((await usageN(env, d, 'sj~all')) >= PORTAL_JOIN_DAY) return json({ error: 'too many', why: 'sign-ups are full for today, please try tomorrow' }, 429, origin);
+    await bump(env, d, 'sj~all', 1);
     const site = publicSite(String(b.site || '')), name = clean(b.name, 60), email = clean(b.email, 100);
     if (!site) return json({ error: 'site', why: 'a public https web address is needed' }, 400, origin);
     if (!name || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return json({ error: 'details' }, 400, origin);

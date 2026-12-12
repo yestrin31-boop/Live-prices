@@ -75,13 +75,14 @@ button.off{background:var(--bad)}button.on{background:var(--ok)}
   <p class="mut">סכום ההכנסות מכל התוכניות נכנס אוטומטית ל"שותפים" בהכנסות החודש.</p></div>
  <div class="card"><h2>משתמשים</h2><div class="tiles" id="users"></div></div>
  <div class="card"><h2>מתגי חירום</h2><p class="mut">כיבוי עובד תוך כחצי דקה, בלי עדכון אפליקציה. מה שכבוי, האפליקציה מציגה כ״מושהה זמנית״.</p><div id="sw"></div></div>
+ <div class="card"><h2>אישור אוטומטי של חנויות</h2><p class="mut">כבוי כברירת מחדל. כשהוא פועל, חנות עולה לאוויר בלי אישורך רק אם הוכיחה בעלות על האתר, ולפחות 80% מהמחירים שנבדקו באתר שלה תואמים לקטלוג (לפחות 3 נבדקו). מקבלים הודעה, ואפשר להשהות. הדירוג נשאר לפי מחיר בלבד.</p><button onclick="call({action:'portal_auto',on:true}).then(()=>alert('הופעל'))">הפעל</button> <button onclick="call({action:'portal_auto',on:false}).then(()=>alert('כובה'))">כבה</button></div>
  <div class="card"><h2>עלות לפי פונקציה (החודש)</h2><table><thead><tr><th>פונקציה</th><th>קריאות</th><th>$ חודש</th><th>$ היום</th><th>תקלות</th><th>נדחו היום</th><th>$ בלי תשובה</th><th>$ מעל ההערכה</th><th>מנוי מתקציב כללי</th></tr></thead><tbody id="feat"></tbody></table><p class="mut" id="hits"></p></div>
  <div class="card"><h2>משובים אחרונים</h2><div id="fb" class="mut"></div></div>
 </div>
 </main>
 <script>
 const API='https://live-prices.chipiapp1.workers.dev/admin';
-const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר',src_serper:'מקור: Serper (Google Shopping)',src_brightdata:'מקור: Bright Data',src_serpapi:'מקור: SerpApi',src_admitad:'מקור: סנכרון Admitad',src_feeds:'מקור: פידים של שותפים',src_stores:'מקור: קטלוגי עסקים (כולל פידים)',src_cars:'מקור: מאגר הרכב של משרד התחבורה'};
+const NAMES={all:'הכול (מתג ראשי)',live:'בדיקות עדכניות בחנויות',identify:'זיהוי מוצר',assist:'העוזר החכם',abroad:'השוואה לחו״ל',branches:'סניפים',route:'מסלולים (בדרך)',osm:'מפה',watch:'התראות מחיר',src_serper:'מקור: Serper (Google Shopping)',src_brightdata:'מקור: Bright Data',src_serpapi:'מקור: SerpApi',src_admitad:'מקור: סנכרון Admitad',src_feeds:'מקור: פידים של שותפים',src_stores:'מקור: קטלוגי עסקים (כולל פידים)',src_cars:'מקור: מאגר הרכב של משרד התחבורה',portal:'הצטרפות עסקים לפורטל'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let KEY='',CODE='';try{KEY=sessionStorage.getItem('chipi_admin')||''}catch(e){}

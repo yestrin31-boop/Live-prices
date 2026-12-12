@@ -103,4 +103,35 @@ await T('D', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC
 await T('E', async () => { reset(); const DB = mk(); const env = { DB }; const call = mkCall(env);
   const d = await call('/deals', {}, '14.0.0.1'), f = await call('/fx', {}, '14.0.0.2'), a = await call('/assist', { device: dev(9), msgs: [{ role: 'user', content: 'hi' }] }, '14.0.0.3'), fg = await call('/forget', { device: dev(9) }, '14.0.0.4');
   ok('E. without an AI key: deals, rates and the right to be forgotten still work; AI says off', d[0] === 200 && !(f[1] && f[1].error === 'server key missing') && fg[0] < 500 && a[0] === 503 && AI.calls === 0, `deals ${d[0]} fx ${f[0]} forget ${fg[0]} assist ${a[0]}`); });
+// F. Bots with a new internet address for every request, on the endpoints that write: how many rows can they add in a day?
+await T('F', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO flags VALUES ('on:portal','1')").run();
+  const N = 3000, ip = i => '30.' + (i >> 16 & 255) + '.' + (i >> 8 & 255) + '.' + (i & 255);
+  await Promise.all(Array.from({ length: N }, (_, i) => call('/store', { action: 'join', site: 'https://www.bot' + i + '.co.il', name: 'Bot ' + i, email: 'b@bot' + i + '.co.il' }, ip(i))));
+  await Promise.all(Array.from({ length: N }, (_, i) => call('/notice', { kind: 'other', text: 'spam message ' + i, ms: 9000 }, ip(i + N))));
+  await Promise.all(Array.from({ length: N }, (_, i) => call('/feedback', { device: dev(300000 + i), text: 'spam ' + i }, ip(i + 2 * N))));
+  await Promise.all(Array.from({ length: N }, (_, i) => call('/flag', { r: 'price', q: 'spam product ' + i, device: 'bot' + String(i).padStart(10, '0') }, ip(i + 3 * N))));
+  await Promise.all(Array.from({ length: N }, (_, i) => call('/watch', { device: dev(400000 + i), q: 'spam ' + i, name: 'spam ' + i, urls: [{ url: 'https://shop.co.il/p/' + i, store: 'S', host: 'shop.co.il', price: 10 }] }, ip(i + 4 * N))));
+  const cnt = t => { try { return DB.sq.prepare('SELECT COUNT(*) n FROM ' + t).get().n; } catch { return 0; } };
+  const R = { stores: cnt('stores'), notices: cnt('notices'), feedback: cnt('feedback'), reports: cnt('user_reports'), watches: cnt('watches') };
+  ok('F. 3,000 bots with 3,000 addresses each: stores, notices and feedback stay under a daily ceiling', R.stores <= 100 && R.notices <= 300 && R.feedback <= 500 && R.reports <= 2000 && R.watches <= 2000, JSON.stringify(R)); });
+// G. CPU time per request (Cloudflare free plan: 10 ms of CPU per request). Measured in Node, so only an approximation of the real server.
+await T('G', async () => { reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO flags VALUES ('on:portal','1')").run();
+  const cpu = async (fn, n = 20) => { await fn(0); const c0 = process.cpuUsage(); for (let i = 1; i <= n; i++) await fn(i); const c = process.cpuUsage(c0); return Math.round((c.user + c.system) / n / 100) / 10; };
+  CACHE.clear();
+  const deals = await cpu(async () => { CACHE.clear(); await call('/deals', {}, '40.0.0.1'); });
+  const dealsCached = await cpu(async () => { await call('/deals', {}, '40.0.0.2'); });
+  const j = await call('/store', { action: 'join', site: 'https://www.cpu.co.il', name: 'Cpu', email: 'o@cpu.co.il' }, '40.0.0.3'); globalThis.VERIFY = j[1].token;
+  await call('/store', { action: 'verify', id: j[1].id, key: j[1].key }, '40.0.0.3');
+  const csv = 'name,price,url,sku\n' + Array.from({ length: 5000 }, (_, i) => 'מוצר בדיקה ' + i + ',' + (10 + i % 90) + ',https://www.cpu.co.il/p/' + i + ',S' + i).join('\n');
+  const c0 = process.cpuUsage(); const up = await call('/store', { action: 'upload', id: j[1].id, key: j[1].key, csv }, '40.0.0.3'); const cu = process.cpuUsage(c0); const upload = Math.round((cu.user + cu.system) / 100) / 10;
+  const sizes = {};
+  for (const n of [50, 200, 1000]) { const jj = await call('/store', { action: 'join', site: 'https://www.cpu' + n + '.co.il', name: 'Cpu' + n, email: 'o@cpu' + n + '.co.il' }, '40.0.2.' + (n % 250)); globalThis.VERIFY = jj[1].token; await call('/store', { action: 'verify', id: jj[1].id, key: jj[1].key }, '40.0.2.' + (n % 250));
+    const cs = 'name,price,url,sku\n' + Array.from({ length: n }, (_, i) => 'מוצר בדיקה ' + i + ',' + (10 + i % 90) + ',https://www.cpu' + n + '.co.il/p/' + i + ',S' + i).join('\n');
+    const q0 = process.cpuUsage(); await call('/store', { action: 'upload', id: jj[1].id, key: jj[1].key, csv: cs }, '40.0.2.' + (n % 250)); const qu = process.cpuUsage(q0); sizes[n] = Math.round((qu.user + qu.system) / 100) / 10; }
+  console.log('  upload CPU ms by catalog size (Node, includes the in-memory database): ' + JSON.stringify(sizes));
+  const forget = await cpu(async i => { await call('/forget', { device: dev(500000 + i) }, '40.0.1.' + i); });
+  console.log('  CPU ms per request (Node): deals uncached ' + deals + ', deals cached ' + dealsCached + ', forget ' + forget + ', catalog upload of 5,000 rows ' + upload + ' (' + (up[1] && up[1].report && up[1].report.ok) + ' rows)');
+  ok('G. CPU measured; everyday requests well under 10 ms', dealsCached < 10 && forget < 10, 'deals ' + deals + ' / cached ' + dealsCached + ' / forget ' + forget + ' / upload ' + upload); });
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

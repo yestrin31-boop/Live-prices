@@ -599,5 +599,18 @@ const usageRows = JSON.stringify((()=>{try{return DB.sq.prepare('SELECT * FROM u
   const S = 4.0; const exp = ils => Math.floor(ils / S * 1e6);
   ok('income budget: 1,000 ILS received gives 350 ILS for services by default (30% reserve, half of the rest); the owner can change both; values outside the safe range fall back to the default',
     def === exp(350) && owner === exp(100) && bad === exp(350), `${def} ${owner} ${bad} (expected ${exp(350)} ${exp(100)})`); }
+// Round 16: automatic store approval is off by default; with the owner's flag on, only a verified store whose prices match its own pages goes live
+{ reset(); const DB = mk(); const env = { DB, ANTHROPIC_API_KEY: 'x' }; const call = mkCall(env);
+  const one = async (site, ip, flag) => {
+    if (flag) { DB.sq.exec("CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL)"); DB.sq.prepare("INSERT OR REPLACE INTO flags VALUES ('portal_auto','1')").run(); }
+    const j = await call('/store', { action: 'join', site, name: 'Auto', email: 'o@' + new URL(site).host }, ip); globalThis.VERIFY = j[1].token;
+    await call('/store', { action: 'verify', id: j[1].id, key: j[1].key }, ip);
+    const rows = [1, 2, 3, 4].map(i => ({ name: 'Woo Lamp ' + i + ' 40W', price: 100, url: site + '/p/' + i, sku: 'L' + i }));
+    const up = await call('/store', { action: 'upload', id: j[1].id, key: j[1].key, kind: 'manual', rows }, ip);
+    return [DB.sq.prepare('SELECT status FROM stores WHERE id = ?').get(j[1].id).status, up[1] && up[1].report]; };
+  const off = await one('https://www.autoshop1.co.il', '21.0.0.1', false);
+  const on = await one('https://www.autoshop2.co.il', '21.0.0.2', true);
+  ok('portal: auto-approval off by default (store waits); with the owner flag on, a verified store whose prices match its site goes live',
+    off[0] === 'pending' && on[0] === 'live' && on[1].auto === 'live' && on[1].sample.read >= 3, JSON.stringify([off[0], on[0], on[1] && on[1].sample])); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
