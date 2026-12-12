@@ -14,7 +14,7 @@ binding = "ASSETS"
 # static assets: free and unlimited, and they still open when the free 100,000 worker requests a day run out
 # (with run_worker_first = true, a free-plan visitor over the limit got error 429 instead of the app).
 # Their security headers come from the _headers file. admin.html stays behind the worker (no-store, noindex).
-run_worker_first = [ "/*", "!/", "!/index.html", "!/i18n-*", "!/icon*", "!/apple-touch-icon.png", "!/manifest.json", "!/sw.js", "!/stores.html", "!/fonts/*", "!/embed.html" ]
+run_worker_first = [ "/*", "!/", "!/index.html", "!/i18n-*", "!/quest*", "!/icon*", "!/apple-touch-icon.png", "!/manifest.json", "!/sw.js", "!/stores.html", "!/fonts/*", "!/embed.html" ]
 
 # Every 15 minutes: re-read a few watched product pages for price alerts (each watch about once a day).
 [triggers]
