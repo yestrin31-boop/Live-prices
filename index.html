@@ -3624,7 +3624,7 @@ window.openSaved=i=>openRes(saved[i].data);window.unsave=i=>{if(!saved[i])return
 
 document.addEventListener('keydown',e=>{if(e.key!='Escape')return;for(const id of ['tls','lgs','rps','shs','bks','sss','bls','bud','mdt'])if($(id)&&$(id).classList.contains('on')){$(id).classList.remove('on');return}if($('rs').classList.contains('on'))closeRes()});
 /* round 11: the screens say only what works today (no promise of shipping, importer and warranty abroad, which needs a paid search that is off) */
-const OB=[['▮▮▯','ברקוד, כתיבה או קול','הדרך הכי מדויקת: סורקים את הברקוד, ורואים את אותו מוצר בדיוק.'],['🛒','רואים איפה הסל זול יותר','מחירים מ־28 רשתות, מהקבצים שהן מפרסמות לפי חוק. רק מבצעים שבאמת זולים.'],['🏠','עוזר כל יום','מה אוכלים הערב, סידורים במסלול אחד, הבית שלי, חופשה וצ׳יינג׳ – והאתגר היומי.'],['🆓','חינם, בלי הרשמה','בלי כרטיס אשראי. צ׳יפי משווה ומפנה – לא מוכר ולא גובה.'],['👋','בוא נכיר','']];
+const OB=[['▮▮▯','ברקוד, כתיבה או קול','הדרך הכי מדויקת: סורקים את הברקוד, ורואים את אותו מוצר בדיוק.'],['🛒','רואים איפה הסל זול יותר','מחירים מ־28 רשתות, מהקבצים שהן מפרסמות לפי חוק. שומרים סל, ו"הסל שלי היום" מראה מה התייקר ומה הוזל.'],['🏠','עוזר כל יום','מה אוכלים הערב, סידורים במסלול אחד, הבית שלי, חופשה וצ׳יינג׳ – והאתגר היומי.'],['🆓','חינם, בלי הרשמה','בלי כרטיס אשראי. צ׳יפי משווה ומפנה – לא מוכר ולא גובה.'],['👋','בוא נכיר','']];
 let obI=0,obLang='he',obSimple=false;
 function obDraw(){const o=OB[obI];$('obArt').innerHTML='<div class="ring">'+o[0]+'</div>';
  let t='<h2>'+o[1]+'</h2>'+(o[2]?'<p>'+o[2]+'</p>':'');
