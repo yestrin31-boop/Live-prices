@@ -2588,7 +2588,7 @@ const gmChal=(()=>{try{const u=new URLSearchParams(location.search);const c=+u.g
 /* Round 22: the daily challenge became Chipi Quest (quest.js, loaded only when opened). The old price-guessing code below stays unused. */
 /* the main script is one block, so its constants are not global: quest.js gets them through this bridge */
 window.QX={LS,esc,$,API_URL,QBG,get S(){return S}};
-const QV='22a';let QLOAD=null;
+const QV='22b';let QLOAD=null;
 function questLoad(){if(window.Quest)return Promise.resolve();if(QLOAD)return QLOAD;const one=src=>new Promise((ok,no)=>{const x=document.createElement('script');x.src=src+'?v='+QV;x.onload=ok;x.onerror=no;document.head.appendChild(x)});QLOAD=one('quest-q1.js').then(()=>one('quest-q2.js')).then(()=>one('quest.js')).catch(e=>{QLOAD=null;throw e});return QLOAD}
 window.gameInit=async()=>{const o=$('qRoot');if(!o)return;busy(o,'🎯 Chipi Quest…');try{await questLoad()}catch(e){o.innerHTML='<p class="why">'+tr('לא הצלחתי לטעון את המשחק. בדקו חיבור ונסו שוב.')+'</p>';try{trNode(o)}catch(x){}return}if(document.body.contains(o))Quest.home()};
 /* v:2 – answers saved by the old price-guessing game (round 9) no longer count as today's challenge: it starts fresh */
