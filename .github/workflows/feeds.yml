@@ -3,9 +3,10 @@
 # in Cloudflare, 24+ characters). Without it the job only prints that it has nothing to do. Nothing here costs money.
 # Note: GitHub's machines are abroad; a store whose site blocks visits from outside Israel cannot be read from here.
 name: Daily store feeds
+# Round 20 (owner's rule: nothing runs while it is unclear whether GitHub's terms allow it): no schedule. GitHub's terms
+# for Actions do not allow use "as part of a serverless application"; reading stores' feeds for a live app may count.
+# Kept for a lawyer's answer; it can run only by hand, and does nothing without FEED_KEY.
 on:
-  schedule:
-    - cron: '40 2 * * *'
   workflow_dispatch:
 permissions:
   contents: read

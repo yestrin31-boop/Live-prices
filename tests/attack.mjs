@@ -208,4 +208,16 @@ ok('8. wrong method 405, a foreign site refused, a 200 KB field is cut short', m
   const w3 = await WMOD.__test.backupWatch(envW, true);
   ok('12. backup watchdog: alerts once when no backup in 36 h, stays quiet after a backup', w1.alerted && w2.already && w3.ok && TG.filter(x => /גיבוי/.test(x)).length === 1, JSON.stringify({ w1, w2, w3, tg: TG.length })); }
 
+// 13. Round 20: a store sees how many times its page in Chipi was opened (a plain count); the admin page counts returning phones
+{ const S = DB.sq.prepare("SELECT id, slug FROM stores WHERE slug IS NOT NULL LIMIT 1").get(); DB.sq.prepare("UPDATE stores SET status = 'live' WHERE id = ?").run(S.id);
+  for (let i = 0; i < 3; i++) await WMOD.default.fetch(new Request('https://x/s/' + S.slug), env, { waitUntil() {} });
+  const key = DB.sq.prepare('SELECT * FROM stores WHERE id = ?').get(S.id);
+  const yday = new Date(Date.now() - 86400e3).toISOString().slice(0, 10), td = new Date().toISOString().slice(0, 10);
+  DB.sq.exec("CREATE TABLE IF NOT EXISTS active (day TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (day, device))");
+  DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').run('dret1', yday); DB.sq.prepare('INSERT OR IGNORE INTO devices (device, first) VALUES (?, ?)').run('dnew1', td);
+  DB.sq.prepare('INSERT OR IGNORE INTO active (day, device) VALUES (?, ?)').run(td, 'dret1'); DB.sq.prepare('INSERT OR IGNORE INTO active (day, device) VALUES (?, ?)').run(td, 'dnew1');
+  const adm = await call('/admin', {}, '50.20.0.1', { 'x-admin-key': 'k'.repeat(20) });
+  const views = (DB.sq.prepare("SELECT SUM(n) n FROM usage WHERE who = ?").get('sv:' + S.id) || {}).n;
+  ok('13. store page views counted (no visitor details); returning phones counted for the pilot', views === 3 && adm[1].users && adm[1].users.returning_today >= 1, JSON.stringify({ views, users: adm[1].users })); }
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

@@ -2543,6 +2543,9 @@ async function chipiAdmin(env, request, origin) {
       month: await one('SELECT COUNT(DISTINCT device) FROM active WHERE day >= ?', m + '-01'),
       new_month: await one('SELECT COUNT(*) FROM devices WHERE first >= ?', m + '-01'),
       all: await one('SELECT COUNT(*) FROM devices'),
+      // round 20, for the pilot: phones active today that were first seen on an earlier day (returning users)
+      returning_today: await one("SELECT COUNT(*) FROM active a JOIN devices v ON v.device = a.device WHERE a.day = ? AND v.first < ? AND v.first NOT LIKE 'b%'", d, d),
+      returning_week: await one("SELECT COUNT(DISTINCT a.device) FROM active a JOIN devices v ON v.device = a.device WHERE a.day >= ? AND v.first < a.day AND v.first NOT LIKE 'b%'", new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10)),
     },
     feedback_month: await one('SELECT COUNT(*) FROM feedback WHERE created_at >= ?', m + '-01'),
     feedback_latest: await (async () => { try { return ((await env.DB.prepare('SELECT text, stars, lang, created_at FROM feedback ORDER BY id DESC LIMIT 10').all()).results || []); } catch { return []; } })(),
@@ -3222,7 +3225,9 @@ async function chipiStore(env, request, origin) {
   if (b.action === 'status') {
     const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
     const clicks = ((await env.DB.prepare("SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?").bind('go:' + s.id, since).first()) || {}).c || 0;
-    return json({ name: s.name, site: s.site, slug: s.slug, verified: !!s.verified, status: s.status, kind: s.kind, items: s.items, report: s.report ? JSON.parse(s.report) : null, clicks30: clicks, token: s.token }, 200, origin);
+    // Round 20: how many times the store's page in Chipi was opened in 30 days (a plain count: no visitor, address or device)
+    const views = ((await env.DB.prepare("SELECT SUM(n) c FROM usage WHERE who = ? AND day >= ?").bind('sv:' + s.id, since).first()) || {}).c || 0;
+    return json({ name: s.name, site: s.site, slug: s.slug, verified: !!s.verified, status: s.status, kind: s.kind, items: s.items, report: s.report ? JSON.parse(s.report) : null, clicks30: clicks, views30: views, token: s.token }, 200, origin);
   }
   // ---- Deals near me: a business publishes its own time-limited deal (deal, food, surplus food, quiet hours, club, coupon).
   // Shown only for a verified, approved business, only between its start and end, with its terms; it ends by itself.
@@ -3987,6 +3992,7 @@ async function portalPage(env, slug) {
   await portalTables(env);
   const s = await env.DB.prepare("SELECT * FROM stores WHERE slug = ? AND status = 'live'").bind(clean(slug, 50)).first();
   if (!s) return new Response('<!doctype html><meta charset="utf-8"><p dir="rtl">החנות לא נמצאה.</p>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  try { await ensureUsage(env.DB); await bump(env, today(), 'sv:' + s.id, 1); } catch {}   // round 20: page views, a plain daily count
   const items = ((await env.DB.prepare('SELECT name, price, url, stock, deal, t FROM store_items WHERE sid = ? ORDER BY (deal IS NULL OR deal = \'\'), t DESC LIMIT 80').bind(s.id).all()).results || []);
   // The first 100 businesses that joined are "founding businesses": a badge on their own page only. It never changes price order.
   const rank = await env.DB.prepare('SELECT COUNT(*) n FROM stores WHERE created < ?').bind(s.created).first();
